@@ -142,6 +142,16 @@ abstract class NotificationGateway {
   /// diagnostics needs after a missed 07:00.
   Future<List<PendingNotificationSummary>> pendingDigestNotifications();
 
+  /// True when the daily digest notification (id 1001) is currently
+  /// posted in the shade. The backup delivery path (v34) uses this
+  /// as its primary dedupe: if the 07:00 alarm already delivered,
+  /// the backup must not post a second copy. False on platforms
+  /// without active-notification lookup, or when the lookup fails —
+  /// the backup then falls back to its delivered-date marker (and
+  /// posting with the same id 1001 replaces, never duplicates, the
+  /// alarm's notification).
+  Future<bool> isDigestNotificationActive();
+
   /// Asks Android 12+ for the exact-alarm permission. Best-effort:
   /// a denial just means the digest uses inexact scheduling.
   Future<void> requestExactAlarmsPermission();
@@ -524,6 +534,16 @@ class LocalNotifications implements NotificationGateway {
           .toList();
     } catch (_) {
       return [];
+    }
+  }
+
+  @override
+  Future<bool> isDigestNotificationActive() async {
+    try {
+      final active = await _plugin.getActiveNotifications();
+      return active.any((n) => n.id == kDigestNotificationId);
+    } catch (_) {
+      return false;
     }
   }
 

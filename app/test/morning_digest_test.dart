@@ -18,6 +18,7 @@ class _FakeGateway implements NotificationGateway {
   final List<Map<String, Object?>> shownNow = [];
   int cancelDigestCalls = 0;
   bool throwOnSchedule = false;
+  bool digestActive = false;
   List<PendingNotificationSummary> pendingDigests = [];
 
   @override
@@ -92,6 +93,9 @@ class _FakeGateway implements NotificationGateway {
   @override
   Future<List<PendingNotificationSummary>> pendingDigestNotifications() async =>
       pendingDigests;
+
+  @override
+  Future<bool> isDigestNotificationActive() async => digestActive;
 
   @override
   Future<void> requestExactAlarmsPermission() async {}
@@ -645,6 +649,164 @@ void main() {
       expect(gateway.shownNow.first['title'], 'Redunator weekly digest (test)');
       expect(gateway.shownNow.first['weekly'], isTrue);
       expect(gateway.shownNow.first['hasSpike'], isFalse);
+    });
+  });
+
+  group('deliverBackupIfMissed', () {
+    test('delivers in the window when the alarm missed', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      final delivered = await svc.deliverBackupIfMissed(
+        client: _digestClient(),
+        enabled: true,
+        now: DateTime(2026, 11, 19, 7, 30),
+      );
+      expect(delivered, isTrue);
+      expect(gateway.shownNow.length, 1);
+      expect(gateway.shownNow.first['title'], 'Redunator morning digest');
+      expect(gateway.shownNow.first['hasSpike'], isTrue);
+      expect(
+        gateway.shownNow.first['body'] as String,
+        contains('LAKE SHORE DR AND BELMONT: 53.0/day HIGH'),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(kDigestBackupDeliveredDateKey), '2026-11-19');
+      expect(await svc.lastBackupDeliveredDate(), '2026-11-19');
+    });
+
+    test('skips when the digest notification is already active', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway()..digestActive = true;
+      final svc = MorningDigestService(notifications: gateway);
+      final delivered = await svc.deliverBackupIfMissed(
+        client: _digestClient(),
+        enabled: true,
+        now: DateTime(2026, 11, 19, 7, 30),
+      );
+      expect(delivered, isFalse);
+      expect(gateway.shownNow, isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(kDigestBackupDeliveredDateKey), isNull);
+    });
+
+    test('skips outside the 07:15-09:00 window', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      // 07:05: the alarm has not had its 15 minutes yet.
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: true,
+          now: DateTime(2026, 11, 19, 7, 5),
+        ),
+        isFalse,
+      );
+      // 09:00: a digest this late is stale, not morning.
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: true,
+          now: DateTime(2026, 11, 19, 9, 0),
+        ),
+        isFalse,
+      );
+      expect(gateway.shownNow, isEmpty);
+      // The window edges themselves are eligible.
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: true,
+          now: DateTime(2026, 11, 19, 7, 15),
+        ),
+        isTrue,
+      );
+      expect(gateway.shownNow.length, 1);
+    });
+
+    test('never delivers twice in one day', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      final now = DateTime(2026, 11, 19, 7, 30);
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: true,
+          now: now,
+        ),
+        isTrue,
+      );
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: true,
+          now: now,
+        ),
+        isFalse,
+      );
+      expect(gateway.shownNow.length, 1);
+      // The next morning it may deliver again.
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: true,
+          now: DateTime(2026, 11, 20, 7, 30),
+        ),
+        isTrue,
+      );
+      expect(gateway.shownNow.length, 2);
+    });
+
+    test('skips when the digest toggle is off', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: false,
+          now: DateTime(2026, 11, 19, 7, 30),
+        ),
+        isFalse,
+      );
+      expect(gateway.shownNow, isEmpty);
+    });
+
+    test('delivers an honest fallback when the fetch fails', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      final client = RedunatorApiClient(
+        baseUrl: 'https://example.invalid',
+        httpClient: MockClient((req) async => http.Response('boom', 500)),
+      );
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: client,
+          enabled: true,
+          now: DateTime(2026, 11, 19, 7, 30),
+        ),
+        isTrue,
+      );
+      expect(gateway.shownNow.length, 1);
+      expect(
+        gateway.shownNow.first['body'] as String,
+        contains('Couldn’t fetch today’s risk'),
+      );
     });
   });
 }
