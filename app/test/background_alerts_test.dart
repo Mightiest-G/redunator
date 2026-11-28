@@ -112,6 +112,7 @@ class _FakeGateway implements NotificationGateway {
   final List<Map<String, Object?>> scheduledDigests = [];
   final List<Map<String, Object?>> shownNow = [];
   int cancelDigestCalls = 0;
+  bool digestActive = false;
 
   @override
   Future<void> showBackgroundAlert({
@@ -199,6 +200,13 @@ class _FakeGateway implements NotificationGateway {
 
   @override
   Future<bool> canScheduleExactAlarms() async => false;
+
+  @override
+  Future<List<PendingNotificationSummary>> pendingDigestNotifications() async =>
+      [];
+
+  @override
+  Future<bool> isDigestNotificationActive() async => digestActive;
 
   @override
   Future<void> requestExactAlarmsPermission() async {}
@@ -488,6 +496,98 @@ void main() {
       );
       await svc.runBackgroundCheck();
       expect(gateway.alerts, isEmpty);
+    });
+
+    test('every run records its timestamp, even a non-Pro run', () async {
+      SharedPreferences.setMockInitialValues({'is_pro': false});
+      final svc = BackgroundAlertsService(
+        scheduler: _FakeScheduler(),
+        notifications: _FakeGateway(),
+      );
+      expect(await BackgroundAlertsService.lastBackgroundRun(), isNull);
+      final at = DateTime(2026, 11, 19, 10, 30);
+      await svc.runBackgroundCheck(now: at);
+      expect(await BackgroundAlertsService.lastBackgroundRun(), at);
+    });
+
+    test('toggle off still refreshes the digest (alerts stay off)', () async {
+      SharedPreferences.setMockInitialValues({
+        'is_pro': true,
+        'background_alerts_enabled': false,
+      });
+      var positionCalls = 0;
+      final gateway = _FakeGateway();
+      final svc = BackgroundAlertsService(
+        scheduler: _FakeScheduler(),
+        notifications: gateway,
+        positionOverride: () async {
+          positionCalls++;
+          return _pos(41.94, -87.64);
+        },
+        clientFactory: ({required String baseUrl}) => RedunatorApiClient(
+          baseUrl: baseUrl,
+          httpClient: MockClient((req) async => http.Response('{}', 200)),
+        ),
+      );
+      await svc.runBackgroundCheck();
+      // No location check, no alerts — but the digest refresh is
+      // not tied to the alerts toggle, so it still schedules.
+      expect(positionCalls, 0);
+      expect(gateway.alerts, isEmpty);
+      expect(gateway.scheduledDigests.length, 1);
+      expect(await BackgroundAlertsService.lastBackgroundRun(), isNotNull);
+    });
+
+    test('backup delivers the digest when a morning run finds it missing',
+        () async {
+      SharedPreferences.setMockInitialValues({'is_pro': true});
+      final gateway = _FakeGateway();
+      final svc = BackgroundAlertsService(
+        scheduler: _FakeScheduler(),
+        notifications: gateway,
+        positionOverride: () async => _pos(41.94, -87.64),
+        clientFactory: ({required String baseUrl}) => RedunatorApiClient(
+          baseUrl: baseUrl,
+          httpClient: MockClient((req) async {
+            if (req.url.path == '/live/risk') {
+              return http.Response('not found', 404);
+            }
+            return http.Response('not found', 404);
+          }),
+        ),
+      );
+      await svc.runBackgroundCheck(now: DateTime(2026, 11, 19, 7, 30));
+      expect(gateway.shownNow.length, 1);
+      expect(gateway.shownNow.first['title'], 'Redunator morning digest');
+      expect(
+        gateway.shownNow.first['body'] as String,
+        contains('No saved intersections yet'),
+      );
+      // A second run the same morning does not post again.
+      await svc.runBackgroundCheck(now: DateTime(2026, 11, 19, 7, 45));
+      expect(gateway.shownNow.length, 1);
+    });
+
+    test('backup does not fire on a run before the morning window',
+        () async {
+      SharedPreferences.setMockInitialValues({'is_pro': true});
+      final gateway = _FakeGateway();
+      final svc = BackgroundAlertsService(
+        scheduler: _FakeScheduler(),
+        notifications: gateway,
+        positionOverride: () async => _pos(41.94, -87.64),
+        clientFactory: ({required String baseUrl}) => RedunatorApiClient(
+          baseUrl: baseUrl,
+          httpClient: MockClient((req) async {
+            if (req.url.path == '/live/risk') {
+              return http.Response('not found', 404);
+            }
+            return http.Response('not found', 404);
+          }),
+        ),
+      );
+      await svc.runBackgroundCheck(now: DateTime(2026, 11, 19, 3, 0));
+      expect(gateway.shownNow, isEmpty);
     });
   });
 }

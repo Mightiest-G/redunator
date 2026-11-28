@@ -59,6 +59,21 @@ const int kBackgroundAlertIdBase = 2000;
 /// The id is this base + (areaId.hashCode % 100000).
 const int kAreaAlertIdBase = 3000;
 
+/// One pending scheduled notification, as reported by the plugin.
+/// The plugin does not report the scheduled fire time, so the
+/// scheduled-for time comes from the last schedule-attempt record
+/// (see MorningDigestService).
+class PendingNotificationSummary {
+  const PendingNotificationSummary({
+    required this.id,
+    required this.title,
+    required this.body,
+  });
+  final int id;
+  final String? title;
+  final String? body;
+}
+
 /// Gateway seam so services and tests can fake notifications without
 /// touching platform channels.
 abstract class NotificationGateway {
@@ -120,6 +135,22 @@ abstract class NotificationGateway {
   /// True when the app may schedule exact alarms (Android 12+).
   /// The digest falls back to inexact scheduling when false.
   Future<bool> canScheduleExactAlarms();
+
+  /// Scheduled notifications still pending with the plugin, limited
+  /// to the digest ids (daily 1001, weekly 1002). Empty when no
+  /// digest alarm is currently scheduled — the key fact the Settings
+  /// diagnostics needs after a missed 07:00.
+  Future<List<PendingNotificationSummary>> pendingDigestNotifications();
+
+  /// True when the daily digest notification (id 1001) is currently
+  /// posted in the shade. The backup delivery path (v34) uses this
+  /// as its primary dedupe: if the 07:00 alarm already delivered,
+  /// the backup must not post a second copy. False on platforms
+  /// without active-notification lookup, or when the lookup fails —
+  /// the backup then falls back to its delivered-date marker (and
+  /// posting with the same id 1001 replaces, never duplicates, the
+  /// alarm's notification).
+  Future<bool> isDigestNotificationActive();
 
   /// Asks Android 12+ for the exact-alarm permission. Best-effort:
   /// a denial just means the digest uses inexact scheduling.
@@ -478,6 +509,39 @@ class LocalNotifications implements NotificationGateway {
     if (android == null) return false;
     try {
       return await android.canScheduleExactNotifications() ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<List<PendingNotificationSummary>> pendingDigestNotifications() async {
+    try {
+      final pending = await _plugin.pendingNotificationRequests();
+      return pending
+          .where(
+            (r) =>
+                r.id == kDigestNotificationId ||
+                r.id == kWeeklyDigestNotificationId,
+          )
+          .map(
+            (r) => PendingNotificationSummary(
+              id: r.id,
+              title: r.title,
+              body: r.body,
+            ),
+          )
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  @override
+  Future<bool> isDigestNotificationActive() async {
+    try {
+      final active = await _plugin.getActiveNotifications();
+      return active.any((n) => n.id == kDigestNotificationId);
     } catch (_) {
       return false;
     }
