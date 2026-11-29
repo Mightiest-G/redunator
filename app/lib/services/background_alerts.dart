@@ -311,6 +311,21 @@ class BackgroundAlertsService {
       } catch (_) {
         // Best-effort only.
       }
+      // Weekly backup delivery (v35): same rescue for the Sunday
+      // 07:00 weekly digest, which v34's backup did not cover —
+      // on Sun Nov 29, 2026 the daily arrived through the backup
+      // and the weekly never arrived at all.
+      try {
+        await MorningDigestService(notifications: _notifications)
+            .deliverWeeklyBackupIfMissed(
+              client: client,
+              isExclusive: isExclusiveActive(prefs),
+              enabled: prefs.getBool(kWeeklyDigestEnabledKey) ?? true,
+              now: at,
+            );
+      } catch (_) {
+        // Best-effort only.
+      }
       // Weekly digest (Exclusive) + home-screen widget (Exclusive):
       // same refresh, same reboot survival.
       try {

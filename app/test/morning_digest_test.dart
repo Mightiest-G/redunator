@@ -16,9 +16,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _FakeGateway implements NotificationGateway {
   final List<Map<String, Object?>> scheduledDigests = [];
   final List<Map<String, Object?>> shownNow = [];
+  final List<Map<String, Object?>> shownWeeklyNow = [];
   int cancelDigestCalls = 0;
   bool throwOnSchedule = false;
   bool digestActive = false;
+  bool weeklyDigestActive = false;
   List<PendingNotificationSummary> pendingDigests = [];
 
   @override
@@ -43,6 +45,14 @@ class _FakeGateway implements NotificationGateway {
       'hasSpike': hasSpike,
       'weekly': weekly,
     });
+  }
+
+  @override
+  Future<void> showWeeklyNow({
+    required String title,
+    required String body,
+  }) async {
+    shownWeeklyNow.add({'title': title, 'body': body});
   }
 
   @override
@@ -96,6 +106,10 @@ class _FakeGateway implements NotificationGateway {
 
   @override
   Future<bool> isDigestNotificationActive() async => digestActive;
+
+  @override
+  Future<bool> isWeeklyDigestNotificationActive() async =>
+      weeklyDigestActive;
 
   @override
   Future<void> requestExactAlarmsPermission() async {}
@@ -806,6 +820,214 @@ void main() {
       expect(
         gateway.shownNow.first['body'] as String,
         contains('Couldn’t fetch today’s risk'),
+      );
+    });
+  });
+
+  group('deliverWeeklyBackupIfMissed', () {
+    test('delivers on a Sunday in the window when the alarm missed',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      final delivered = await svc.deliverWeeklyBackupIfMissed(
+        client: _digestClient(),
+        isExclusive: true,
+        enabled: true,
+        // Sun Nov 29, 2026, 07:30 — the day the weekly never arrived.
+        now: DateTime(2026, 11, 29, 7, 30),
+      );
+      expect(delivered, isTrue);
+      expect(gateway.shownWeeklyNow.length, 1);
+      expect(
+        gateway.shownWeeklyNow.first['title'],
+        'Redunator weekly digest',
+      );
+      expect(
+        gateway.shownWeeklyNow.first['body'] as String,
+        contains('LAKE SHORE DR AND BELMONT: 2.0/day'),
+      );
+      // The daily digest is untouched — the weekly posts as id 1002.
+      expect(gateway.shownNow, isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getString(kWeeklyDigestBackupDeliveredDateKey),
+        '2026-11-29',
+      );
+      expect(await svc.lastWeeklyBackupDeliveredDate(), '2026-11-29');
+    });
+
+    test('skips on a non-Sunday, even inside the window', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      // Thu Nov 19, 2026, 07:30.
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: true,
+          now: DateTime(2026, 11, 19, 7, 30),
+        ),
+        isFalse,
+      );
+      expect(gateway.shownWeeklyNow, isEmpty);
+    });
+
+    test('skips when the weekly notification is already active', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway()..weeklyDigestActive = true;
+      final svc = MorningDigestService(notifications: gateway);
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: true,
+          now: DateTime(2026, 11, 29, 7, 30),
+        ),
+        isFalse,
+      );
+      expect(gateway.shownWeeklyNow, isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(kWeeklyDigestBackupDeliveredDateKey), isNull);
+    });
+
+    test('skips outside the 07:15-09:00 window', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: true,
+          now: DateTime(2026, 11, 29, 7, 5),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: true,
+          now: DateTime(2026, 11, 29, 9, 0),
+        ),
+        isFalse,
+      );
+      expect(gateway.shownWeeklyNow, isEmpty);
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: true,
+          now: DateTime(2026, 11, 29, 7, 15),
+        ),
+        isTrue,
+      );
+      expect(gateway.shownWeeklyNow.length, 1);
+    });
+
+    test('never delivers twice in one Sunday', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      final now = DateTime(2026, 11, 29, 7, 30);
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: true,
+          now: now,
+        ),
+        isTrue,
+      );
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: true,
+          now: now,
+        ),
+        isFalse,
+      );
+      expect(gateway.shownWeeklyNow.length, 1);
+      // The next Sunday it may deliver again.
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: true,
+          now: DateTime(2026, 12, 6, 7, 30),
+        ),
+        isTrue,
+      );
+      expect(gateway.shownWeeklyNow.length, 2);
+    });
+
+    test('skips when not Exclusive or the weekly toggle is off', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: false,
+          enabled: true,
+          now: DateTime(2026, 11, 29, 7, 30),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: _digestClient(),
+          isExclusive: true,
+          enabled: false,
+          now: DateTime(2026, 11, 29, 7, 30),
+        ),
+        isFalse,
+      );
+      expect(gateway.shownWeeklyNow, isEmpty);
+    });
+
+    test('delivers a header-only digest when the fetch fails', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      final client = RedunatorApiClient(
+        baseUrl: 'https://example.invalid',
+        httpClient: MockClient((req) async => http.Response('boom', 500)),
+      );
+      expect(
+        await svc.deliverWeeklyBackupIfMissed(
+          client: client,
+          isExclusive: true,
+          enabled: true,
+          now: DateTime(2026, 11, 29, 7, 30),
+        ),
+        isTrue,
+      );
+      expect(gateway.shownWeeklyNow.length, 1);
+      // _buildWeeklyBody swallows per-camera failures by design (one
+      // camera failing must not kill the digest), so a dead API
+      // yields the header-only digest — same as the scheduled
+      // weekly digest does.
+      expect(
+        gateway.shownWeeklyNow.first['body'] as String,
+        contains('Your week in risk (most recent data):'),
       );
     });
   });
