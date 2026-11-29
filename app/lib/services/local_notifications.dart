@@ -96,6 +96,13 @@ abstract class NotificationGateway {
     bool weekly = false,
   });
 
+  /// Shows the weekly digest right now, with its own notification
+  /// id (1002) — unlike [showNow], which always posts id 1001 even
+  /// with [weekly] true. The weekly backup delivery (v35) must use
+  /// this: posting the weekly through [showNow] would replace the
+  /// daily digest in the shade.
+  Future<void> showWeeklyNow({required String title, required String body});
+
   /// Schedules the daily digest at [hour]:00 device-local time,
   /// repeating every day. Replaces any previously scheduled digest.
   /// [hasSpike] routes it to the spike channel (its own sound).
@@ -151,6 +158,11 @@ abstract class NotificationGateway {
   /// posting with the same id 1001 replaces, never duplicates, the
   /// alarm's notification).
   Future<bool> isDigestNotificationActive();
+
+  /// True when the weekly digest notification (id 1002) is currently
+  /// posted in the shade. The weekly backup delivery path (v35) uses
+  /// this as its primary dedupe, mirroring [isDigestNotificationActive].
+  Future<bool> isWeeklyDigestNotificationActive();
 
   /// Asks Android 12+ for the exact-alarm permission. Best-effort:
   /// a denial just means the digest uses inexact scheduling.
@@ -339,6 +351,32 @@ class LocalNotifications implements NotificationGateway {
           sound: RawResourceAndroidNotificationSound(sound),
           // BigText so the multi-line digest is fully readable when
           // the notification is expanded.
+          styleInformation: BigTextStyleInformation(body),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<void> showWeeklyNow({
+    required String title,
+    required String body,
+  }) async {
+    // Own id (1002) and own channel: unlike showNow(weekly: true),
+    // this never touches the daily digest (id 1001) in the shade.
+    await _plugin.show(
+      id: kWeeklyDigestNotificationId,
+      title: title,
+      body: body,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          kWeeklyDigestChannelId,
+          'Redunator weekly digest',
+          channelDescription:
+              'Sunday 07:00 review of the saved intersections’ week',
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+          sound: const RawResourceAndroidNotificationSound('digest_weekly'),
           styleInformation: BigTextStyleInformation(body),
         ),
       ),
@@ -542,6 +580,16 @@ class LocalNotifications implements NotificationGateway {
     try {
       final active = await _plugin.getActiveNotifications();
       return active.any((n) => n.id == kDigestNotificationId);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> isWeeklyDigestNotificationActive() async {
+    try {
+      final active = await _plugin.getActiveNotifications();
+      return active.any((n) => n.id == kWeeklyDigestNotificationId);
     } catch (_) {
       return false;
     }

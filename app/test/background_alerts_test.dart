@@ -111,8 +111,10 @@ class _FakeGateway implements NotificationGateway {
   final List<Map<String, Object?>> alerts = [];
   final List<Map<String, Object?>> scheduledDigests = [];
   final List<Map<String, Object?>> shownNow = [];
+  final List<Map<String, Object?>> shownWeeklyNow = [];
   int cancelDigestCalls = 0;
   bool digestActive = false;
+  bool weeklyDigestActive = false;
 
   @override
   Future<void> showBackgroundAlert({
@@ -144,6 +146,14 @@ class _FakeGateway implements NotificationGateway {
       'hasSpike': hasSpike,
       'weekly': weekly,
     });
+  }
+
+  @override
+  Future<void> showWeeklyNow({
+    required String title,
+    required String body,
+  }) async {
+    shownWeeklyNow.add({'title': title, 'body': body});
   }
 
   @override
@@ -207,6 +217,10 @@ class _FakeGateway implements NotificationGateway {
 
   @override
   Future<bool> isDigestNotificationActive() async => digestActive;
+
+  @override
+  Future<bool> isWeeklyDigestNotificationActive() async =>
+      weeklyDigestActive;
 
   @override
   Future<void> requestExactAlarmsPermission() async {}
@@ -566,6 +580,74 @@ void main() {
       // A second run the same morning does not post again.
       await svc.runBackgroundCheck(now: DateTime(2026, 11, 19, 7, 45));
       expect(gateway.shownNow.length, 1);
+    });
+
+    test('weekly backup delivers on a Sunday morning run (v35)', () async {
+      SharedPreferences.setMockInitialValues({
+        'is_pro': true,
+        'subscription_tier': 'exclusive',
+      });
+      final gateway = _FakeGateway();
+      final svc = BackgroundAlertsService(
+        scheduler: _FakeScheduler(),
+        notifications: gateway,
+        positionOverride: () async => _pos(41.94, -87.64),
+        clientFactory: ({required String baseUrl}) => RedunatorApiClient(
+          baseUrl: baseUrl,
+          httpClient: MockClient((req) async {
+            if (req.url.path == '/live/risk') {
+              return http.Response('not found', 404);
+            }
+            return http.Response('not found', 404);
+          }),
+        ),
+      );
+      // Sun Nov 29, 2026, 07:30 — the morning the weekly never arrived.
+      await svc.runBackgroundCheck(now: DateTime(2026, 11, 29, 7, 30));
+      expect(gateway.shownWeeklyNow.length, 1);
+      expect(
+        gateway.shownWeeklyNow.first['title'],
+        'Redunator weekly digest',
+      );
+      // No saved intersections in this run, so the no-saved text —
+      // the same body the scheduled weekly digest would carry.
+      expect(
+        gateway.shownWeeklyNow.first['body'] as String,
+        contains('No saved intersections yet'),
+      );
+      // The daily backup fires in the same run — the two coexist.
+      expect(gateway.shownNow.length, 1);
+      // A second run the same Sunday does not post the weekly again.
+      await svc.runBackgroundCheck(now: DateTime(2026, 11, 29, 7, 45));
+      expect(gateway.shownWeeklyNow.length, 1);
+      expect(gateway.shownNow.length, 1);
+    });
+
+    test('weekly backup does not fire on a weekday morning run', () async {
+      SharedPreferences.setMockInitialValues({
+        'is_pro': true,
+        'subscription_tier': 'exclusive',
+      });
+      final gateway = _FakeGateway();
+      final svc = BackgroundAlertsService(
+        scheduler: _FakeScheduler(),
+        notifications: gateway,
+        positionOverride: () async => _pos(41.94, -87.64),
+        clientFactory: ({required String baseUrl}) => RedunatorApiClient(
+          baseUrl: baseUrl,
+          httpClient: MockClient((req) async {
+            if (req.url.path == '/live/risk') {
+              return http.Response('not found', 404);
+            }
+            return http.Response('not found', 404);
+          }),
+        ),
+      );
+      // Thu Nov 19, 2026, 07:30 — the daily backup fires, the weekly
+      // must not.
+      await svc.runBackgroundCheck(now: DateTime(2026, 11, 19, 7, 30));
+      expect(gateway.shownNow.length, 1);
+      expect(gateway.shownWeeklyNow, isEmpty);
     });
 
     test('backup does not fire on a run before the morning window',
