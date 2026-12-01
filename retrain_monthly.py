@@ -324,7 +324,6 @@ def export_winner_onnx(staging: Path, log_fh) -> dict:
         df["date"] = pd.to_datetime(df["date"])
         test_start = sidecar["test_start"]
         test = df[df["date"] >= test_start]
-        X_test = test[feats].to_numpy(dtype=np.float32)
         # NOTE: cam_code / fills mirror train.py; the staging parquet
         # was built by the staging train run, so re-apply them here.
         train_mask = df["date"] <= sidecar["train_end"]
@@ -340,8 +339,7 @@ def export_winner_onnx(staging: Path, log_fh) -> dict:
         test = df[df["date"] >= test_start]
         X_test = test[feats].to_numpy(dtype=np.float32)
         model = joblib.load(staging / "redunator_brain_v1.joblib")
-        onx = to_onnx(model, X_test[:100].astype(np.float32),
-                      options={"zipmap": False})
+        onx = to_onnx(model, X_test[:100].astype(np.float32))
         out = staging / "candidate.onnx"
         out.write_bytes(onx.SerializeToString())
         sess = ort.InferenceSession(str(out), providers=["CPUExecutionProvider"])
