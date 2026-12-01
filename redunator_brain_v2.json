@@ -1,0 +1,52 @@
+{
+  "model": "random_forest",
+  "model_file": "redunator_brain_v1.joblib",
+  "features": [
+    "dow",
+    "month",
+    "year",
+    "season",
+    "day_of_year",
+    "is_weekend",
+    "is_holiday",
+    "days_since_first",
+    "lag_1d",
+    "roll_mean_7d",
+    "roll_mean_30d",
+    "cam_mean_pre_test",
+    "cam_std_pre_test",
+    "cam_n_days_pre_test",
+    "latitude",
+    "longitude",
+    "cam_code"
+  ],
+  "target": "violations",
+  "train_start": "2014-07-01",
+  "train_end": "2026-08-19",
+  "test_start": "2026-08-20",
+  "test_end": "2026-10-29",
+  "train_rows": 1337024,
+  "test_rows": 26570,
+  "train_cameras": 365,
+  "test_cameras": 300,
+  "metrics": {
+    "naive_baseline": {
+      "rmse": 4.7556284766390355,
+      "mae": 2.944359312902773
+    },
+    "random_forest": {
+      "rmse": 3.2908116786728523,
+      "mae": 2.117790813034458
+    },
+    "xgboost": {
+      "rmse": 3.309813405616446,
+      "mae": 2.1095345537046075
+    }
+  },
+  "notes": {
+    "cam_code": "integer code for camera_id, fit on sorted train cameras; all 300 test cameras have train history",
+    "lag_fill": "lag_1d/roll_mean_7d/roll_mean_30d NaN (segment starts) filled with 0",
+    "latlon_fill": "NaN lat/lon imputed with train medians (41.9097, -87.6998)",
+    "clip": "predictions clipped at 0 (no negative violations)"
+  }
+}
