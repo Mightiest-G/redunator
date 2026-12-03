@@ -64,11 +64,11 @@ that day) constant through the end of the grid, so post-SPEED_END
 lag/roll features are carry-forward values, never invented from
 the future and never silently zeroed. A `speed_age_days`
 feature records staleness explicitly: 0 while speed data is fresh,
-then 1, 2, ... days past SPEED_END. NOTE: train_v2.py carries its
-OWN SPEED_END literal (2026-09-24, its primary-window end) and was
-deliberately NOT changed here — retraining is out of scope, so its
-fresh window stays 2026-08-01 -> 2026-09-24 until a retrain run
-revisits it.
+then 1, 2, ... days past SPEED_END. NOTE: train_v2.py used to carry
+its OWN SPEED_END literal (2026-09-24, its primary-window end); the
+2026-12-03 v3 retrain derived it instead (resolve_speed_end, max
+date with speed_age_days == 0 in the feature parquet, same fallback
+literal), so its fresh window is now 2026-08-01 -> 2026-10-05.
 
 Usage:
     python speed_features.py            # builds join + feature parquet

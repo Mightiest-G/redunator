@@ -1,0 +1,133 @@
+{
+  "split": {
+    "train_end": "2026-08-19",
+    "test_start": "2026-08-20",
+    "test_end": "2026-11-17",
+    "note": "same split as the live v2 monthly-retrain validation (rolling 90-day holdout)"
+  },
+  "target": "violations",
+  "variants": {
+    "base17": {
+      "features": [
+        "dow",
+        "month",
+        "year",
+        "season",
+        "day_of_year",
+        "is_weekend",
+        "is_holiday",
+        "days_since_first",
+        "lag_1d",
+        "roll_mean_7d",
+        "roll_mean_30d",
+        "cam_mean_pre_test",
+        "cam_std_pre_test",
+        "cam_n_days_pre_test",
+        "latitude",
+        "longitude",
+        "cam_code"
+      ],
+      "random_forest": {
+        "rmse": 3.2459018211843538,
+        "mae": 2.0965221081206287
+      },
+      "xgboost": {
+        "rmse": 3.285458403226157,
+        "mae": 2.0914906526678334
+      }
+    },
+    "school_day": {
+      "features": [
+        "dow",
+        "month",
+        "year",
+        "season",
+        "day_of_year",
+        "is_weekend",
+        "is_holiday",
+        "days_since_first",
+        "lag_1d",
+        "roll_mean_7d",
+        "roll_mean_30d",
+        "cam_mean_pre_test",
+        "cam_std_pre_test",
+        "cam_n_days_pre_test",
+        "latitude",
+        "longitude",
+        "cam_code",
+        "is_school_day"
+      ],
+      "random_forest": {
+        "rmse": 3.2512264902162014,
+        "mae": 2.097447779978668
+      },
+      "xgboost": {
+        "rmse": 3.268613657002066,
+        "mae": 2.091512276139941
+      }
+    },
+    "school_both": {
+      "features": [
+        "dow",
+        "month",
+        "year",
+        "season",
+        "day_of_year",
+        "is_weekend",
+        "is_holiday",
+        "days_since_first",
+        "lag_1d",
+        "roll_mean_7d",
+        "roll_mean_30d",
+        "cam_mean_pre_test",
+        "cam_std_pre_test",
+        "cam_n_days_pre_test",
+        "latitude",
+        "longitude",
+        "cam_code",
+        "is_school_day",
+        "school_break"
+      ],
+      "random_forest": {
+        "rmse": 3.2467749301924975,
+        "mae": 2.0973594433345624
+      },
+      "xgboost": {
+        "rmse": 3.2501076684441226,
+        "mae": 2.0930389351457666
+      }
+    }
+  },
+  "naive_baseline": {
+    "rmse": 4.7276010664452555,
+    "mae": 2.924653888596656
+  },
+  "v2_rescored": {
+    "rmse": 3.2482377497227075,
+    "mae": 2.097666617262337,
+    "test_rows": 26571
+  },
+  "complete": true,
+  "ship_decision": {
+    "shipped": false,
+    "variant": null,
+    "model": null,
+    "rule_winner_before_rollback": "school_both",
+    "rule_winner_model": "random_forest",
+    "rule_winner_metrics": {
+      "rmse": 3.2467749301924975,
+      "mae": 2.0973594433345624
+    },
+    "v2_rescored": {
+      "rmse": 3.2482377497227075,
+      "mae": 2.097666617262337,
+      "test_rows": 26571
+    },
+    "base17_control": {
+      "rmse": 3.2459018211843538,
+      "mae": 2.0965221081206287
+    },
+    "rule": "RF school variant must beat re-scored v2 (same holdout, same metrics) on BOTH RMSE and MAE (strict) AND beat the naive baseline on RMSE AND beat the same-retrain base17 (no school features) on BOTH metrics; school_both must additionally beat school_day on both metrics to justify the extra feature.",
+    "rollback_reason": "The 2026-12-03 run as first coded (without the base17 leg) DID promote school_both: it beat v2 re-scored by 0.0015 RMSE / 0.0003 MAE and beat school_day on both. The promotion was rolled back the same run: the same-retrain base17 (identical 17 features, no school columns) beats school_both on BOTH metrics (3.2459/2.0965 vs 3.2468/2.0974), so the v3-vs-v2 edge is a data-rebuild artifact (Dec 3 SODA2 re-fetch revised 403 test-window violation counts), not a school-feature win. The school features hurt RF vs base17 (school_day +0.0053 RMSE, school_both +0.0009 RMSE). live_model.json was restored byte-exact to v2 and the v3 model files deleted; the candidate is refittable deterministically via train_v3.py --only school_both. The gate in train_v3.py now includes the base17 leg so a future run cannot promote on a rebuild artifact."
+  }
+}
