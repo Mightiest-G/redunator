@@ -6,6 +6,34 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:redunator/api/models.dart';
 import 'package:redunator/api/routing.dart';
+import 'package:redunator/services/risk.dart';
+
+Intersection _camera(
+  String id,
+  double lat,
+  double lng,
+  double score,
+) => Intersection(
+  cameraId: id,
+  intersection: id,
+  latitude: lat,
+  longitude: lng,
+  typicalWeekdayPred: score * 35,
+  typicalWeekendPred: 0,
+  typicalWeekdayBand: '',
+  typicalWeekendBand: '',
+  typicalWeekdayScore: score,
+  typicalWeekendScore: 0,
+  actualTestMean: null,
+  camMeanPreTest: null,
+);
+
+RouteResult _route(List<LatLngPoint> points) => RouteResult(
+  points: points,
+  distanceM: 1000,
+  durationS: 60,
+  source: 'OSRM',
+);
 
 void main() {
   group('RouteService', () {
@@ -210,6 +238,169 @@ void main() {
       );
       expect(d, greaterThan(6000));
       expect(d, lessThan(8000));
+    });
+  });
+
+  group('colorRouteSegments', () {
+    // 30 points stepping ~1.1 km apart in latitude, so each 10-point
+    // chunk sits kilometres from the next: a camera placed on one
+    // chunk cannot bleed into another (300 m rule).
+    List<LatLngPoint> longRoute() => List.generate(
+      30,
+      (i) => LatLngPoint(41.8781 + i * 0.01, -87.6298),
+    );
+
+    test('segment thresholds match the marker cut-offs in risk.dart', () {
+      // Guards the documented mapping: segments must use the same
+      // backend PDF thresholds (green <40%, yellow 40–70%, red >70%
+      // on risk_score) as the map markers.
+      expect(routeSegmentYellowMin, markerYellowMin);
+      expect(routeSegmentRedMin, markerRedMin);
+    });
+
+    test('hazardLevelForScore boundaries: 0.40 yellow, 0.70 yellow, '
+        '0.71 red', () {
+      expect(hazardLevelForScore(0.0), HazardLevel.safe);
+      expect(hazardLevelForScore(0.39), HazardLevel.safe);
+      expect(hazardLevelForScore(0.40), HazardLevel.caution);
+      expect(hazardLevelForScore(0.70), HazardLevel.caution);
+      expect(hazardLevelForScore(0.71), HazardLevel.extreme);
+      expect(hazardLevelForScore(1.0), HazardLevel.extreme);
+    });
+
+    test('mixed-risk route produces all three colours', () {
+      final cameras = [
+        _camera('low', 41.8781 + 5 * 0.01, -87.6298, 0.20),
+        _camera('mid', 41.8781 + 15 * 0.01, -87.6298, 0.50),
+        _camera('high', 41.8781 + 25 * 0.01, -87.6298, 0.85),
+      ];
+      final segments = colorRouteSegments(_route(longRoute()), cameras);
+      expect(segments.length, 3);
+      expect(
+        segments.map((s) => s.level).toList(),
+        [HazardLevel.safe, HazardLevel.caution, HazardLevel.extreme],
+      );
+      expect(segments[0].worstScore, closeTo(0.20, 1e-9));
+      expect(segments[1].worstScore, closeTo(0.50, 1e-9));
+      expect(segments[2].worstScore, closeTo(0.85, 1e-9));
+      // Consecutive segments share their boundary point, so the drawn
+      // line is continuous.
+      expect(segments[0].points.last, segments[1].points.first);
+      expect(segments[1].points.last, segments[2].points.first);
+    });
+
+    test('worst camera in a segment wins', () {
+      final cameras = [
+        _camera('low', 41.8781 + 5 * 0.01, -87.6298, 0.20),
+        _camera('high', 41.8781 + 6 * 0.01, -87.6298, 0.90),
+      ];
+      final segments = colorRouteSegments(_route(longRoute()), cameras);
+      expect(segments[0].level, HazardLevel.extreme);
+      expect(segments[0].worstScore, closeTo(0.90, 1e-9));
+      expect(segments[1].level, HazardLevel.safe);
+      expect(segments[2].level, HazardLevel.safe);
+    });
+
+    test('camera beyond 300 m is ignored; camera within 300 m counts', () {
+      // 0.0036° latitude ≈ 400 m; 0.001° ≈ 111 m.
+      final cameras = [
+        _camera('far', 41.8781 + 5 * 0.01 + 0.0036, -87.6298, 0.90),
+        _camera('near', 41.8781 + 15 * 0.01 + 0.001, -87.6298, 0.50),
+      ];
+      final segments = colorRouteSegments(_route(longRoute()), cameras);
+      expect(segments[0].level, HazardLevel.safe);
+      expect(segments[0].worstScore, 0.0);
+      expect(segments[1].level, HazardLevel.caution);
+    });
+
+    test('no-data route defaults to safe, never crashes', () {
+      final segments = colorRouteSegments(_route(longRoute()), const []);
+      expect(segments.length, 3);
+      for (final s in segments) {
+        expect(s.level, HazardLevel.safe);
+        expect(s.worstScore, 0.0);
+      }
+      // Same for a route far from every camera.
+      final far = colorRouteSegments(
+        _route(longRoute()),
+        [_camera('elsewhere', 41.0, -87.0, 1.0)],
+      );
+      expect(far.every((s) => s.level == HazardLevel.safe), isTrue);
+    });
+
+    test('single-point and empty routes return no segments', () {
+      expect(
+        colorRouteSegments(
+          _route(const [LatLngPoint(41.8781, -87.6298)]),
+          [_camera('x', 41.8781, -87.6298, 1.0)],
+        ),
+        isEmpty,
+      );
+      expect(colorRouteSegments(_route(const []), const []), isEmpty);
+    });
+
+    test('cameras without coordinates are skipped', () {
+      final noCoords = Intersection(
+        cameraId: 'ghost',
+        intersection: 'ghost',
+        latitude: null,
+        longitude: null,
+        typicalWeekdayPred: 53,
+        typicalWeekendPred: 0,
+        typicalWeekdayBand: 'HIGH',
+        typicalWeekendBand: '',
+        typicalWeekdayScore: 1.0,
+        typicalWeekendScore: 0,
+        actualTestMean: null,
+        camMeanPreTest: null,
+      );
+      final segments = colorRouteSegments(_route(longRoute()), [noCoords]);
+      expect(segments.every((s) => s.level == HazardLevel.safe), isTrue);
+    });
+
+    test('works for both route sources: OSRM shape and Google shape', () {
+      // OSRM full overview: many points. Google overview_polyline:
+      // few points (3 here) — still one valid segment.
+      final osrm = colorRouteSegments(
+        _route(longRoute()),
+        [_camera('high', 41.8781 + 25 * 0.01, -87.6298, 0.85)],
+      );
+      expect(osrm.length, 3);
+      expect(osrm.last.level, HazardLevel.extreme);
+
+      final google = RouteResult(
+        points: const [
+          LatLngPoint(38.5, -120.2),
+          LatLngPoint(39.1, -120.95),
+          LatLngPoint(40.7, -120.95),
+        ],
+        distanceM: 1000,
+        durationS: 120,
+        source: 'Google Directions',
+        label: 'Fastest',
+      );
+      final googleSegs = colorRouteSegments(
+        google,
+        [_camera('mid', 39.1, -120.95, 0.5)],
+      );
+      expect(googleSegs.length, 1);
+      expect(googleSegs.first.level, HazardLevel.caution);
+      expect(googleSegs.first.points.length, 3);
+    });
+
+    test('each compared route keeps its own segments', () {
+      final cameras = [
+        _camera('hot', 41.8781 + 25 * 0.01, -87.6298, 0.9),
+      ];
+      final fast = _route(longRoute());
+      // Alternative route that stays far from the hot camera.
+      final alt = _route(
+        List.generate(30, (i) => LatLngPoint(41.8781 + i * 0.01, -87.0)),
+      );
+      final fastSegs = colorRouteSegments(fast, cameras);
+      final altSegs = colorRouteSegments(alt, cameras);
+      expect(fastSegs.last.level, HazardLevel.extreme);
+      expect(altSegs.every((s) => s.level == HazardLevel.safe), isTrue);
     });
   });
 }

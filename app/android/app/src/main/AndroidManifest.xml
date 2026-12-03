@@ -61,6 +61,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/redunator_widget_info" />
         </receiver>
+        <!-- Geofence transitions (OS region monitoring): the
+             PendingIntent from GeofencingClient delivers ENTER events
+             to GeofenceBroadcastReceiver even while the app is closed;
+             the receiver enqueues a one-time run of the existing
+             background check. No intent-filter: the PendingIntent
+             targets the class explicitly. Geofences do NOT survive a
+             reboot (Android drops them) — the app re-registers them
+             on launch; the 15-minute poll covers alerts until then. -->
+        <receiver
+            android:name=".GeofenceBroadcastReceiver"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

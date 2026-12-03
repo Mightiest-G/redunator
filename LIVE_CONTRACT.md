@@ -38,11 +38,12 @@ GET /live/risk?lat=<float>&lon=<float>[&at=<ISO-8601>&max_distance_m=<int>]
 
 ### Nearest-camera resolution
 
-The nearest camera is resolved by haversine distance over the 361
-cameras with coordinates in
-`data/hourly/processed/camera_segment_map.csv`
-(`live_adjust.nearest_camera`). The 4 coordinate-less cameras
-(1623, 2552, 2592, 2662) can never be nearest. Ties are broken by
+The nearest camera is resolved by haversine distance over all 365
+cameras with coordinates, via the shared loader
+(`events.all_camera_coords`: `data/hourly/processed/camera_segment_map.csv`
+plus the manual supplement `data/camera_coords_manual.csv`, so
+1623, 2552, 2592, 2662 are candidates too)
+(`live_adjust.nearest_camera`). Ties are broken by
 lowest `camera_id` (string order). The `intersection` in the
 response comes from `data/processed/camera_profiles.csv` when the
 camera has a row there (300 test cameras), otherwise `null` — the
@@ -139,13 +140,19 @@ exactly:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `adjustment_applied` | bool | Whether the current hour was changed. `false` until the adjustment ships, and `false` whenever no fresh weather signal exists or the live multiplier equals the expected one. |
-| `adjustment_factor` | float | `live_weather_multiplier / expected_weather_multiplier`, clipped to [0.8, 1.25]. 1.0 when not applied. |
+| `adjustment_applied` | bool | Whether the current hour was changed. `false` until the adjustment ships, and `false` whenever no fresh weather/TomTom signal exists or both live deltas equal their expected values. |
+| `adjustment_factor` | float | `weather_factor * tomtom_factor`, clipped to [0.8, 1.25]. 1.0 when not applied. |
+| `weather_factor` | float | `live_weather_multiplier / expected_weather_multiplier`, clipped to [0.8, 1.25]. 1.0 when no fresh weather signal. |
+| `tomtom_factor` | float | Live TomTom delta, `1 + (r_typ - r_live) / r_typ` (see `tomtom_adjust.py`), clipped to [0.8, 1.25]. 1.0 when no fresh tomtom-flow signal, or on the model path. |
+| `live_tomtom` | object | TomTom audit detail: live current/free-flow speeds (mph), live and expected speed ratios, Loop typical/free-flow profile speeds, `confidence`, `road_closure`, and `reason` when not consumed. `{}` on the model path. |
+| `event_surge_factor` | float | Event-exit surge factor (default 1.10 — UNVALIDATED PRIOR, see `events.py`); the combined factor is re-clipped to [0.8, 1.25]. 1.0 when no event exit window overlaps the hour near the camera. |
+| `event_surge_applied` | bool | Whether an event-exit surge was applied to the current hour. |
+| `events_active` | array | Events whose exit window overlaps the hour and whose venue is within 2 km of the camera, each with `id`, `name`, `venue`, `event_type`, `end`, `exit_window_end`, `end_estimated`, `distance_m`. |
 | `live_weather_multiplier` | float | `weather_multiplier` of the live conditions (1.0–1.25). |
 | `expected_weather_multiplier` | float | Multiplier the baseline already embedded for the hour (1.0 for live dates with no archive weather row). |
 | `live_weather` | object | `precipitation_mm` (float \| null), `snowfall_cm` (always null — neither live provider carries snowfall), `wind_speed_kmh` (float \| null), `precip_source` (`open-meteo-forecast` \| `open-meteo-current` \| null). |
 | `all_signals_stale` | bool | True when no fresh weather signal was available at call time. The response is still 200 — it degrades to the unadjusted prediction. |
-| `signals_used` | array | Sources whose values entered the response, each with `source`, `fetched_at`, `as_of` (ISO-8601 UTC). |
+| `signals_used` | array | Sources whose values entered the response, each with `source`, `fetched_at`, `as_of` (ISO-8601 UTC). `tomtom-flow` is now a consumed source when fresh; Divvy and the other key-ready providers remain ignored/dropped as before. |
 | `signals_dropped_stale` | array | Dropped sources with `source`, `fetched_at`, `as_of`, `reason` (stale, errored, or "API key required" for the key-ready providers). |
 | `signals_ignored` | array | Fresh-but-unconsumed sources (Divvy, and any fresh key-ready provider with no validated use) with `source`, `fetched_at`, `as_of`, `stale`, `reason`. |
 
@@ -176,7 +183,7 @@ camera's 24 values (3041 that morning: 0.155, 0.116, 0.156, 0.134,
 | Missing `lat` or `lon`; non-numeric; out of range | 400 | `{"error": "invalid_parameters", "message": "..."}` | Validate before any fetch. |
 | `at` naive (no offset), unparseable, or > 24 h in the future | 400 | `{"error": "invalid_parameters", ...}` | Naive timestamps are rejected, never assumed to be Chicago time. |
 | `max_distance_m` outside 100…20000 | 400 | `{"error": "invalid_parameters", ...}` | |
-| No camera within `max_distance_m` | 404 | `{"error": "no_camera_nearby", "message": "...", "nearest_distance_m": <float>}` | `nearest_distance_m` is the distance to the closest camera even though it is beyond the limit, so the client can decide whether to retry with a larger radius. The 4 coordinate-less cameras are never candidates. |
+| No camera within `max_distance_m` | 404 | `{"error": "no_camera_nearby", "message": "...", "nearest_distance_m": <float>}` | `nearest_distance_m` is the distance to the closest camera even though it is beyond the limit, so the client can decide whether to retry with a larger radius. All 365 cameras are candidates, including the 4 manual-coords cameras. |
 | All live signals stale | 200 (degraded) | Normal response with `all_signals_stale: true`, `adjustment_applied: false`, `confidence` reduced by 0.1 | **Not** an error: the unadjusted prediction is still served. |
 | Daily model file missing/unloadable AND no fallback mean available | 503 | `{"error": "model_unavailable", "message": "..."}` | In practice the `pre_test_mean` / `citywide_mean` fallbacks cover this; 503 is only for a total failure to produce a daily number (e.g. feature table unreadable). |
 | Live provider fetch failure (network, bad payload) | 200 (degraded) | As all-stale | Provider failures never fail the request; they are recorded in `signals_dropped_stale` with the error as `reason`. |

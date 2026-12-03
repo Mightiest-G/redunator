@@ -1,0 +1,66 @@
+name: Refresh events feed
+
+# Weekly refresh of data/events.json (the Redunator events feed:
+# Wrigley Field / Soldier Field / United Center exit surges).
+#
+# Why this exists: the deployed Cloud Run image is built by Cloud
+# Build FROM THE GIT REPO, so a git-ignored events.json could never
+# reach production — the file must be tracked in the repo for the
+# feed to work at all (see WORK-TRACK2-INTEGRATION.md, "Deploy-time
+# choice"). This workflow re-fetches the next 90 days every Sunday
+# and commits the file when it changes; the next redeploy ships it.
+#
+# Two setup steps are needed before this workflow can run (both
+# Gabriel-side; the workflow fails open otherwise):
+#   1. A Ticketmaster Discovery API key (free, developer.ticketmaster.com)
+#      stored as a repo secret named TICKETMASTER_API_KEY. The bundled
+#      CLI (/opt/hatch/bin/ticketmaster) does not exist on a runner,
+#      so the workflow uses the direct API path in scripts/fetch_events.py.
+#   2. The Cloud Build trigger 'redunator-model-redeploy' file filter
+#      must include data/events.json (GCP console). Its current filter
+#      is redunator_brain_v*, live_model.json, backend/**, cloudbuild.yaml
+#      and the serving parquet — a refresh commit alone does NOT
+#      redeploy until the filter is extended. Until then the refreshed
+#      file accumulates in the repo and ships on the next backend/model
+#      redeploy.
+#
+# Quota: the Discovery API free tier allows 5,000 requests/day. This
+# workflow makes 3 calls per run. If the key's quota is exhausted the
+# fetch raises and the workflow fails WITHOUT touching events.json
+# (the script writes only on success), so a 429 never clobbers the
+# previous schedule.
+on:
+  schedule:
+    # Sundays 09:00 America/Chicago = 15:00 UTC (16:00 during DST).
+    - cron: '0 15 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch events (next 90 days)
+        env:
+          TICKETMASTER_API_KEY: ${{ secrets.TICKETMASTER_API_KEY }}
+        run: python3 scripts/fetch_events.py
+
+      - name: Commit when the schedule changed
+        run: |
+          if git diff --quiet -- data/events.json; then
+            echo "No event changes — nothing to commit."
+            exit 0
+          fi
+          git config user.name "redunator-events-bot"
+          git config user.email "redunator-events-bot@users.noreply.github.com"
+          git add data/events.json
+          git commit -m "Refresh events feed (weekly, next 90 days)"
+          git push

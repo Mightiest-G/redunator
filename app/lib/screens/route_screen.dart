@@ -280,41 +280,33 @@ class _RouteScreenState extends State<RouteScreen> {
     );
   }
 
-  /// Split the route into coloured polylines: each chunk of points
-  /// takes the colour of the highest-risk camera within 300 m of it.
+  /// Split the route into coloured polylines, one per hazard segment
+  /// (see colorRouteSegments in lib/api/routing.dart): each chunk of
+  /// points takes the colour of the highest-risk camera within 300 m
+  /// of it — green <40%, yellow 40–70%, red >70% on the backend
+  /// risk_score scale, green when no camera is near. Re-derived for
+  /// whichever compared route is currently selected, so each route
+  /// keeps its own coloured segments under its own label.
   List<Polyline> get _routePolylines {
     final route = _route;
     if (route == null) return [];
-    const chunk = 10;
-    final lines = <Polyline>[];
-    for (var i = 0; i < route.points.length - 1; i += chunk) {
-      final end = (i + chunk).clamp(0, route.points.length - 1);
-      final segment = route.points.sublist(i, end + 1);
-      var worst = 0.0;
-      for (final p in segment) {
-        for (final cam in _cameras) {
-          if (cam.latitude == null || cam.longitude == null) continue;
-          if (RouteService.distanceM(
-                p,
-                LatLngPoint(cam.latitude!, cam.longitude!),
-              ) <=
-              300) {
-            if (cam.typicalWeekdayScore > worst) {
-              worst = cam.typicalWeekdayScore;
-            }
-          }
-        }
-      }
-      lines.add(
-        Polyline(
-          polylineId: PolylineId('seg_$i'),
-          points: segment.map((p) => LatLng(p.latitude, p.longitude)).toList(),
-          color: worst == 0 ? Colors.blue : markerColorForScore(worst),
-          width: 6,
-        ),
-      );
-    }
-    return lines;
+    return colorRouteSegments(route, _cameras)
+        .asMap()
+        .entries
+        .map(
+          (e) => Polyline(
+            polylineId: PolylineId('seg_${e.key}'),
+            points: e.value.points
+                .map((p) => LatLng(p.latitude, p.longitude))
+                .toList(),
+            // markerColorForScore maps the segment's worst score to
+            // the same green/amber/red as the map markers; a 0 score
+            // (no camera near) is green — the safe colour.
+            color: markerColorForScore(e.value.worstScore),
+            width: 6,
+          ),
+        )
+        .toList();
   }
 
   Set<Marker> get _routeMarkers {

@@ -64,6 +64,7 @@ segments are pulled, in monthly chunks.
 
 import argparse
 import calendar
+import csv
 import json
 import math
 import sys
@@ -197,7 +198,34 @@ def load_cameras():
     df = pd.read_parquet(pq, columns=["camera_id", "latitude", "longitude"])
     g = df.drop_duplicates("camera_id").copy()
     g["camera_id"] = g["camera_id"].astype(str)
-    return g.sort_values("camera_id").reset_index(drop=True)
+    g = g.sort_values("camera_id").reset_index(drop=True)
+    # Manual supplement (data/camera_coords_manual.csv): fills the
+    # cameras that never have coordinates anywhere (1623, 2552, 2592,
+    # 2662) — same rule as events.all_camera_coords: only fills a
+    # missing camera, never overrides the parquet, and only inside
+    # Chicago bounds. Without this, step_map leaves them unmapped.
+    manual = BASE / "data" / "camera_coords_manual.csv"
+    try:
+        with open(manual, newline="") as f:
+            rows = (ln for ln in f
+                    if not ln.lstrip().startswith("#"))
+            for row in csv.DictReader(rows):
+                try:
+                    lat = float(row["latitude"])
+                    lon = float(row["longitude"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if not (41.6 <= lat <= 42.1 and -87.9 <= lon <= -87.5):
+                    log(f"  manual coords for camera "
+                        f"{row.get('camera_id')} outside Chicago "
+                        f"bounds, ignored")
+                    continue
+                cid = str(row["camera_id"])
+                sel = (g["camera_id"] == cid) & g["latitude"].isna()
+                g.loc[sel, ["latitude", "longitude"]] = [lat, lon]
+    except OSError as e:
+        log(f"  manual coords unreadable ({e}), continuing without them")
+    return g
 
 
 def step_map():
@@ -231,6 +259,10 @@ def step_map():
             "segment_direction": s["direction"],
             "distance_to_midpoint_m": round(float(d_mid[i]), 1),
             "distance_to_segment_m": round(float(d_min[i]), 1),
+            # Freshly mapped rows are not remapped; hourly_model reads
+            # these columns, so they must exist (not empty) here.
+            "remapped_to_live_segment": False,
+            "original_segment_id": np.nan,
         })
     m = pd.DataFrame(rows)
     for _, cam in cams[cams["latitude"].isna()].iterrows():
@@ -239,16 +271,42 @@ def step_map():
             "longitude": np.nan, "segment_id": np.nan,
             "segment_street": np.nan, "segment_direction": np.nan,
             "distance_to_midpoint_m": np.nan, "distance_to_segment_m": np.nan,
+            "remapped_to_live_segment": False,
+            "original_segment_id": np.nan,
         }])], ignore_index=True)
     m = m.sort_values("camera_id").reset_index(drop=True)
     out = PROC / "camera_segment_map.csv"
+    # Idempotency: a re-run must not re-map cameras that already have
+    # a segment. Their assignments may have been remapped downstream
+    # (remapped_to_live_segment / original_segment_id), and a fresh
+    # nearest-segment pass disagrees with the stored map for ~45
+    # cameras (verified 2026-12-03: a plain re-run changed 45
+    # segment assignments, which would move hourly_model's congestion
+    # weights). Only cameras with no segment in the existing map get
+    # computed here; mapped rows are carried forward verbatim
+    # (read as strings, so their formatting is preserved exactly).
+    if out.exists():
+        prev = pd.read_csv(out, dtype=str)
+        has_seg = (prev["segment_id"].notna()
+                   & (prev["segment_id"] != ""))
+        mapped_ids = set(prev.loc[has_seg, "camera_id"])
+        if mapped_ids:
+            keep = prev[prev["camera_id"].isin(mapped_ids)]
+            m = pd.concat(
+                [m[~m["camera_id"].isin(mapped_ids)], keep],
+                ignore_index=True)
+            m = m.sort_values("camera_id").reset_index(drop=True)
     m.to_csv(out, index=False)
     mapped = m.dropna(subset=["segment_id"])
+    # Stats only: the merged frame mixes carried-forward strings with
+    # fresh numbers, so coerce before any numeric op.
+    dist = pd.to_numeric(mapped["distance_to_segment_m"], errors="coerce")
+    seg_ids = pd.to_numeric(mapped["segment_id"], errors="coerce")
     log(f"  wrote {out} ({len(m)} cameras, {len(mapped)} mapped, "
-        f"{mapped['segment_id'].nunique()} distinct segments, "
-        f"median distance {mapped['distance_to_segment_m'].median():.0f} m, "
-        f"max {mapped['distance_to_segment_m'].max():.0f} m, "
-        f">500 m: {(mapped['distance_to_segment_m'] > 500).sum()})")
+        f"{seg_ids.nunique()} distinct segments, "
+        f"median distance {dist.median():.0f} m, "
+        f"max {dist.max():.0f} m, "
+        f">500 m: {(dist > 500).sum()})")
     return m
 
 

@@ -301,10 +301,11 @@ def run_step(name: str, cmd: list[str], cwd: Path, log_fh,
 
 
 def latest_raw_date(raw_csv: Path) -> date:
-    """Max VIOLATION DATE in the freshly ingested red-light CSV."""
-    df = pd.read_csv(raw_csv, usecols=["VIOLATION DATE"],
-                     parse_dates=["VIOLATION DATE"], date_format="%m/%d/%Y")
-    return df["VIOLATION DATE"].max().date()
+    """Max violation_date in the freshly ingested red-light CSV
+    (SODA2 format: lowercase headers, ISO-8601 dates)."""
+    df = pd.read_csv(raw_csv, usecols=["violation_date"],
+                     parse_dates=["violation_date"])
+    return df["violation_date"].max().date()
 
 
 def export_winner_onnx(staging: Path, log_fh) -> dict:

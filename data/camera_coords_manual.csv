@@ -1,0 +1,21 @@
+# Manual camera coordinates — Track 2 geocoding, 2026-12-03.
+# The 4 red-light cameras that never have coordinates anywhere: not in
+# the violation file (0 lat/lon rows), and not in the city's thvf-6diy
+# asset file (no row at these intersections, under any spelling).
+# Each point was geocoded with map.geocode (FULL_ADDRESS match),
+# confirmed by reverse-geocoding the point (resolves back to the same
+# intersection/address), and cross-checked by linear interpolation
+# between the bracketing thvf-6diy asset rows on the same street
+# (agreement 9.5–46.2 m — see WORK-TRACK2-GEOCODE.md for the numbers).
+# TomTom Search geocode was tried as a second provider and rejected
+# with HTTP 403: the registered TomTom key is Traffic Flow only.
+# The asset file itself is NOT modified; this file is read alongside
+# it (events.camera_coords overlay; validate_camera_assets.py §5).
+# Columns: camera_id, latitude, longitude, intersection, address,
+# source, confidence. Confidence "high" = geocoder + reverse-geocode
+# + independent asset-file interpolation all agree within ~50 m.
+camera_id,latitude,longitude,intersection,address,source,confidence
+1623,41.9324,-87.66839,ASHLAND AND DIVERSEY,1600 W DIVERSEY,map-geocode FULL_ADDRESS; reverse-geocode 2802 N Ashland Ave 9 m away; asset-row interpolation agrees within 9.5 m,high
+2552,41.68477,-87.64257,115TH AND HALSTED,11500 S HALSTED,map-geocode FULL_ADDRESS; reverse-geocode 11500 S Halsted St 0 m away; asset-row interpolation agrees within 31.2 m,high
+2592,41.7068,-87.64314,HALSTED AND 103RD,10300 S HALSTED,map-geocode FULL_ADDRESS; reverse-geocode 10300 S Halsted St 0 m away; asset-row interpolation agrees within 36.4 m,high
+2662,41.75161,-87.57599,JEFFERY AND 79TH,7900 S JEFFERY,map-geocode FULL_ADDRESS; reverse-geocode 'Jeffery & 79th Street' 7 m away; asset-row interpolation agrees within 46.2 m,high

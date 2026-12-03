@@ -46,9 +46,13 @@ if str(PROJECT_ROOT) not in sys.path:
 import pytest  # noqa: E402
 
 # -- temp DB + test JWT secret, set BEFORE the app is imported ------------
+# Test DB lives under TMPDIR when set (e.g. a disk-backed dir), falling
+# back to /tmp. /tmp is a 512 MB tmpfs here and has filled up mid-suite
+# before ("database or disk is full"); TMPDIR lets the suite run on disk.
+_TMP_BASE = Path(os.environ.get("TMPDIR") or "/tmp") / "redunator-tests"
 _TMP_DB = Path(os.environ.get(
     "REDUNATOR_TEST_DB",
-    str(Path("/tmp/redunator-tests") / f"test-{os.getpid()}.db")))
+    str(_TMP_BASE / f"test-{os.getpid()}.db")))
 _TMP_DB.parent.mkdir(parents=True, exist_ok=True)
 os.environ["REDUNATOR_DB_PATH"] = str(_TMP_DB)
 

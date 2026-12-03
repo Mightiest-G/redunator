@@ -19,6 +19,7 @@ import 'screens/settings_screen.dart';
 import 'services/area_watch_service.dart';
 import 'services/auth_service.dart';
 import 'services/background_alerts.dart';
+import 'services/geofence_service.dart';
 import 'services/local_notifications.dart';
 import 'services/morning_digest.dart';
 import 'services/proximity_service.dart';
@@ -113,7 +114,10 @@ class _HomePageState extends State<_HomePage> {
     super.initState();
     _client = _buildClient(widget.settings);
     _wireAuth(_client!);
-    _bgAlerts = BackgroundAlertsService(notifications: _notifications);
+    _bgAlerts = BackgroundAlertsService(
+      notifications: _notifications,
+      geofenceService: GeofenceService(),
+    );
     _digest = MorningDigestService(notifications: _notifications);
     _areaWatch = AreaWatchService();
     unawaited(_areaWatch.load());
@@ -135,6 +139,10 @@ class _HomePageState extends State<_HomePage> {
     // A save/unsave changes what the digest covers, so re-schedule
     // it with fresh content.
     _saved!.addListener(_onSavedChanged);
+    // A save/unsave or an added/removed watch area also changes the
+    // OS geofence set, so re-sync that too (best-effort; the poll
+    // covers alerts when geofencing is off).
+    _areaWatch.addListener(_onWatchAreasChanged);
     // Device auth: load/create the device UUID, point the
     // subscription service at it, and mint the JWT in the background
     // (public endpoints work without it; user endpoints wait for it).
@@ -242,6 +250,8 @@ class _HomePageState extends State<_HomePage> {
         force: true,
       ),
     );
+    // A save/unsave changes the OS geofence set too.
+    unawaited(_bgAlerts.syncGeofences());
     // A save/unsave changes what the weekly digest and the widget
     // cover, so refresh both (Exclusive only).
     if (sub.isExclusive) {
@@ -255,6 +265,13 @@ class _HomePageState extends State<_HomePage> {
       );
       unawaited(_widgetService.refresh(client: client));
     }
+  }
+
+  /// A watch area was added or removed: the OS geofence set changes
+  /// with it. Best-effort — syncGeofences never throws, and the poll
+  /// covers alerts when geofencing is off.
+  void _onWatchAreasChanged() {
+    unawaited(_bgAlerts.syncGeofences());
   }
 
   /// Points a client at the token refresh: on a 401 the client asks
@@ -306,6 +323,7 @@ class _HomePageState extends State<_HomePage> {
   void dispose() {
     _subscription?.removeListener(_syncProFeatures);
     _saved?.removeListener(_onSavedChanged);
+    _areaWatch.removeListener(_onWatchAreasChanged);
     _proximity.dispose();
     _sound.dispose();
     _subscription?.dispose();

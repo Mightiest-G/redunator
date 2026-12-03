@@ -34,13 +34,17 @@ def check_pointer(pointer_path: str) -> None:
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["model_version"] == 99, body
-        assert body["model_files"]["onnx"] == "redunator_brain_v1.onnx", body
+        # The copied pointer still serves the live files: v2
+        # (live_model.json, "onnx": "redunator_brain_v2.onnx").
+        assert body["model_files"]["onnx"] == "redunator_brain_v2.onnx", body
         # The copied pointer still serves predictions from the same files.
         r = client.post("/predict_risk", json={
             "camera_id": "1413", "timestamp": "2026-10-15T12:00:00"})
         assert r.status_code == 200, r.text
         assert r.json()["model_version"] == 99, r.json()
-        assert abs(r.json()["daily_prediction"] - 53.0095) < 0.002, r.json()
+        # v2 ONNX daily 55.1311, grounded 2026-12-03 from a live v2
+        # model run (ModelService().daily_prediction = 55.1310654).
+        assert abs(r.json()["daily_prediction"] - 55.1311) < 0.002, r.json()
     print(json.dumps({"check": "pointer", "result": "pass",
                       "model_version": 99}))
 

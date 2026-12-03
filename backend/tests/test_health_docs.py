@@ -8,10 +8,12 @@ def test_health_ok(client):
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok"
-    assert body["model_version"] == 1
-    assert body["model_files"]["joblib"] == "redunator_brain_v1.joblib"
-    assert body["model_files"]["onnx"] == "redunator_brain_v1.onnx"
-    assert body["model_files"]["json"] == "redunator_brain_v1.json"
+    # v2 promoted 2026-12-01: live_model.json "live_version": 2,
+    # joblib/json/onnx all redunator_brain_v2.* (same file).
+    assert body["model_version"] == 2
+    assert body["model_files"]["joblib"] == "redunator_brain_v2.joblib"
+    assert body["model_files"]["onnx"] == "redunator_brain_v2.onnx"
+    assert body["model_files"]["json"] == "redunator_brain_v2.json"
     # Data freshness: the violation feature table ends 2026-10-29.
     assert body["data_freshness"]["latest_violation_date"] == "2026-10-29"
     assert body["data_freshness"]["latest_violation_source"] == (

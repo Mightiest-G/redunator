@@ -59,6 +59,38 @@ on this same holdout (demand 0.0949 vs 0.0945 profile-only;
 HOURLY_REPORT.md §4). It is reported under ``signals_ignored``
 with the reason, never under ``signals_used``.
 
+TomTom (Track 1)
+----------------
+`tomtom-flow` IS consumed, as a second delta factor on the current
+hour — see `tomtom_adjust.py` for the decision record. The baseline
+already embeds the TYPICAL slowness shape for the hour (profile
+path: `hourly_model.slowness_multipliers_for_day`; the congestion
+term is all 1.0 after 2026-04-30 because that feed is dead), so the
+live factor must be a delta against typical, exactly like weather:
+`factor = 1 + (r_typ - r_live) / r_typ` where `r_live` is the live
+Loop segment speed as a fraction of its free-flow speed and `r_typ`
+is the Loop's typical ratio for the hour from the trip-speed
+profiles. A perfectly typical hour gives exactly 1.0 (no
+double-count). Each side is normalised by its own free-flow speed:
+comparing absolute speeds is wrong here — verified live 2026-12-03
+~02:00 CST, the TomTom Loop point reads 10.56 mph at free flow
+while the Loop trip-profile mean for that hour is 30.2 mph, so an
+absolute-speed comparison would pin the factor at its 1.25 maximum
+on a free-flowing 2 am hour. The factor is clipped to [0.80, 1.25]
+(`hourly_model`'s congestion clip, the same range as the weather
+clip) and multiplied with the weather factor; the product is clipped
+to the same [0.80, 1.25] bound, so the total move on the current
+hour never exceeds the bound the weather-only adjustment already
+documented. On the model path the TomTom factor is refused, like
+weather (the model takes `speed_ratio` as a learned feature).
+A missing, stale, errored, closed-road, or low-confidence
+tomtom-flow signal leaves the TomTom factor at 1.0 and is listed in
+`signals_dropped_stale` — never a crash, never an invented value.
+Honest limit: the live signal is ONE Loop point, a citywide proxy —
+it cannot see a jam on the camera's own street. Per-camera live
+speeds are the batch job (`traffic_flow.TomTomFlowProvider`), not
+this layer.
+
 Staleness
 ---------
 A signal is used only if `live_signals.is_stale` says it is fresh
@@ -115,6 +147,7 @@ import pandas as pd
 
 import hourly_model as hm
 from hourly_risk import HOURLY_SCORE_SCALE, predict_hourly, risk_band
+from events import all_camera_coords, camera_coords, event_surge_detail
 from live_signals import (
     CHICAGO_TZ,
     UTC,
@@ -122,6 +155,7 @@ from live_signals import (
     collect_live_signals,
     is_stale,
 )
+from tomtom_adjust import tomtom_from_signal
 
 BASE = Path(__file__).resolve().parent
 SEGMENT_MAP_PATH = BASE / "data" / "hourly" / "processed" / "camera_segment_map.csv"
@@ -147,6 +181,14 @@ MODEL_PATH_REASON = (
     "against, and layering the assumed weather multiplier on top "
     "would double-count the same weather (backtest variant LIVE-B: "
     "it loses). Adjustment not applied."
+)
+
+TOMTOM_MODEL_PATH_REASON = (
+    "base method is the Poisson model, which already takes "
+    "speed_ratio as a learned feature; there is no separable "
+    "'expected' traffic multiplier to take a delta against, and "
+    "layering the TomTom delta on top would double-count the "
+    "model's own speed response. Adjustment not applied."
 )
 
 _cache: dict = {}
@@ -272,8 +314,8 @@ def _partition_signals(signals: dict[str, LiveSignal],
                        now: datetime) -> tuple[list, list, list]:
     """Split collected signals into used / dropped-stale / ignored.
 
-    "Used" here means the weather providers whose values the
-    adjustment can consume (open-meteo-current, open-meteo-forecast);
+    "Used" here means the providers whose values the adjustment can
+    consume (open-meteo-current, open-meteo-forecast, tomtom-flow);
     freshness is re-checked at ``now`` with `is_stale`. Divvy is
     fresh-or-not but never consumed (see module docstring) and is
     reported under "ignored". Key-ready providers without keys
@@ -302,9 +344,17 @@ def _partition_signals(signals: dict[str, LiveSignal],
                 dropped.append(entry)
             else:
                 used.append(entry)
+        elif name == "tomtom-flow":
+            if stale_now:
+                entry["reason"] = (sig.error or
+                                   f"stale: older than max age "
+                                   f"{sig.max_age_seconds}s")
+                dropped.append(entry)
+            else:
+                used.append(entry)
         else:
-            # Key-ready providers (tomtom-flow, here-flow, cta-bus)
-            # and anything unknown: not consumed by this adjustment.
+            # Key-ready providers (here-flow, cta-bus) and anything
+            # unknown: not consumed by this adjustment.
             entry["reason"] = (
                 sig.error or
                 "not consumed by the weather-delta adjustment")
@@ -325,7 +375,8 @@ def adjust_current_hour(camera_id: str, date, live_signals=None,
                         method: str = "auto", demand: bool = False,
                         slowness: bool = True,
                         banding: str = "hourly") -> dict:
-    """Adjust the current hour of one camera-day with live weather.
+    """Adjust the current hour of one camera-day with live weather
+    and live TomTom traffic (see `tomtom_adjust.py`).
 
     ``live_signals``: a dict from `live_signals.collect_live_signals`
     (fetched live when None). ``current_hour``: Chicago hour 0-23 to
@@ -340,6 +391,16 @@ def adjust_current_hour(camera_id: str, date, live_signals=None,
     Never changes the daily total; never uses a stale signal; never
     raises because a provider failed — with no fresh weather signal
     the output is exactly the unadjusted baseline.
+
+    Event-exit surge (Track 2): after the weather factor, the
+    current hour is also multiplied by the event surge factor from
+    `events.event_surge_detail` (1.10 — UNVALIDATED PRIOR, see
+    `events.py`) when a big event at Wrigley Field, Soldier Field,
+    or the United Center ended within the last 2 hours and this
+    camera is within 2 km of the venue. A missing / empty / corrupt
+    `data/events.json` means no surge (factor 1.0), never an error.
+    The surge applies on both the profile and model paths: the
+    baseline has no event term to double-count.
     """
     now = now or datetime.now(UTC)
     if now.tzinfo is None:
@@ -382,14 +443,18 @@ def adjust_current_hour(camera_id: str, date, live_signals=None,
     notes: list[str] = []
     adjustment_applied = False
     factor = 1.0
+    wx_factor = 1.0
+    tt_factor = 1.0
     live_wx = {"precipitation_mm": None, "snowfall_cm": None,
                "wind_speed_kmh": None, "precip_source": None}
     expected_mult = 1.0
     expected_prov = "not evaluated"
+    live_tt: dict = {}
 
     is_model_path = str(base["method"]).startswith("model")
     if is_model_path:
         notes.append(MODEL_PATH_REASON)
+        notes.append(TOMTOM_MODEL_PATH_REASON)
         expected_prov = ("model path: no separable expected multiplier")
     else:
         if expected_weather_multiplier is not None:
@@ -404,19 +469,69 @@ def adjust_current_hour(camera_id: str, date, live_signals=None,
             notes.append(
                 "no fresh live weather value for the current hour "
                 "(both Open-Meteo signals stale, errored, or missing "
-                "the hour) — adjustment degrades to the unadjusted "
-                "baseline.")
+                "the hour) — no weather delta for this hour.")
         else:
-            factor = weather_delta_factor(
+            wx_factor = weather_delta_factor(
                 live_wx["precipitation_mm"], live_wx["snowfall_cm"],
                 live_wx["wind_speed_kmh"], expected_mult)
-            if factor == 1.0:
+            if wx_factor == 1.0:
                 notes.append(
                     "live weather multiplier equals the expected "
                     "multiplier for this hour (factor 1.0) — no new "
                     "information; baseline unchanged.")
-            else:
-                adjustment_applied = True
+        # TomTom (Track 1): delta against the Loop's typical speed
+        # ratio for the hour — see tomtom_adjust.py. Profile path
+        # only (the model path returns above); a missing, stale, or
+        # errored tomtom-flow signal leaves tt_factor 1.0.
+        tt_factor, live_tt = tomtom_from_signal(
+            live_signals.get("tomtom-flow"), date_ts, current_hour,
+            now=now)
+        if ("tomtom-flow" in live_signals and tt_factor == 1.0
+                and live_tt.get("reason")):
+            notes.append(
+                "tomtom-flow not consumed for the current hour: "
+                f"{live_tt['reason']}")
+        # The two deltas multiply (independent signals); the product
+        # is clipped to the same [FACTOR_MIN, FACTOR_MAX] bound the
+        # weather-only adjustment already documented, so the total
+        # move on the current hour never exceeds it.
+        factor = float(min(max(wx_factor * tt_factor,
+                               FACTOR_MIN), FACTOR_MAX))
+        if factor != 1.0:
+            adjustment_applied = True
+
+    # -- event-exit surge (Track 2) ----------------------------------
+    # Independent of the weather delta: a multiplicative prior on the
+    # current hour when a big event just ended near this camera.
+    # Applies on both paths (see the docstring). Combined with the
+    # weather factor multiplicatively and applied once, below, so the
+    # daily total is still unchanged.
+    event_detail = {"factor": 1.0, "applied": False, "events": []}
+    coords = camera_coords(str(camera_id))
+    if coords is None:
+        notes.append(
+            "no coordinates for this camera in the segment map — "
+            "event-exit surge cannot be evaluated (factor 1.0).")
+    else:
+        event_detail = event_surge_detail(
+            coords[0], coords[1], target_hour_chicago)
+        if event_detail["applied"]:
+            factor = float(factor) * float(event_detail["factor"])
+            # Keep the TOTAL move inside the documented [0.80, 1.25]
+            # bound (Track 1 clips weather x TomTom to it; the event
+            # prior rides on top, so re-clip here rather than letting
+            # the product reach 1.25 x 1.10 = 1.375). Coordinator
+            # merge note 2026-12-03.
+            factor = float(min(max(factor, FACTOR_MIN), FACTOR_MAX))
+            adjustment_applied = True
+            notes.append(
+                "event-exit surge applied: "
+                + ", ".join(
+                    f"{e['name']} ({e['venue']}, ended "
+                    f"{e['end'][11:16]}, {e['distance_m']:.0f} m)"
+                    for e in event_detail["events"])
+                + f" — factor {event_detail['factor']} "
+                  f"(UNVALIDATED PRIOR, see events.py).")
 
     hourly = apply_hour_adjustment(hourly_unadjusted, current_hour, factor) \
         if adjustment_applied else list(hourly_unadjusted)
@@ -438,14 +553,21 @@ def adjust_current_hour(camera_id: str, date, live_signals=None,
         "banding": banding,
         "risk_scores": [round(min(float(v) / HOURLY_SCORE_SCALE, 1.0), 4)
                         for v in hourly],
-        "method": base["method"] + ("+live" if adjustment_applied
-                                    else ""),
+        "method": base["method"]
+        + ("+live" if adjustment_applied else "")
+        + ("+event" if event_detail["applied"] else ""),
         "base_method": base["method"],
         "fallback_note": base.get("fallback_note"),
         "demand": bool(base["demand"]),
         "slowness_applied": bool(base["slowness_applied"]),
         "adjustment_applied": bool(adjustment_applied),
         "adjustment_factor": float(factor),
+        "weather_factor": float(wx_factor),
+        "tomtom_factor": float(tt_factor),
+        "live_tomtom": live_tt,
+        "event_surge_factor": float(event_detail["factor"]),
+        "event_surge_applied": bool(event_detail["applied"]),
+        "events_active": event_detail["events"],
         "live_weather_multiplier": float(live_mult),
         "expected_weather_multiplier": float(expected_mult),
         "expected_weather_provenance": expected_prov,
@@ -464,30 +586,31 @@ def adjust_current_hour(camera_id: str, date, live_signals=None,
 def nearest_camera(lat: float, lon: float):
     """Nearest red-light camera to (lat, lon), by haversine distance.
 
-    Coordinates from `camera_segment_map.csv` (361 cameras; the 4
-    coordinate-less cameras 1623, 2552, 2592, 2662 have no row
-    position and can never be nearest). Returns
-    (camera_id, distance_m). Raises ValueError on no usable rows.
+    Coordinates from the shared loader (`events.all_camera_coords`):
+    `camera_segment_map.csv` plus the manual supplement
+    (`data/camera_coords_manual.csv`), so all 365 cameras are
+    candidates — including 1623, 2552, 2592, 2662, which the segment
+    map alone does not cover. Returns (camera_id, distance_m).
+    Raises ValueError on no usable rows.
     Phase 3 contract helper — see LIVE_CONTRACT.md.
     """
-    if "segmap" not in _cache:
-        m = pd.read_csv(SEGMENT_MAP_PATH)
-        m["camera_id"] = m["camera_id"].astype(str)
-        _cache["segmap"] = m
-    m = _cache["segmap"].dropna(subset=["latitude", "longitude"])
-    if len(m) == 0:
+    coords = all_camera_coords()
+    if not coords:
         raise ValueError("no cameras with coordinates in segment map")
+    ids = sorted(coords)
+    lat2 = np.array([coords[c][0] for c in ids], dtype=float)
+    lon2 = np.array([coords[c][1] for c in ids], dtype=float)
     lat_r = np.radians(float(lat))
     lon_r = np.radians(float(lon))
-    lat2 = np.radians(m["latitude"].to_numpy(dtype=float))
-    lon2 = np.radians(m["longitude"].to_numpy(dtype=float))
+    lat2 = np.radians(lat2)
+    lon2 = np.radians(lon2)
     dlat = lat2 - lat_r
     dlon = lon2 - lon_r
     a = np.sin(dlat / 2.0) ** 2 + np.cos(lat_r) * np.cos(lat2) \
         * np.sin(dlon / 2.0) ** 2
     dist_m = 2.0 * 6371000.0 * np.arcsin(np.sqrt(np.clip(a, 0, 1)))
     i = int(np.argmin(dist_m))
-    return str(m.iloc[i]["camera_id"]), float(dist_m[i])
+    return ids[i], float(dist_m[i])
 
 
 if __name__ == "__main__":

@@ -77,6 +77,127 @@ class RouteResult {
   return (score: score, cameraCount: seen.length);
 }
 
+/// Hazard level of one route segment, from the risk of the cameras
+/// near it. Names match the task wording (Safe / Caution / Extreme
+/// Camera Risk); the thresholds are the backend's, not invented here
+/// — see [routeSegmentYellowMin]/[routeSegmentRedMin].
+enum HazardLevel { safe, caution, extreme }
+
+/// One coloured stretch of a route: the consecutive points it covers,
+/// the worst (highest) typical-weekday risk score of any camera within
+/// [nearM] of those points (0 when no camera is near), and the hazard
+/// level derived from that score. A segment is drawn as one polyline;
+/// consecutive segments share their boundary point so the line is
+/// continuous on the map.
+class RouteSegment {
+  const RouteSegment({
+    required this.points,
+    required this.worstScore,
+    required this.level,
+  });
+  final List<LatLngPoint> points;
+
+  /// Highest typicalWeekdayScore of a camera near this segment, 0
+  /// when none is near. This is the backend's 0–1 risk_score for that
+  /// camera (clip(typicalWeekdayPred / 35, 0, 1)).
+  final double worstScore;
+  final HazardLevel level;
+}
+
+/// Map-marker colour cut-offs on the 0–1 risk_score scale, reused for
+/// route segments so a segment matches the colour of the camera marker
+/// that caused it (see lib/services/risk.dart `markerYellowMin` /
+/// `markerRedMin` — these two constants MUST stay equal to those; a
+/// test in test/routing_test.dart pins that).
+///
+/// Backend sources (all in the repo, read before writing these):
+/// - backend/config.py: DAILY_SCORE_SCALE = 35.0, i.e.
+///   risk_score = clip(daily_prediction / 35, 0, 1); DAILY_BAND_LOW_MAX
+///   = 4.0, DAILY_BAND_HIGH_MIN = 10.0 (daily LOW <4, MEDIUM 4–<10,
+///   HIGH >=10 violations/day).
+/// - risk.py + data/processed/risk_thresholds.json: the same numbers,
+///   derived from the winning model's holdout predictions
+///   (med_cut = 4 = p50, high_cut = 10 = p90, score_scale = 35 = p99
+///   rounded up to the nearest 5).
+/// - app/lib/services/risk.dart + app/README.md ("PDF thresholds"):
+///   map markers are Green <40%, Yellow 40–70%, Red >70% on that
+///   0–1 risk_score scale.
+///
+/// Mapping to Green / Yellow / Red (no new thresholds invented):
+/// the route only has each camera's typical-weekday 0–1 score — the
+/// same value the map markers are coloured from — so segments use
+/// exactly the marker cut-offs. In daily-prediction terms (score × 35):
+/// Green means the worst nearby camera predicts < 14 violations/day,
+/// Yellow 14–24.5/day, Red > 24.5/day. The daily LOW/MEDIUM/HIGH
+/// bands (4 / 10 per day) are NOT used here: they label a camera's own
+/// prediction, and applying them to segments would colour almost every
+/// camera stretch yellow-or-red; the hourly bands (LOW <0.1, MEDIUM
+/// 0.1–<0.5, HIGH >=0.5/hour — hourly_bands_derivation.json,
+/// HOURLY_BANDS_FINDINGS.md) are not used either, because the route
+/// has no per-hour predictions, only typical-weekday scores.
+const double routeSegmentYellowMin = 0.40;
+const double routeSegmentRedMin = 0.70;
+
+/// Hazard level for a 0–1 risk score, using the backend marker
+/// cut-offs above: Red only above 0.70, Yellow from 0.40, else Green.
+/// A score of 0 (no camera near) is Safe.
+HazardLevel hazardLevelForScore(double riskScore) {
+  if (riskScore > routeSegmentRedMin) return HazardLevel.extreme;
+  if (riskScore >= routeSegmentYellowMin) return HazardLevel.caution;
+  return HazardLevel.safe;
+}
+
+/// Slice [route] into coloured segments: consecutive chunks of
+/// [chunk] points (sharing their boundary point so the drawn line is
+/// continuous). Each segment's colour comes from the worst
+/// (highest-score) camera within [nearM] of any point in it — the
+/// same 300 m rule the Route screen uses for its near-route list and
+/// [scoreRoute] uses. Works identically for OSRM and Google routes:
+/// both are just point lists by the time they reach this function.
+///
+/// Edge cases: an empty route or a single-point route has no line to
+/// draw and returns [] (never crashes); a route with no cameras near
+/// it (or an empty camera list) returns all-[HazardLevel.safe]
+/// segments with worstScore 0 — the safe colour, never a fallback
+/// blue; cameras without coordinates are skipped.
+List<RouteSegment> colorRouteSegments(
+  RouteResult route,
+  List<Intersection> cameras, {
+  double nearM = 300,
+  int chunk = 10,
+}) {
+  final points = route.points;
+  if (points.length < 2) return [];
+  final segments = <RouteSegment>[];
+  for (var start = 0; start < points.length - 1; start += chunk) {
+    final end = math.min(start + chunk, points.length - 1);
+    final segmentPoints = points.sublist(start, end + 1);
+    var worst = 0.0;
+    for (final p in segmentPoints) {
+      for (final cam in cameras) {
+        if (cam.latitude == null || cam.longitude == null) continue;
+        if (RouteService.distanceM(
+              p,
+              LatLngPoint(cam.latitude!, cam.longitude!),
+            ) <=
+            nearM) {
+          if (cam.typicalWeekdayScore > worst) {
+            worst = cam.typicalWeekdayScore;
+          }
+        }
+      }
+    }
+    segments.add(
+      RouteSegment(
+        points: segmentPoints,
+        worstScore: worst,
+        level: hazardLevelForScore(worst),
+      ),
+    );
+  }
+  return segments;
+}
+
 class RoutingException implements Exception {
   RoutingException(this.message);
   final String message;

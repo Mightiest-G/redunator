@@ -36,13 +36,13 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]  # backend/routers/ -> proje
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+from events import all_camera_coords  # noqa: E402  (shared coord loader)
 from hourly_risk import BAND_HIGH_MIN, BAND_LOW_MAX, risk_band  # noqa: E402
 from live_adjust import _partition_signals, adjust_current_hour, nearest_camera  # noqa: E402
 from live_signals import CHICAGO_TZ, UTC, collect_live_signals, is_stale  # noqa: E402
 
 router = APIRouter()
 
-SEGMENT_MAP_PATH = _PROJECT_ROOT / "data" / "hourly" / "processed" / "camera_segment_map.csv"
 PROFILES_PATH = _PROJECT_ROOT / "data" / "processed" / "camera_profiles.csv"
 
 HOURLY_LOW_MAX = 0.1
@@ -52,17 +52,14 @@ _cache: dict = {}
 
 
 def _camera_coords() -> dict[str, tuple[float, float]]:
+    # Shared loader (events.all_camera_coords): the segment map plus
+    # the manual supplement (data/camera_coords_manual.csv) that fills
+    # the 4 cameras the map never covers (1623, 2552, 2592, 2662).
+    # No second parser here, no coordinates inlined — one source of
+    # truth for both the router and the event-surge path. Cached in
+    # events; the local _cache entry is kept for the old call shape.
     if "coords" not in _cache:
-        coords: dict[str, tuple[float, float]] = {}
-        with open(SEGMENT_MAP_PATH, newline="") as f:
-            for row in csv.DictReader(f):
-                try:
-                    lat = float(row["latitude"])
-                    lon = float(row["longitude"])
-                except (KeyError, TypeError, ValueError):
-                    continue
-                coords[str(row["camera_id"])] = (lat, lon)
-        _cache["coords"] = coords
+        _cache["coords"] = all_camera_coords()
     return _cache["coords"]
 
 

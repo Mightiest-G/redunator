@@ -47,7 +47,7 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // minSdk 23 (not flutter.minSdkVersion's 21): workmanager's
         // Android library requires 23. Safe for a modern app.
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Google Maps API key: injected at build time from the
         // MAPS_API_KEY environment variable (CI: the GOOGLE_MAPS_API_KEY
@@ -101,6 +101,15 @@ dependencies {
     // Core library desugaring runtime, required by
     // flutter_local_notifications (see compileSdk note above).
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Geofencing (GeofencingClient in MainActivity) + the WorkManager
+    // one-time trigger (BackgroundWorker in GeofenceBroadcastReceiver):
+    // both arrive transitively via the geolocator / workmanager
+    // plugins as `implementation`, so they are NOT on this module's
+    // compile classpath unless declared here. Versions pinned to the
+    // ones those plugins use (geolocator_android 5.2.1 /
+    // workmanager_android 0.10.9).
+    implementation("com.google.android.gms:play-services-location:21.2.0")
+    implementation("androidx.work:work-runtime:2.11.2")
 }
 
 kotlin {

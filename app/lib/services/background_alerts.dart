@@ -24,6 +24,20 @@
 //   foreground watcher is still the prompt one.
 // - iOS is not a target for this app (no iOS build exists); the
 //   WorkManager task is Android-only in practice.
+//
+// GEOFENCING (OS region monitoring — see services/geofence_service.dart):
+// on top of this poll, Pro/Exclusive users with location "Allow all
+// the time" also get native geofences around their SAVED intersections
+// and WATCH AREAS. A geofence ENTER enqueues a one-time run of THIS
+// SAME check (same task name, same dispatcher) — prompt instead of
+// up-to-15-minutes-late, and event-driven instead of timer-driven
+// (see the battery rationale in geofence_service.dart). The poll is
+// NOT removed: it is the fallback when geofencing is unavailable or
+// permission is denied, it covers cameras the user never saved, it
+// re-registers geofences after a reboot (Android drops them), and it
+// still does the digest + widget refresh. syncWithPro() drives the
+// geofence sync; syncGeofences() re-runs it when the pinned lists
+// change. Geofencing never throws into the caller.
 import 'dart:async';
 import 'dart:ui';
 
@@ -35,8 +49,10 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../config.dart';
 import 'area_watch_service.dart';
+import 'geofence_service.dart';
 import 'local_notifications.dart';
 import 'morning_digest.dart';
+import 'saved_service.dart';
 import 'settings_service.dart';
 import 'subscription_service.dart';
 import 'widget_service.dart';
@@ -138,6 +154,7 @@ class BackgroundAlertsService {
     NotificationGateway? notifications,
     this._positionOverride,
     RedunatorApiClient Function({required String baseUrl})? clientFactory,
+    this._geofenceService,
   }) : _scheduler = scheduler ?? WorkmanagerScheduler(),
        _notifications = notifications ?? LocalNotifications(),
        _clientFactory =
@@ -149,6 +166,10 @@ class BackgroundAlertsService {
   final NotificationGateway _notifications;
   final Future<Position?> Function()? _positionOverride;
   final RedunatorApiClient Function({required String baseUrl}) _clientFactory;
+
+  /// Null in tests / when geofencing is not wired up: the poll then
+  /// runs exactly as before, with no geofence sync attempted.
+  final GeofenceService? _geofenceService;
 
   /// Registers WorkManager's background entry point. Call once from
   /// main(), before runApp.
@@ -196,15 +217,61 @@ class BackgroundAlertsService {
   }
 
   /// Registers the 15-minute background task when Pro is on and the
-  /// user enabled background alerts; cancels it otherwise. Call
-  /// whenever isPro or the toggle changes. Throws on scheduler
-  /// failure — callers (main, Settings) catch it so a scheduling
-  /// failure never breaks the UI.
+  /// user enabled background alerts; cancels it otherwise. Also
+  /// (re-)syncs the OS geofences for the saved intersections and
+  /// watch areas — geofencing is additive and best-effort, so a
+  /// failure there never breaks the polling path. Call whenever isPro
+  /// or the toggle changes. Throws on scheduler failure — callers
+  /// (main, Settings) catch it so a scheduling failure never breaks
+  /// the UI.
   Future<void> syncWithPro({required bool isPro, required bool enabled}) async {
     if (isPro && enabled) {
       await _scheduler.registerPeriodic();
     } else {
       await _scheduler.cancel();
+    }
+    await syncGeofences(isPro: isPro, enabled: enabled);
+  }
+
+  /// Re-registers the OS geofences for the currently saved
+  /// intersections and watch areas (Pro/Exclusive), reading the
+  /// pinned lists and the alert distance straight from
+  /// SharedPreferences — the same persisted state the background
+  /// isolate reads. Call when the saved list or the watch areas
+  /// change, or after a tier change. Best-effort: never throws, and
+  /// an inactive outcome just means the 15-minute poll is the
+  /// fallback. When no GeofenceService was injected, reports
+  /// inactive without doing anything.
+  Future<GeofenceSyncOutcome> syncGeofences({
+    bool? isPro,
+    bool? enabled,
+  }) async {
+    final geofence = _geofenceService;
+    if (geofence == null) {
+      return const GeofenceSyncOutcome(
+        active: false,
+        availability: GeofenceAvailability.unavailable,
+        regionCount: 0,
+      );
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return await geofence.sync(
+        enabled: enabled ?? (prefs.getBool(kBackgroundAlertsEnabledKey) != false),
+        isPro: isPro ?? isProActive(prefs),
+        isExclusive: isExclusiveActive(prefs),
+        saved: SavedService.readSavedStatic(prefs),
+        areas: AreaWatchService.readPersisted(prefs),
+        alertDistanceM:
+            prefs.getDouble('pro_alert_distance_m') ??
+            AppSettings.defaultProAlertDistanceM,
+      );
+    } catch (_) {
+      return const GeofenceSyncOutcome(
+        active: false,
+        availability: GeofenceAvailability.unavailable,
+        regionCount: 0,
+      );
     }
   }
 

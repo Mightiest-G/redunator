@@ -2,11 +2,19 @@
 /intersections, /violation_trends (Worker C).
 
 Grounded numbers (do NOT re-derive; verify against them):
-- cam 1413 / 2026-10-15 — offline joblib: daily 53.0096, peak
-  15:00 / 4.8194, 21 HIGH hours, method "model". Live API (ONNX):
-  daily 53.0095, hourly_sum 53.0095, reconciliation_error 0.0.
-  The 1e-04 gap is ONNX float32 rounding; hourly values are
+- cam 1413 / 2026-10-15 — offline joblib (v2): daily 55.1311, peak
+  15:00 / 5.0122, 21 HIGH hours, method "model". Live API (ONNX v2):
+  daily 55.1311, hourly_sum 55.1311, reconciliation_error 0.0.
+  The ~1e-05 gap is ONNX float32 rounding; hourly values are
   rescaled to the ONNX daily.
+
+Grounded 2026-12-03 from a live v2 model run: ONNX daily
+55.131065368652344 (ModelService().daily_prediction) and joblib
+daily 55.13107368102297 (hourly_risk._daily_prediction_joblib with
+DAILY_MODEL_PATH pointed at redunator_brain_v2.joblib); peak 5.0122
+and 21 HIGH / 3 MEDIUM / 0 LOW read from the live /predict_risk
+response hourly vector. Peak cross-check: 4.8194 (v1) x
+(55.1310654 / 53.0095) = 5.0123, within 0.0001 of measured 5.0122.
 """
 
 from __future__ import annotations
@@ -34,7 +42,8 @@ def test_predict_by_camera_id(client):
     assert body["daily_source"] == "model"
     assert body["risk_level"] == "HIGH"
     assert body["risk_score"] == pytest.approx(1.0)
-    assert body["model_version"] == 1
+    # v2 promoted 2026-12-01: live_model.json "live_version": 2.
+    assert body["model_version"] == 2
     assert len(body["hourly"]) == 24
     assert all(h["estimate"] is True for h in body["hourly"])
     assert body["hourly_estimate_note"].startswith("Hourly values are ESTIMATES")
@@ -54,9 +63,12 @@ def test_reconciliation_cam_1413_2026_10_15(client):
                     json={"camera_id": CAM_1413, "timestamp": DAY_1413})
     assert r.status_code == 200
     body = r.json()
-    # Offline joblib daily 53.0096; live ONNX daily 53.0095 (1e-04 gap).
-    assert body["daily_prediction"] == pytest.approx(53.0095, abs=0.002)
-    assert body["daily_prediction"] == pytest.approx(53.0096, abs=0.002)
+    # Grounded 2026-12-03 from the live v2 model (see module
+    # docstring): ONNX daily 55.1310654, joblib daily 55.1310737,
+    # peak 15:00 / 5.0122, 21 HIGH / 3 MEDIUM / 0 LOW.
+    # Offline joblib daily 55.1311; live ONNX daily 55.1311 (~1e-05 gap).
+    assert body["daily_prediction"] == pytest.approx(55.1311, abs=0.002)
+    assert body["daily_prediction"] == pytest.approx(55.1311, abs=0.002)
     assert body["hourly_sum"] == pytest.approx(
         body["daily_prediction"], abs=0.01)
     assert body["reconciliation_error"] == pytest.approx(0.0, abs=1e-4)
@@ -64,7 +76,7 @@ def test_reconciliation_cam_1413_2026_10_15(client):
         pytest.approx(body["daily_prediction"], abs=0.01)
     peak = max(body["hourly"], key=lambda h: h["predicted_violations"])
     assert peak["hour"] == 15
-    assert peak["predicted_violations"] == pytest.approx(4.8194, abs=0.002)
+    assert peak["predicted_violations"] == pytest.approx(5.0122, abs=0.002)
     assert peak["band"] == "HIGH"
     assert sum(1 for h in body["hourly"] if h["band"] == "HIGH") == 21
     assert sum(1 for h in body["hourly"] if h["band"] == "MEDIUM") == 3
@@ -79,7 +91,8 @@ def test_predict_by_lat_lon(client):
     body = r.json()
     assert body["camera_id"] == CAM_1413
     assert body["nearest_distance_m"] == pytest.approx(0.0, abs=1.0)
-    assert body["daily_prediction"] == pytest.approx(53.0095, abs=0.002)
+    # v2 ONNX daily 55.1311 (grounded 2026-12-03, see module docstring).
+    assert body["daily_prediction"] == pytest.approx(55.1311, abs=0.002)
 
 
 def test_predict_camera_id_wins_over_lat_lon(client):
@@ -126,7 +139,8 @@ def test_predict_overrides_accepted_but_ignored(client):
     assert body["weather_override_applied"] is False
     assert body["congestion_override_applied"] is False
     # Same daily as without overrides: the overrides change nothing.
-    assert body["daily_prediction"] == pytest.approx(53.0095, abs=0.002)
+    # v2 ONNX daily 55.1311 (grounded 2026-12-03, see module docstring).
+    assert body["daily_prediction"] == pytest.approx(55.1311, abs=0.002)
 
 
 def test_predict_banding_daily_changes_labels_only(client):
@@ -135,8 +149,9 @@ def test_predict_banding_daily_changes_labels_only(client):
                           "banding": "daily"})
     assert r.status_code == 200
     body = r.json()
-    assert body["daily_prediction"] == pytest.approx(53.0095, abs=0.002)
+    assert body["daily_prediction"] == pytest.approx(55.1311, abs=0.002)
     assert all(h["band"] in ("LOW", "MEDIUM") for h in body["hourly"])
+    # v2 ONNX daily 55.1311 (grounded 2026-12-03, see module docstring).
 
 
 # ---------------------------------------------------------------------------

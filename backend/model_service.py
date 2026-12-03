@@ -43,7 +43,13 @@ if str(PROJECT_ROOT) not in sys.path:
 from train import FEATURES  # noqa: E402  (reuse the shipped feature list)
 
 CITYWIDE_DAILY_MEAN = 5.34  # Phase 2 train target mean (REPORT.md §1)
-TRAIN_END = "2026-07-31"
+# Fallback train end (last train date, inclusive) for the live model.
+# True value for v2 is 2026-08-19: redunator_brain_v2.json "train_end",
+# and retrain_runs/2026-12-01/promotion_report.md (train <= 2026-08-19,
+# test >= 2026-08-20). The service normally derives this from the live
+# model's sidecar metadata (see _train_end), so this constant only
+# matters if that read fails; keep it in sync with the live sidecar.
+TRAIN_END = "2026-08-19"
 
 
 class ModelService:
@@ -105,6 +111,27 @@ class ModelService:
         except Exception:
             return {}
 
+    def _train_end(self) -> str:
+        """Last train date (inclusive) for the LIVE model.
+
+        Read from the live model's sidecar JSON (the file
+        live_model.json names under "json"; train.py writes
+        "train_end" there at train time), so the serving camera list
+        and lat/lon medians always match the model actually being
+        served and cannot drift from a hardcoded date again. Falls
+        back to TRAIN_END if the pointer or sidecar cannot be read.
+
+        NOTE: this reads the pointer file directly instead of calling
+        self.pointer(), because _load_features holds the (non-
+        reentrant) lock when it calls this.
+        """
+        try:
+            ptr = json.loads(self.live_model_path.read_text())
+            sidecar = PROJECT_ROOT / ptr["json"]
+            return str(json.loads(sidecar.read_text())["train_end"])
+        except Exception:
+            return TRAIN_END
+
     # -- feature table --------------------------------------------------------
     def _load_features(self) -> pd.DataFrame:
         if self._features is None:
@@ -112,7 +139,7 @@ class ModelService:
                 if self._features is None:
                     df = pd.read_parquet(config.FEATURES_PATH)
                     df["date"] = pd.to_datetime(df["date"])
-                    train_mask = df["date"] <= TRAIN_END
+                    train_mask = df["date"] <= self._train_end()
                     train_cams = sorted(
                         df.loc[train_mask, "camera_id"].unique())
                     self._code_map = {c: i for i, c in enumerate(train_cams)}

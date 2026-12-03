@@ -48,18 +48,27 @@ resets the speed lags exactly as it resets the red-light lags.
 Also: speed_mean_pre_test (matched camera's mean daily speed before
 2026-08-01), has_speed_neighbour (0/1), speed_dist_m (9999 if none).
 
-October / staleness handling (speed data ends 2026-09-24)
+October / staleness handling (speed data ends 2026-10-05)
 ---------------------------------------------------------
-The speed series is EXTENDED past 2026-09-24 by holding each matched
-camera's last observed daily count (2026-09-24 value, 0 if no row
-that day) constant through the end of the grid (2026-10-29), so
-October lag/roll features are carry-forward values, never invented
-from the future and never silently zeroed. A `speed_age_days`
+SPEED_END is DERIVED from the loaded speed data (max violation_date
+in data/raw/speed_violations.csv; see resolve_speed_end), with the
+literal below only as a fallback if that read fails — the same
+derive-with-fallback pattern model_service.py uses for TRAIN_END,
+so a fresh fetch can no longer leave October rows carried forward
+from a stale hardcoded date. The fallback's true value for the
+current file is 2026-10-05: fresh SODA2 fetch 2026-12-03, 506,381
+rows (data/raw/ingest_stats.json: speed.violation_date_max).
+The speed series is EXTENDED past SPEED_END by holding each matched
+camera's last observed daily count (SPEED_END value, 0 if no row
+that day) constant through the end of the grid, so post-SPEED_END
+lag/roll features are carry-forward values, never invented from
+the future and never silently zeroed. A `speed_age_days`
 feature records staleness explicitly: 0 while speed data is fresh,
-then 1, 2, ... days past 2026-09-24. The PRIMARY evaluation window
-in train_v2.py is 2026-08-01 -> 2026-09-24, where every lag/roll
-window is fully inside observed speed data; the full holdout
-(-> 2026-10-29) is reported as a secondary, carry-forward run.
+then 1, 2, ... days past SPEED_END. NOTE: train_v2.py carries its
+OWN SPEED_END literal (2026-09-24, its primary-window end) and was
+deliberately NOT changed here — retraining is out of scope, so its
+fresh window stays 2026-08-01 -> 2026-09-24 until a retrain run
+revisits it.
 
 Usage:
     python speed_features.py            # builds join + feature parquet
@@ -84,7 +93,18 @@ JOIN_PATH = OUT_DIR / "speed_camera_join.csv"
 
 SPEED_CSV = RAW / "speed_violations.csv"
 TEST_START = pd.Timestamp("2026-08-01")
-SPEED_END = pd.Timestamp("2026-09-24")  # last date in the speed file
+# Fallback last speed date (last date in the speed file). True value
+# for the current file is 2026-10-05: fresh SODA2 fetch 2026-12-03,
+# data/raw/speed_violations.csv, 506,381 rows; data/raw/ingest_stats.json
+# records speed.violation_date_max "2026-10-05" (the Nov 15 snapshot
+# ended 2026-09-24). The build normally derives SPEED_END from the
+# loaded speed data (see resolve_speed_end / main), so this constant
+# only matters if that read fails; keep it in sync with the fresh
+# file. (The v2 model sidecar's "speed_data_end" is 2026-09-24 —
+# stale, from the Nov 15 snapshot — so SPEED_END is NOT derived
+# from any model sidecar.)
+SPEED_END_FALLBACK = pd.Timestamp("2026-10-05")
+SPEED_END = SPEED_END_FALLBACK
 RADII = (200, 500)  # metres; feature sets built for each
 NO_NEIGHBOUR_DIST = 9999.0
 LAT0 = np.radians(41.8781)  # Chicago centre, for local-metre projection
@@ -93,14 +113,14 @@ LAT0 = np.radians(41.8781)  # Chicago centre, for local-metre projection
 def load_speed_daily() -> tuple[pd.DataFrame, pd.DataFrame]:
     """Deduped daily speed series per speed camera + per-camera identity."""
     sp = pd.read_csv(SPEED_CSV,
-                     usecols=["CAMERA ID", "VIOLATION DATE", "VIOLATIONS",
-                              "LATITUDE", "LONGITUDE"],
-                     parse_dates=["VIOLATION DATE"], date_format="%m/%d/%Y")
-    sp = sp.rename(columns={"CAMERA ID": "camera_id",
-                            "VIOLATION DATE": "violation_date",
-                            "VIOLATIONS": "violations",
-                            "LATITUDE": "latitude",
-                            "LONGITUDE": "longitude"})
+                     usecols=["camera_id", "violation_date", "violations",
+                              "latitude", "longitude"],
+                     parse_dates=["violation_date"])
+    sp = sp.rename(columns={"camera_id": "camera_id",
+                            "violation_date": "violation_date",
+                            "violations": "violations",
+                            "latitude": "latitude",
+                            "longitude": "longitude"})
     sp = sp[sp["camera_id"].notna()].copy()
     log = {"raw_rows": len(sp),
            "date_min": str(sp["violation_date"].min().date()),
@@ -117,6 +137,24 @@ def load_speed_daily() -> tuple[pd.DataFrame, pd.DataFrame]:
     log["speed_cameras"] = int(len(identity))
     log["speed_cameras_with_coords"] = int(identity["latitude"].notna().sum())
     return daily, identity, log
+
+
+def resolve_speed_end(daily: pd.DataFrame) -> pd.Timestamp:
+    """Last observed speed date, derived from the loaded speed data.
+
+    Returns max(daily["date"]) — the fresh file's true end — so the
+    carry-forward and staleness logic can never go stale again when
+    the speed file is re-fetched. Falls back to SPEED_END_FALLBACK
+    if the table is empty / unreadable, exactly like
+    model_service._train_end falls back to TRAIN_END.
+    """
+    try:
+        end = daily["date"].max()
+        if pd.notna(end):
+            return pd.Timestamp(end)
+    except Exception:
+        pass
+    return SPEED_END_FALLBACK
 
 
 def build_join(rl_identity: pd.DataFrame,
@@ -220,7 +258,7 @@ def add_speed_features(grid: pd.DataFrame, daily: pd.DataFrame,
 
     # Lags / rolling means — shifted, past only, WITHIN (camera, segment),
     # exactly the features.py rule. Computed on the daily series (which
-    # already carries the post-2026-09-24 carry-forward).
+    # already carries the post-SPEED_END carry-forward).
     g = grid.groupby(["camera_id", "segment_id"], sort=False)
     for col_src, prefix in [(f"spd{r}_daily", f"spd{r}") for r in RADII] + \
                           [("spd_city_daily", "spd_city")]:
@@ -242,6 +280,7 @@ def add_speed_features(grid: pd.DataFrame, daily: pd.DataFrame,
 
 
 def main() -> None:
+    global SPEED_END
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
@@ -250,6 +289,11 @@ def main() -> None:
     identity = (v1[["camera_id", "latitude", "longitude"]]
                 .drop_duplicates("camera_id"))
     daily, sp_identity, log_sp = load_speed_daily()
+    # Derive SPEED_END from the data just loaded (never trust the
+    # literal after a re-fetch); the fallback only covers a failed read.
+    SPEED_END = resolve_speed_end(daily)
+    print(f"speed end (derived from data): {SPEED_END.date()}  "
+          f"(fallback {SPEED_END_FALLBACK.date()})")
     join = build_join(identity, sp_identity)
     JOIN_PATH.parent.mkdir(parents=True, exist_ok=True)
     join.to_csv(JOIN_PATH, index=False)

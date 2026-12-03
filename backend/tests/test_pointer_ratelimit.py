@@ -37,7 +37,8 @@ def test_pointer_copy_reports_new_version(tmp_path):
     live_version 99: the backend must report 99 and still serve the
     same model files. The real pointer is untouched (asserted)."""
     real = json.loads((PROJECT_ROOT / "live_model.json").read_text())
-    assert real["live_version"] == 1
+    # v2 promoted 2026-12-01: live_model.json "live_version": 2.
+    assert real["live_version"] == 2
     copy = dict(real)
     copy["live_version"] = 99
     copy_path = tmp_path / "live_model_copy.json"
@@ -50,7 +51,7 @@ def test_pointer_copy_reports_new_version(tmp_path):
 
     # The real pointer is byte-identical afterwards.
     after = json.loads((PROJECT_ROOT / "live_model.json").read_text())
-    assert after["live_version"] == 1
+    assert after["live_version"] == 2
     assert after == real
 
 
@@ -67,10 +68,14 @@ def test_pointer_fresh_model_service(tmp_path):
 
     svc = ModelService(live_model_path=copy_path)
     assert svc.live_version == 99
-    assert svc.pointer()["onnx"] == "redunator_brain_v1.onnx"
+    # Copy inherits the real pointer's files: v2 (live_model.json,
+    # "onnx": "redunator_brain_v2.onnx", promoted 2026-12-01).
+    assert svc.pointer()["onnx"] == "redunator_brain_v2.onnx"
     daily, source = svc.daily_prediction("1413", "2026-10-15")
     assert source == "model"
-    assert abs(daily - 53.0095) < 0.002
+    # v2 ONNX daily 55.1311, grounded 2026-12-03 from a live v2 model
+    # run (ModelService().daily_prediction = 55.1310654).
+    assert abs(daily - 55.1311) < 0.002
 
 
 def test_rate_limit_env_var_429_and_health_exempt():

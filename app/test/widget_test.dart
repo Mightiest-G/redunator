@@ -1,16 +1,20 @@
 // Widget tests: missing-key screen, hourly chart, settings screen.
 // NOTE (apk-19): the Maps key is injected at build time now
 // (MAPS_API_KEY env / --dart-define, see lib/config.dart) and no
-// longer lives in the repo. Run the suite with
-// `--dart-define=MAPS_API_KEY=test-key`, or the Settings test below
-// fails — it asserts the key shows as configured. The missing-key
-// explanation itself is tested standalone below (MissingKeyView).
+// longer lives in the repo. The Settings test below branches on the
+// same hasMapsApiKey getter the screen uses, so it passes with or
+// without --dart-define=MAPS_API_KEY=...: with a key it asserts the
+// "configured" tile, without one it asserts the honest "MISSING"
+// tile. The missing-key explanation itself is tested standalone
+// below (MissingKeyView).
 import 'package:flutter/material.dart'; // ignore: deprecated_member_use
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:redunator/api/client.dart';
 import 'package:redunator/api/models.dart';
+import 'package:redunator/config.dart';
 import 'package:redunator/screens/settings_screen.dart';
 import 'package:redunator/services/background_alerts.dart';
 import 'package:redunator/services/morning_digest.dart';
@@ -103,8 +107,20 @@ void main() {
     expect(find.textContaining('Backend base URL'), findsOneWidget);
     expect(find.textContaining('Tap sounds'), findsOneWidget);
     expect(find.textContaining('Redunator plans'), findsOneWidget);
+    // The key-status tile follows the injected build-time key
+    // (lib/config.dart): "configured" when MAPS_API_KEY was passed
+    // via --dart-define, "MISSING" when it was not. Asserting one
+    // unconditionally made this test fail on a plain `flutter test`
+    // run, where no key is injected and the screen honestly shows
+    // MISSING. Branch on the same getter the screen uses so both
+    // states are verified (plain run: MISSING; CI with the
+    // dart-define: configured).
     expect(
-      find.textContaining('Google Maps API key configured'),
+      find.textContaining(
+        hasMapsApiKey
+            ? 'Google Maps API key configured'
+            : 'Google Maps API key MISSING',
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('Background'), findsOneWidget);

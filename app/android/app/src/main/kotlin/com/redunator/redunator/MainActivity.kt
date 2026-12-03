@@ -1,8 +1,14 @@
 package com.redunator.redunator
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.location.Geofence
+import com.google.android.gms.location.GeofencingRequest
+import com.google.android.gms.location.LocationServices
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -25,6 +31,45 @@ class MainActivity : FlutterActivity() {
                         result.success(installApk(path))
                     }
                 }
+                else -> result.notImplemented()
+            }
+        }
+        // Native geofencing (OS region monitoring — see
+        // lib/services/geofence_service.dart). Additive channel next to
+        // "redunator/install": no new plugin, no replacement of the
+        // WorkManager background system. The Dart side registers one
+        // geofence per saved intersection (Pro) and per watch area
+        // (Exclusive); an ENTER transition lands in
+        // GeofenceBroadcastReceiver, which enqueues a one-time run of
+        // the existing background check.
+        //
+        // ON-DEVICE VERIFICATION STILL NEEDED (no device/emulator on
+        // the build VM — this native code has never run): see the
+        // checklist in GeofenceBroadcastReceiver.kt. Do NOT claim
+        // geofencing works on-device until those steps pass.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "redunator/geofence",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isGeofencingAvailable" -> result.success(isGeofencingAvailable())
+                "registerGeofences" -> {
+                    val regions = call.argument<List<Map<String, Any>>>("regions")
+                    if (regions == null) {
+                        result.error("NO_REGIONS", "No regions given.", null)
+                    } else {
+                        registerGeofences(regions, result)
+                    }
+                }
+                "removeGeofences" -> {
+                    val ids = call.argument<List<String>>("ids")
+                    if (ids == null) {
+                        result.error("NO_IDS", "No geofence ids given.", null)
+                    } else {
+                        removeGeofences(ids, result)
+                    }
+                }
+                "removeAllGeofences" -> removeAllGeofences(result)
                 else -> result.notImplemented()
             }
         }
@@ -73,6 +118,126 @@ class MainActivity : FlutterActivity() {
             "ok"
         } catch (e: Exception) {
             "Could not open the installer: ${e.message}"
+        }
+    }
+
+    // ---- Native geofencing (OS region monitoring) ----
+
+    // True when Play Services is present and up to date — the
+    // GeofencingClient cannot run without it. Permission is checked
+    // Dart-side (must be "Allow all the time" for background
+    // delivery); this only answers "does the API exist here".
+    private fun isGeofencingAvailable(): Boolean {
+        return GoogleApiAvailability.getInstance()
+            .isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS
+    }
+
+    // The PendingIntent the GeofencingClient fires into
+    // GeofenceBroadcastReceiver on a transition. FLAG_MUTABLE: the
+    // system fills in the transition extras, so the intent must be
+    // mutable (Android 12+ requires the mutability to be explicit).
+    // FLAG_UPDATE_CURRENT: re-registration reuses the same intent, so
+    // removeGeofences(PendingIntent) removes exactly our set.
+    private fun geofencePendingIntent(): PendingIntent {
+        val intent = Intent(this, GeofenceBroadcastReceiver::class.java)
+        return PendingIntent.getBroadcast(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+    }
+
+    // Registers regions from the Dart side: each map is
+    // {id, latitude, longitude, radius_m, kind, label} (see
+    // GeofenceRegion.toJson). Malformed entries are skipped with a
+    // log line, not a failure — one bad save must not kill the rest.
+    // ENTER only: an entry is what the background check needs (the
+    // check fetches live risk and notifies when HIGH). INITIAL_TRIGGER_ENTER
+    // fires immediately for regions the user is ALREADY inside, so a
+    // newly saved camera next door checks right away instead of
+    // waiting for the next exit/re-entry. NEVER_EXPIRE: the app owns
+    // the lifecycle (removal on unsave / tier drop / toggle off);
+    // Android still drops all geofences on reboot — re-registration
+    // happens on the next app launch (see geofence_service.dart).
+    // addGeofences is async: the MethodChannel result completes in
+    // the Task listeners, and a missing background-location permission
+    // surfaces as a Task failure (the Dart side checks first, so this
+    // is a race guard, not the main gate).
+    private fun registerGeofences(
+        regions: List<Map<String, Any>>,
+        result: MethodChannel.Result,
+    ) {
+        try {
+            val geofences = regions.mapNotNull { region ->
+                val id = region["id"] as? String
+                val lat = (region["latitude"] as? Number)?.toDouble()
+                val lng = (region["longitude"] as? Number)?.toDouble()
+                val radius = (region["radius_m"] as? Number)?.toFloat()
+                if (id == null || lat == null || lng == null || radius == null) {
+                    android.util.Log.w(
+                        "Redunator",
+                        "Skipping malformed geofence region: $region",
+                    )
+                    null
+                } else {
+                    Geofence.Builder()
+                        .setRequestId(id)
+                        .setCircularRegion(lat, lng, radius)
+                        .setExpirationDuration(Geofence.NEVER_EXPIRE)
+                        .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER)
+                        .build()
+                }
+            }
+            if (geofences.isEmpty()) {
+                result.success(false)
+                return
+            }
+            val request = GeofencingRequest.Builder()
+                .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
+                .addGeofences(geofences)
+                .build()
+            LocationServices.getGeofencingClient(this)
+                .addGeofences(request, geofencePendingIntent())
+                .addOnSuccessListener { result.success(true) }
+                .addOnFailureListener { e ->
+                    android.util.Log.w(
+                        "Redunator",
+                        "addGeofences failed: ${e.message}",
+                    )
+                    result.error("GEOFENCE_ADD_FAILED", e.message, null)
+                }
+        } catch (e: Exception) {
+            result.error("GEOFENCE_ADD_FAILED", e.message, null)
+        }
+    }
+
+    private fun removeGeofences(
+        ids: List<String>,
+        result: MethodChannel.Result,
+    ) {
+        try {
+            LocationServices.getGeofencingClient(this)
+                .removeGeofences(ids)
+                .addOnSuccessListener { result.success(true) }
+                .addOnFailureListener { e ->
+                    result.error("GEOFENCE_REMOVE_FAILED", e.message, null)
+                }
+        } catch (e: Exception) {
+            result.error("GEOFENCE_REMOVE_FAILED", e.message, null)
+        }
+    }
+
+    private fun removeAllGeofences(result: MethodChannel.Result) {
+        try {
+            LocationServices.getGeofencingClient(this)
+                .removeGeofences(geofencePendingIntent())
+                .addOnSuccessListener { result.success(true) }
+                .addOnFailureListener { e ->
+                    result.error("GEOFENCE_REMOVE_FAILED", e.message, null)
+                }
+        } catch (e: Exception) {
+            result.error("GEOFENCE_REMOVE_FAILED", e.message, null)
         }
     }
 }
