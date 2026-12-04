@@ -10,7 +10,7 @@ exit window, for cameras near the venue.
 Data
 ----
 ``data/events.json`` (written by ``scripts/fetch_events.py`` from
-Ticketmaster; refresh it on a schedule — see the module docstring
+SeatGeek; refresh it on a schedule — see the module docstring
 of that script and WORK-TRACK2-INTEGRATION.md). Each event carries
 an id, venue name, venue lat/lon, start, end, and whether the end
 was estimated from a per-type duration assumption.

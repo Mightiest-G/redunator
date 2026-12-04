@@ -12,23 +12,22 @@ name: Refresh events feed
 #
 # Two setup steps are needed before this workflow can run (both
 # Gabriel-side; the workflow fails open otherwise):
-#   1. A Ticketmaster Discovery API key (free, developer.ticketmaster.com)
-#      stored as a repo secret named TICKETMASTER_API_KEY. The bundled
-#      CLI (/opt/hatch/bin/ticketmaster) does not exist on a runner,
-#      so the workflow uses the direct API path in scripts/fetch_events.py.
-#   2. The Cloud Build trigger 'redunator-model-redeploy' file filter
-#      must include data/events.json (GCP console). Its current filter
-#      is redunator_brain_v*, live_model.json, backend/**, cloudbuild.yaml
-#      and the serving parquet — a refresh commit alone does NOT
-#      redeploy until the filter is extended. Until then the refreshed
-#      file accumulates in the repo and ships on the next backend/model
-#      redeploy.
+#   1. A SeatGeek Platform API client ID (free, platform.seatgeek.com
+#      — personal signup, name + email, no company needed) stored as
+#      a repo secret named SEATGEEK_CLIENT_ID. Switched from
+#      Ticketmaster 2026-12-03: its developer signup requires a
+#      company and rejects personal email addresses.
+#   2. DONE 2026-12-03: the Cloud Build trigger
+#      'redunator-model-redeploy' file filter now includes
+#      data/events.json (verified in the GCP console), so a refresh
+#      commit redeploys on its own.
 #
-# Quota: the Discovery API free tier allows 5,000 requests/day. This
-# workflow makes 3 calls per run. If the key's quota is exhausted the
-# fetch raises and the workflow fails WITHOUT touching events.json
-# (the script writes only on success), so a 429 never clobbers the
-# previous schedule.
+# Quota: the SeatGeek free tier allows 1,000 calls/hour. This
+# workflow makes ~6 calls per run (one venue lookup + one events
+# fetch per venue, plus a page or two if a venue tops 100 events).
+# If the quota is exhausted the fetch raises and the workflow fails
+# WITHOUT touching events.json (the script writes only on success),
+# so a 429 never clobbers the previous schedule.
 on:
   schedule:
     # Sundays 09:00 America/Chicago = 15:00 UTC (16:00 during DST).
@@ -50,7 +49,7 @@ jobs:
 
       - name: Fetch events (next 90 days)
         env:
-          TICKETMASTER_API_KEY: ${{ secrets.TICKETMASTER_API_KEY }}
+          SEATGEEK_CLIENT_ID: ${{ secrets.SEATGEEK_CLIENT_ID }}
         run: python3 scripts/fetch_events.py
 
       - name: Commit when the schedule changed

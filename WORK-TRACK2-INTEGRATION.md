@@ -204,32 +204,38 @@ the backend image is built by Cloud Build FROM THE GIT REPO
 (`cloudbuild.yaml`, `COPY . .`), so a git-ignored file never reaches
 the image and the feed would be inert in production (the loader
 tolerates a missing file — factor 1.0, no surge, no error). The file
-is public event listings only (names, times, Ticketmaster URLs — no
+is public event listings only (names, times, SeatGeek URLs — no
 secrets), so the fix is to TRACK it: `data/events.json` was removed
 from `.gitignore` 2026-12-03 and the committed copy is the
 2026-12-03 01:58 fetch (59 events, window to 2027-03-03).
 
 **Weekly refresh:** `.github/workflows/refresh-events.yml` (Sundays
-09:00 Chicago). It runs `scripts/fetch_events.py` on the runner —
-the bundled Ticketmaster CLI does not exist there, so the script
-gained a direct-API path: when `TICKETMASTER_API_KEY` is set it
-calls the Discovery API itself (`app.ticketmaster.com`), same
-payload shape, same filters. The workflow commits `data/events.json`
-only when it changed. A failed fetch (e.g. HTTP 429 quota) writes
-nothing — the previous schedule is never clobbered.
+09:00 Chicago). It runs `scripts/fetch_events.py` on the runner
+with the SeatGeek client id from the `SEATGEEK_CLIENT_ID` repo
+secret — stdlib-only, no install step. The workflow commits
+`data/events.json` only when it changed. A failed fetch (e.g.
+HTTP 429 quota) writes nothing — the previous schedule is never
+clobbered.
 
-**Two Gabriel-side steps before the refresh actually runs:**
-1. A Ticketmaster Discovery API key (free, developer.ticketmaster.com)
-   stored as a repo secret named `TICKETMASTER_API_KEY`. Until then
-   the workflow fails at the fetch step and the file only refreshes
-   when someone runs the script locally (CLI path, unchanged).
-2. The Cloud Build trigger `redunator-model-redeploy` file filter
-   must include `data/events.json` (GCP console). Its current filter
-   is `redunator_brain_v*`, `live_model.json`, `backend/**`,
-   `cloudbuild.yaml` and the serving parquet — a refresh commit alone
-   does NOT redeploy until the filter is extended. Until then the
-   refreshed file accumulates in the repo and ships on the next
-   backend/model redeploy.
+**Source switch 2026-12-03:** Ticketmaster → SeatGeek. The
+Discovery API is free, but its developer signup requires a company
+and rejects personal email addresses, which Gabriel does not have.
+SeatGeek's Platform API is the equivalent free feed (personal
+signup, client id, same three venues, same output schema), so the
+fetcher was rewritten for it; the loader (`events.py`) needed no
+changes. The committed `data/events.json` is still the
+Ticketmaster-sourced 01:58 fetch and stays valid until the first
+SeatGeek refresh replaces it.
+
+**One Gabriel-side step before the refresh actually runs:** a
+SeatGeek Platform API client ID (free, platform.seatgeek.com —
+personal signup) stored as a repo secret named
+`SEATGEEK_CLIENT_ID`. Until then the workflow fails at the fetch
+step and the file only refreshes when someone runs the script
+locally with the key exported. (The Cloud Build trigger filter
+step is DONE: `redunator-model-redeploy` includes
+`data/events.json`, verified 2026-12-03, so a refresh commit
+redeploys on its own.)
 
 **Live state 2026-12-03 ~15:02:** a fresh local fetch was attempted
 and BLOCKED by Ticketmaster HTTP 429 (quota exhausted on the
