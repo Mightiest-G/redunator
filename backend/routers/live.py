@@ -223,8 +223,16 @@ def _build_response(*, camera_id: str, distance_m: float,
         "live_adjustment": {
             # The adjustment does NOT ship: always False / 1.0, and
             # the hourly values above are the unadjusted baseline.
+            # The factor fields below are audit-only: they report what
+            # adjust_current_hour computed, without applying it.
             "adjustment_applied": False,
             "adjustment_factor": 1.0,
+            "weather_factor": float(adj["weather_factor"]),
+            "tomtom_factor": float(adj["tomtom_factor"]),
+            "live_tomtom": adj["live_tomtom"],
+            "event_surge_factor": float(adj["event_surge_factor"]),
+            "event_surge_applied": bool(adj["event_surge_applied"]),
+            "events_active": adj["events_active"],
             "live_weather_multiplier": live_mult,
             "expected_weather_multiplier": float(
                 adj["expected_weather_multiplier"]),
