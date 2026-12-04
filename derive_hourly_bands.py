@@ -60,10 +60,12 @@ RATE_END = pd.Timestamp(hm.SHIPPED_MODEL_RATE_END)  # "2026-07-31"
 
 def daily_predictions_holdout():
     """Daily predictions for every holdout camera-day (risk.py method)."""
-    from train import FEATURES  # reuse the shipped feature list
-
     sidecar = json.loads(SIDECAR_PATH.read_text())
-    assert sidecar["features"] == FEATURES
+    # The v1 model's own feature list, from its sidecar — never
+    # train.FEATURES: train.py has grown a training-only feature
+    # (is_school_day) that the v1 model and the serving parquet do
+    # not have, so the old assert (sidecar == train.FEATURES) fails.
+    features = sidecar["features"]
     model = joblib.load(DAILY_MODEL_PATH)
 
     df = pd.read_parquet(FEATURES_PATH)
@@ -78,7 +80,7 @@ def daily_predictions_holdout():
     df["longitude"] = df["longitude"].fillna(df["longitude"].median())
 
     test = df[(df["date"] >= TEST_START) & (df["date"] <= TEST_END)].copy()
-    X_test = test[FEATURES].to_numpy(dtype=np.float32)
+    X_test = test[features].to_numpy(dtype=np.float32)
     pred = np.clip(model.predict(X_test), 0, None)
     test["predicted"] = pred
     return test[["camera_id", "date", "predicted"]].reset_index(drop=True)

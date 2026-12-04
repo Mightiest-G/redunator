@@ -126,6 +126,20 @@ BASE = Path(__file__).resolve().parent
 # and is never loaded at serving time.
 FEATURES_PATH = BASE / "data" / "processed" / "red_light_features_serving.parquet"
 DAILY_MODEL_PATH = BASE / "redunator_brain_v1.joblib"
+DAILY_SIDECAR_PATH = BASE / "redunator_brain_v1.json"
+
+# Feature list for the v1 joblib model (17 inputs), from its sidecar —
+# never train.FEATURES: train.py has grown a training-only feature
+# (is_school_day, 18th) that the serving parquet and the v1 model do
+# not have. Used only if the sidecar cannot be read.
+DAILY_FEATURES_FALLBACK = [
+    "dow", "month", "year", "season", "day_of_year",
+    "is_weekend", "is_holiday",
+    "days_since_first",
+    "lag_1d", "roll_mean_7d", "roll_mean_30d",
+    "cam_mean_pre_test", "cam_std_pre_test", "cam_n_days_pre_test",
+    "latitude", "longitude", "cam_code",
+]
 
 # Lever 1 (Render free-tier slimming, 2026-11-17): the daily anchor
 # comes from the backend's ONNX service instead of loading the joblib
@@ -199,6 +213,22 @@ def _load_daily_model():
     return _cache["daily_model"]
 
 
+def _load_daily_features() -> list[str]:
+    """Feature list for the v1 joblib model, from its sidecar.
+
+    Falls back to DAILY_FEATURES_FALLBACK (the v1 list) if the
+    sidecar cannot be read or carries no usable list.
+    """
+    if "daily_features" not in _cache:
+        try:
+            feats = json.loads(DAILY_SIDECAR_PATH.read_text()).get("features")
+            _cache["daily_features"] = (list(feats) if feats
+                                        else list(DAILY_FEATURES_FALLBACK))
+        except Exception:
+            _cache["daily_features"] = list(DAILY_FEATURES_FALLBACK)
+    return _cache["daily_features"]
+
+
 def _load_features() -> pd.DataFrame:
     if "features" not in _cache:
         df = pd.read_parquet(FEATURES_PATH)
@@ -236,7 +266,8 @@ def _daily_prediction_joblib(camera_id: str, date) -> tuple[float, str]:
     Same feature list and fill rules as the ONNX path; the forest
     is loaded lazily and cached.
     """
-    from train import FEATURES  # reuse the shipped feature list, don't copy it
+    # v1 sidecar list, not train.FEATURES (see DAILY_FEATURES_FALLBACK).
+    features = _load_daily_features()
 
     cam = str(camera_id)
     date = pd.Timestamp(date)
@@ -249,7 +280,7 @@ def _daily_prediction_joblib(camera_id: str, date) -> tuple[float, str]:
         return CITYWIDE_DAILY_MEAN, "citywide_mean"
     r = row.iloc[0]
     x = {}
-    for f in FEATURES:
+    for f in features:
         if f == "cam_code":
             continue  # not a parquet column; train.py creates it at load
         x[f] = r[f]
@@ -263,7 +294,7 @@ def _daily_prediction_joblib(camera_id: str, date) -> tuple[float, str]:
         x["longitude"] = _cache["med_lon"]
     code_map = _cache["code_map"]
     x["cam_code"] = code_map.get(cam, int(np.median(list(code_map.values()))))
-    vec = np.array([[float(x[f]) for f in FEATURES]], dtype=np.float32)
+    vec = np.array([[float(x[f]) for f in features]], dtype=np.float32)
     pred = float(np.clip(_load_daily_model().predict(vec)[0], 0, None))
     return pred, "model"
 
