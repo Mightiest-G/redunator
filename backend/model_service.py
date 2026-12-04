@@ -10,8 +10,10 @@ without ever caching a version forever.
 Feature vectors are built from the serving table
 (`data/processed/red_light_features_serving.parquet` — see
 `build_serving_parquet.py`) exactly as `hourly_risk.daily_prediction`
-does, reusing `train.FEATURES`
-and train.py's fill rules (lag_1d / roll_mean_7d / roll_mean_30d NaN -> 0.0;
+does, using the SERVING feature list read from the live model's
+sidecar (see `serving_features`) — never `train.FEATURES`, so the
+training list can grow without breaking serving — and train.py's
+fill rules (lag_1d / roll_mean_7d / roll_mean_30d NaN -> 0.0;
 lat/lon NaN -> train medians; cam_code from the sorted train camera list,
 median code for an unknown camera). When there is no feature row for the
 camera-day, the service falls back to the camera's pre-test mean, or the
@@ -40,7 +42,22 @@ PROJECT_ROOT = config.PROJECT_ROOT
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from train import FEATURES  # noqa: E402  (reuse the shipped feature list)
+# Serving feature list fallback: exactly the 17 features the live v2
+# model was trained on, in order (redunator_brain_v2.json "features").
+# Used ONLY if the live model's sidecar cannot be read — the serving
+# list normally comes from the sidecar named by live_model.json, so a
+# future promotion picks up its own list automatically. Pinned to v2:
+# do not add features here; add them to train.FEATURES (training side)
+# and ship them with a promoted model.
+SERVING_FEATURES_FALLBACK = [
+    "dow", "month", "year", "season", "day_of_year",
+    "is_weekend", "is_holiday",
+    "days_since_first",
+    "lag_1d", "roll_mean_7d", "roll_mean_30d",
+    "cam_mean_pre_test", "cam_std_pre_test", "cam_n_days_pre_test",
+    "latitude", "longitude",
+    "cam_code",
+]
 
 CITYWIDE_DAILY_MEAN = 5.34  # Phase 2 train target mean (REPORT.md §1)
 # Fallback train end (last train date, inclusive) for the live model.
@@ -66,6 +83,7 @@ class ModelService:
         self._code_map: dict | None = None
         self._med_lat: float | None = None
         self._med_lon: float | None = None
+        self._serving_features: list[str] | None = None
 
     # -- pointer / session ----------------------------------------------------
     def pointer(self) -> dict:
@@ -96,6 +114,40 @@ class ModelService:
         self._session = ort.InferenceSession(
             str(onnx_path), opts, providers=["CPUExecutionProvider"])
         self._input_name = self._session.get_inputs()[0].name
+        self._serving_features = self._read_sidecar_features_locked(ptr)
+
+    @staticmethod
+    def _read_sidecar_features_locked(ptr: dict) -> list[str]:
+        """Feature list for the model the pointer names.
+
+        Read from that model's sidecar JSON (the file live_model.json
+        names under "json"; train.py writes "features" there at train
+        time), so serving always builds vectors the live model
+        actually takes — even as train.FEATURES grows for future
+        retrains. Falls back to SERVING_FEATURES_FALLBACK (v2's 17)
+        if the sidecar cannot be read or carries no usable list.
+        """
+        try:
+            sidecar = json.loads((PROJECT_ROOT / ptr["json"]).read_text())
+            feats = sidecar.get("features")
+            if (isinstance(feats, list) and feats
+                    and all(isinstance(f, str) for f in feats)):
+                return list(feats)
+        except Exception:
+            pass
+        return list(SERVING_FEATURES_FALLBACK)
+
+    @property
+    def serving_features(self) -> list[str]:
+        """Feature names the LIVE model takes, in order.
+
+        From the live model's sidecar (see
+        _read_sidecar_features_locked); falls back to the v2 list if
+        the sidecar is unreadable. Calling pointer() first ensures
+        the list reloads when a retrain promotion moves the pointer.
+        """
+        self.pointer()
+        return list(self._serving_features or SERVING_FEATURES_FALLBACK)
 
     @property
     def live_version(self) -> int | None:
@@ -168,9 +220,15 @@ class ModelService:
         return row.iloc[0] if len(row) else None
 
     def build_vector(self, row: pd.Series, camera_id: str) -> np.ndarray:
-        """Feature vector for one parquet row — train.py / hourly_risk rules."""
+        """Feature vector for one parquet row — train.py / hourly_risk rules.
+
+        Built from the LIVE model's sidecar feature list, not
+        train.FEATURES: the serving parquet may lack a newer training
+        feature, and the live model takes exactly its sidecar list.
+        """
+        features = self.serving_features
         x = {}
-        for f in FEATURES:
+        for f in features:
             if f == "cam_code":
                 continue  # not a parquet column; train.py creates it
             x[f] = row[f]
@@ -184,7 +242,7 @@ class ModelService:
         code_map = self._code_map
         x["cam_code"] = code_map.get(
             str(camera_id), int(np.median(list(code_map.values()))))
-        return np.array([[float(x[f]) for f in FEATURES]], dtype=np.float32)
+        return np.array([[float(x[f]) for f in features]], dtype=np.float32)
 
     def predict_onnx(self, vec: np.ndarray) -> float:
         self.pointer()  # ensure session matches the live pointer

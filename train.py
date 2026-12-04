@@ -48,21 +48,19 @@ TEST_START = "2026-08-01"  # first test date (inclusive)
 # EXCLUDED on purpose: is_observed (a data-availability flag, not a
 # predictor), intersection / holiday_name (strings), segment_id (an
 # artefact of the zero-fill segmentation), date (the split key).
-# is_school_day / school_break are ALSO not in this list — NOT because
-# the columns are missing (they are in red_light_features.parquet,
-# from official CPS calendars 2014-15 through 2026-27; see
-# features.py), but because backend/model_service.py does
-# `from train import FEATURES` and builds serving vectors from this
-# list against the live model: adding a feature here while v2 (17
-# features) is live breaks serving with KeyError 'is_school_day'
-# (the serving parquet has no such column, and the v2 ONNX takes 17
-# inputs, not 18) — 13 backend tests fail. The v3 experiment
-# (train_v3.py, model_metrics_v3.json) measured both columns on the
-# v2 holdout: neither helps RF (school_day +0.0053 RMSE vs base17,
-# school_both +0.0009; no v3 promotion, v2 stays live). Add a feature
-# to this list ONLY together with shipping a model trained with it
-# (and rebuilding the serving parquet via build_serving_parquet.py);
-# never add it while the live model lacks it.
+# This is the TRAINING list. Serving does NOT read it:
+# backend/model_service.py builds vectors from the live model's
+# sidecar ("features" in redunator_brain_vN.json), so adding a feature
+# here cannot break serving — the live v2 model still gets its 17.
+# (Before 2026-12-03 model_service did `from train import FEATURES`,
+# so adding is_school_day broke serving with KeyError; the
+# decoupling removed that coupling.) Shipping a model trained with a
+# new feature still requires a promotion AND rebuilding the serving
+# parquet via build_serving_parquet.py. school_break stays out: the
+# v3 experiment (train_v3.py, model_metrics_v3.json) measured both
+# school columns on the v2 holdout and neither helps RF (school_day
+# +0.0053 RMSE vs base17, school_both +0.0009; no v3 promotion, v2
+# stays live).
 FEATURES = [
     "dow", "month", "year", "season", "day_of_year",
     "is_weekend", "is_holiday",
@@ -71,6 +69,7 @@ FEATURES = [
     "cam_mean_pre_test", "cam_std_pre_test", "cam_n_days_pre_test",
     "latitude", "longitude",
     "cam_code",  # integer code for camera_id (see note below)
+    "is_school_day",  # official CPS calendars (features.py); == train_v3.py school_day variant
 ]
 TARGET = "violations"
 
