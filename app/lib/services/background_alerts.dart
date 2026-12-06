@@ -73,6 +73,13 @@ const Duration kBackgroundCheckInterval = Duration(minutes: 15);
 /// foreground app.
 const String kBackgroundAlertsEnabledKey = 'background_alerts_enabled';
 
+/// SharedPreferences key holding the ISO timestamp of the last
+/// WorkManager background run. Written on every run — including
+/// non-Pro runs — so the Settings diagnostics can prove whether
+/// WorkManager itself runs on the phone, independent of the digest
+/// or the alerts.
+const String kBackgroundLastRunKey = 'background_last_run_at';
+
 /// Pure rule: the nearest camera triggers a background alert when it
 /// is within [alertDistanceM] and its DAILY band is HIGH. (The
 /// foreground watcher uses the risk-threshold slider instead; the
@@ -321,58 +328,29 @@ class BackgroundAlertsService {
   /// URL), so it works in the background isolate with no app state.
   /// Never throws: a failed run just means no alert this cycle.
   /// Test seams: [positionOverride] and [clientFactory] replace the
-  /// device location and the HTTP client.
-  Future<void> runBackgroundCheck() async {
+  /// device location and the HTTP client. [now] injects the run time
+  /// (tests use it to place a run inside the digest backup window).
+  Future<void> runBackgroundCheck({DateTime? now}) async {
     final prefs = await SharedPreferences.getInstance();
+    final at = now ?? DateTime.now();
+    // Every run is recorded — including non-Pro runs — so the
+    // Settings diagnostics can prove whether WorkManager itself runs
+    // on the phone, independent of the digest or the alerts.
+    try {
+      await prefs.setString(kBackgroundLastRunKey, at.toIso8601String());
+    } catch (_) {}
     if (!isProActive(prefs)) return;
-    // The toggle defaults to ON (AppSettings.default): unset means
-    // enabled; only an explicit false turns background alerts off.
-    if (prefs.getBool(kBackgroundAlertsEnabledKey) == false) return;
-    final alertDistance =
-        prefs.getDouble('pro_alert_distance_m') ??
-        AppSettings.defaultProAlertDistanceM;
     final baseUrl = prefs.getString('base_url') ?? defaultBaseUrl;
     final client = _clientFactory(baseUrl: baseUrl);
     try {
-      final position = await _currentPosition();
-      if (position == null) return;
-      LiveRisk? live;
-      try {
-        live = await client.getLiveRisk(
-          latitude: position.latitude,
-          longitude: position.longitude,
-          // /live/risk requires 100..20000; Pro distances are
-          // 100/250/500/1000, so this always validates.
-          maxDistanceM: alertDistance.round(),
-        );
-      } on ApiException catch (e) {
-        // 404 = no camera within the alert distance: not an error,
-        // just no alert this run. Other failures are swallowed too
-        // (the digest refresh below still gets its chance).
-        if (e.statusCode != 404) return;
-        live = null;
-      }
-      final target = live == null
-          ? null
-          : backgroundAlertTarget(live, alertDistanceM: alertDistance);
-      if (target != null) {
-        final dedupe = DailyAlertDedupe(prefs);
-        final now = DateTime.now();
-        if (dedupe.shouldAlert(target.cameraId, now)) {
-          await _notifications.showBackgroundAlert(
-            cameraId: target.cameraId,
-            intersection: target.intersection ?? target.cameraId,
-            distanceM: target.distanceM,
-            band: target.dailyBand,
-            dailyPrediction: target.dailyPrediction,
-          );
-          await dedupe.recordAlert(target.cameraId, now);
-        }
-      }
-      // Area watch (Exclusive): HIGH cameras inside any watched area,
-      // even when the user is nowhere near them.
-      if (isExclusiveActive(prefs)) {
-        await _checkWatchAreas(prefs, client);
+      // The location-based alert check is gated on the alerts
+      // toggle. The digest refresh, backup delivery, weekly digest
+      // and widget below are NOT — the digest has its own toggle,
+      // and tying its refresh to the alerts toggle would silently
+      // kill the digest refresh (and the v34 backup) when alerts
+      // are turned off.
+      if (prefs.getBool(kBackgroundAlertsEnabledKey) != false) {
+        await _runAlertCheck(prefs, client);
       }
     } finally {
       // Refresh the morning digest schedule with fresh data, even
@@ -384,6 +362,33 @@ class BackgroundAlertsService {
               client: client,
               isPro: true,
               enabled: prefs.getBool(kDigestEnabledKey) ?? true,
+            );
+      } catch (_) {
+        // Best-effort only.
+      }
+      // Backup delivery (v34): posts the digest itself when the
+      // 07:00 alarm missed — see deliverBackupIfMissed for dedupe.
+      try {
+        await MorningDigestService(notifications: _notifications)
+            .deliverBackupIfMissed(
+              client: client,
+              enabled: prefs.getBool(kDigestEnabledKey) ?? true,
+              now: at,
+            );
+      } catch (_) {
+        // Best-effort only.
+      }
+      // Weekly backup delivery (v35): same rescue for the Sunday
+      // 07:00 weekly digest, which v34's backup did not cover —
+      // on Sun Nov 29, 2026 the daily arrived through the backup
+      // and the weekly never arrived at all.
+      try {
+        await MorningDigestService(notifications: _notifications)
+            .deliverWeeklyBackupIfMissed(
+              client: client,
+              isExclusive: isExclusiveActive(prefs),
+              enabled: prefs.getBool(kWeeklyDigestEnabledKey) ?? true,
+              now: at,
             );
       } catch (_) {
         // Best-effort only.
@@ -404,6 +409,68 @@ class BackgroundAlertsService {
         }
       } catch (_) {}
       client.close();
+    }
+  }
+
+  /// The last time the WorkManager background task ran, if any.
+  /// Null when it has never run (or the stored value is unreadable).
+  static Future<DateTime?> lastBackgroundRun() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(kBackgroundLastRunKey);
+    if (raw == null) return null;
+    return DateTime.tryParse(raw);
+  }
+
+  /// Location-based proximity alert + area watch for one run.
+  /// Returns early (no alert) when there is no position or no
+  /// camera nearby; other failures propagate to the caller, whose
+  /// finally block still refreshes the digest.
+  Future<void> _runAlertCheck(
+    SharedPreferences prefs,
+    RedunatorApiClient client,
+  ) async {
+    final alertDistance =
+        prefs.getDouble('pro_alert_distance_m') ??
+        AppSettings.defaultProAlertDistanceM;
+    final position = await _currentPosition();
+    if (position == null) return;
+    LiveRisk? live;
+    try {
+      live = await client.getLiveRisk(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        // /live/risk requires 100..20000; Pro distances are
+        // 100/250/500/1000, so this always validates.
+        maxDistanceM: alertDistance.round(),
+      );
+    } on ApiException catch (e) {
+      // 404 = no camera within the alert distance: not an error,
+      // just no alert this run. Other failures are swallowed too
+      // (the digest refresh below still gets its chance).
+      if (e.statusCode != 404) return;
+      live = null;
+    }
+    final target = live == null
+        ? null
+        : backgroundAlertTarget(live, alertDistanceM: alertDistance);
+    if (target != null) {
+      final dedupe = DailyAlertDedupe(prefs);
+      final now = DateTime.now();
+      if (dedupe.shouldAlert(target.cameraId, now)) {
+        await _notifications.showBackgroundAlert(
+          cameraId: target.cameraId,
+          intersection: target.intersection ?? target.cameraId,
+          distanceM: target.distanceM,
+          band: target.dailyBand,
+          dailyPrediction: target.dailyPrediction,
+        );
+        await dedupe.recordAlert(target.cameraId, now);
+      }
+    }
+    // Area watch (Exclusive): HIGH cameras inside any watched area,
+    // even when the user is nowhere near them.
+    if (isExclusiveActive(prefs)) {
+      await _checkWatchAreas(prefs, client);
     }
   }
 

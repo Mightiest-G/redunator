@@ -74,6 +74,28 @@ const String kDigestEnabledKey = 'morning_digest_enabled';
 const String kDigestLastScheduleAttemptKey =
     'morning_digest_last_schedule_attempt';
 
+/// SharedPreferences key holding the date (yyyy-MM-dd, device-local)
+/// the backup delivery (v34) last posted the digest. One backup
+/// post per day, ever — the delivered-date marker is what stops the
+/// 15-minute WorkManager task posting the digest again on its next
+/// run.
+const String kDigestBackupDeliveredDateKey = 'morning_digest_delivered_date';
+
+/// SharedPreferences key holding the date (yyyy-MM-dd, device-local)
+/// the weekly backup delivery (v35) last posted the weekly digest.
+/// One weekly backup post per Sunday, ever — same role as
+/// [kDigestBackupDeliveredDateKey], for the weekly digest.
+const String kWeeklyDigestBackupDeliveredDateKey =
+    'weekly_digest_delivered_date';
+
+/// Backup-delivery window (device-local, v34): the WorkManager run
+/// posts the digest itself when it runs in this window and the 07:00
+/// alarm missed. Starts 15 minutes after 07:00 so the alarm has
+/// time to land first; ends at 09:00 — a digest after that is stale,
+/// not morning.
+const int kDigestBackupWindowStartMinutes = 15;
+const int kDigestBackupWindowEndHour = 9;
+
 /// One recorded digest-schedule attempt. [outcome] is 'scheduled',
 /// 'skipped' (already scheduled today), 'cancelled' (not Pro or the
 /// toggle is off) or 'failed' (the schedule call threw). [exact] is
@@ -352,6 +374,170 @@ class MorningDigestService {
   /// Exact-alarm permission state, for the Settings diagnostics.
   Future<bool> exactAlarmsAllowed() =>
       _notifications.canScheduleExactAlarms();
+
+  /// Backup delivery for the 07:00 digest (v34): the exact
+  /// AlarmManager alarm is proven not to fire on Gabriel's phone
+  /// (scheduled + exact + allowed, phone on and charged, still no
+  /// 07:00 notification on Nov 26, 27 or 28), so a WorkManager run
+  /// in the morning window posts the digest itself when the alarm
+  /// missed. Dedupe — no duplicate by design:
+  /// - only inside the 07:15–09:00 window (the alarm has had 15
+  ///   minutes to land; a digest after 09:00 is stale, not morning);
+  /// - skipped when notification id 1001 is already active in the
+  ///   shade (the alarm delivered, or a previous backup did);
+  /// - skipped when today's date is already recorded as delivered.
+  /// Posts with the same id (1001) and title as the scheduled
+  /// digest, so even a late alarm would replace this notification,
+  /// never duplicate it. Returns true when the backup posted.
+  /// Failures are swallowed: a missed backup just means no digest
+  /// this morning, it never breaks the background run.
+  Future<bool> deliverBackupIfMissed({
+    required RedunatorApiClient client,
+    required bool enabled,
+    DateTime? now,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final at = now ?? DateTime.now();
+    if (!enabled) return false;
+    final today = dateKey(at);
+    final windowStart = DateTime(
+      at.year,
+      at.month,
+      at.day,
+      kDigestHour,
+      kDigestBackupWindowStartMinutes,
+    );
+    final windowEnd = DateTime(
+      at.year,
+      at.month,
+      at.day,
+      kDigestBackupWindowEndHour,
+    );
+    if (at.isBefore(windowStart) || !at.isBefore(windowEnd)) return false;
+    if (prefs.getString(kDigestBackupDeliveredDateKey) == today) {
+      return false;
+    }
+    try {
+      if (await _notifications.isDigestNotificationActive()) return false;
+    } catch (_) {
+      // The lookup failed; fall through to the delivered-date
+      // marker — posting with the same id replaces, never
+      // duplicates, the alarm's notification.
+    }
+    ({String body, bool hasSpike})? built;
+    try {
+      final saved = _readSaved(prefs);
+      built = saved.isEmpty
+          ? (body: buildNoSavedDigestText(), hasSpike: false)
+          : await _buildDigestBody(client, saved, at);
+    } catch (_) {
+      built = null;
+    }
+    try {
+      await _notifications.showNow(
+        title: 'Redunator morning digest',
+        body: built?.body ?? fallbackDigestText(),
+        hasSpike: built?.hasSpike ?? false,
+      );
+      await prefs.setString(kDigestBackupDeliveredDateKey, today);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The date (yyyy-MM-dd, device-local) the backup delivery last
+  /// posted the digest, if any — for the Settings diagnostics.
+  Future<String?> lastBackupDeliveredDate() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(kDigestBackupDeliveredDateKey);
+  }
+
+  /// Backup delivery for the Sunday 07:00 weekly digest (v35): the
+  /// same story as the daily backup (v34) — the 07:00 AlarmManager
+  /// alarm is proven not to fire on Gabriel's phone, and on Sun Nov
+  /// 29, 2026 the daily arrived at 07:18 through the backup while
+  /// the weekly never arrived at all, because v34's backup only
+  /// posts the daily (id 1001). Same dedupe as the daily backup,
+  /// plus a Sunday-only gate:
+  /// - only on Sundays, inside the 07:15–09:00 window;
+  /// - skipped when notification id 1002 is already active in the
+  ///   shade (the alarm delivered, or a previous backup did);
+  /// - skipped when this Sunday's date is already recorded as
+  ///   delivered.
+  /// Posts with id 1002 (via showWeeklyNow) and the weekly title,
+  /// so it never replaces the daily digest in the shade. Returns
+  /// true when the backup posted. Failures are swallowed: a missed
+  /// backup just means no weekly digest this Sunday, it never
+  /// breaks the background run.
+  Future<bool> deliverWeeklyBackupIfMissed({
+    required RedunatorApiClient client,
+    required bool isExclusive,
+    required bool enabled,
+    DateTime? now,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final at = now ?? DateTime.now();
+    if (!isExclusive || !enabled) return false;
+    if (at.weekday != DateTime.sunday) return false;
+    final today = dateKey(at);
+    final windowStart = DateTime(
+      at.year,
+      at.month,
+      at.day,
+      kDigestHour,
+      kDigestBackupWindowStartMinutes,
+    );
+    final windowEnd = DateTime(
+      at.year,
+      at.month,
+      at.day,
+      kDigestBackupWindowEndHour,
+    );
+    if (at.isBefore(windowStart) || !at.isBefore(windowEnd)) return false;
+    if (prefs.getString(kWeeklyDigestBackupDeliveredDateKey) == today) {
+      return false;
+    }
+    try {
+      if (await _notifications.isWeeklyDigestNotificationActive()) {
+        return false;
+      }
+    } catch (_) {
+      // The lookup failed; fall through to the delivered-date
+      // marker — posting with the same id replaces, never
+      // duplicates, the alarm's notification.
+    }
+    String? body;
+    try {
+      final saved = _readSaved(prefs);
+      body = saved.isEmpty
+          ? 'No saved intersections yet — save the cameras on your '
+                'route and the Sunday digest will review their week.'
+          : await _buildWeeklyBody(client, saved);
+    } catch (_) {
+      body = null;
+    }
+    try {
+      await _notifications.showWeeklyNow(
+        title: 'Redunator weekly digest',
+        body:
+            body ??
+            'Couldn’t fetch this week’s review — open the app to check your saved cameras.',
+      );
+      await prefs.setString(kWeeklyDigestBackupDeliveredDateKey, today);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The date (yyyy-MM-dd, device-local) the weekly backup delivery
+  /// last posted the weekly digest, if any — for the Settings
+  /// diagnostics.
+  Future<String?> lastWeeklyBackupDeliveredDate() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(kWeeklyDigestBackupDeliveredDateKey);
+  }
 
   /// Builds the digest with live data and shows it immediately
   /// (Settings "Send test digest" button). Returns false when the

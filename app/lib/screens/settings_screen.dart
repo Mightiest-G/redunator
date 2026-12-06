@@ -177,9 +177,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Loads the morning-digest diagnostics (pending scheduled
   /// notifications, last schedule attempt, exact-alarm state, stored
-  /// scheduled date) and renders them as plain text lines. Failures
-  /// just leave a one-line note — the diagnostics must never break
-  /// Settings.
+  /// scheduled date, last background run, last backup delivery, last
+  /// weekly backup delivery) and renders them as plain text lines.
+  /// Failures just leave a one-line note — the diagnostics must
+  /// never break Settings.
   Future<void> _refreshDigestDiagnostics() async {
     if (!mounted) return;
     setState(() => _loadingDigestDiagnostics = true);
@@ -188,6 +189,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final attempt = await widget.digest.lastScheduleAttempt();
       final exact = await widget.digest.exactAlarmsAllowed();
       final storedDate = await widget.digest.lastScheduledDate();
+      final lastRun = await BackgroundAlertsService.lastBackgroundRun();
+      final backupDate = await widget.digest.lastBackupDeliveredDate();
+      final weeklyBackupDate =
+          await widget.digest.lastWeeklyBackupDeliveredDate();
       if (!mounted) return;
       final lines = <String>[];
       lines.add('Pending scheduled notifications:');
@@ -205,6 +210,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
       lines.add('Exact alarms allowed: ${exact ? 'yes' : 'no'}');
       lines.add('Stored scheduled date: ${storedDate ?? 'none'}');
+      lines.add(
+        'Last background run: ${lastRun == null ? 'never recorded — WorkManager has not run yet' : '$lastRun'}',
+      );
+      lines.add('Last backup delivery: ${backupDate ?? 'none'}');
+      lines.add(
+        'Last weekly backup delivery: ${weeklyBackupDate ?? 'none'}',
+      );
       setState(() {
         _loadingDigestDiagnostics = false;
         _digestDiagnosticsText = lines.join('\n');
