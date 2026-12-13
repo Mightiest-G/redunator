@@ -156,6 +156,18 @@ class _FakeNotifications implements NotificationGateway {
 
   @override
   Future<void> requestExactAlarmsPermission() async {}
+
+  @override
+  Future<void> showWeeklyNow({
+    required String title,
+    required String body,
+  }) async {}
+
+  @override
+  Future<bool> isDigestNotificationActive() async => false;
+
+  @override
+  Future<bool> isWeeklyDigestNotificationActive() async => false;
 }
 
 GeofenceService _service({

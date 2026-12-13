@@ -61,6 +61,29 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/redunator_widget_info" />
         </receiver>
+        <!-- flutter_local_notifications scheduled-notification
+             receivers (apk-42): since plugin v16 these MUST be
+             declared here or scheduled notifications never post —
+             the exact 07:00 digest alarm fired its broadcast to an
+             undeclared receiver, so nothing appeared (Nov 26-28 and
+             Dec 13, 2026: both digests only arrived via the
+             WorkManager backup at 07:21). ScheduledNotificationReceiver
+             posts the notification when the alarm fires;
+             ScheduledNotificationBootReceiver reschedules pending
+             notifications after a reboot or app update. -->
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
         <!-- Geofence transitions (OS region monitoring): the
              PendingIntent from GeofencingClient delivers ENTER events
              to GeofenceBroadcastReceiver even while the app is closed;

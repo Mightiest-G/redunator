@@ -90,10 +90,11 @@ const String kWeeklyDigestBackupDeliveredDateKey =
 
 /// Backup-delivery window (device-local, v34): the WorkManager run
 /// posts the digest itself when it runs in this window and the 07:00
-/// alarm missed. Starts 15 minutes after 07:00 so the alarm has
-/// time to land first; ends at 09:00 — a digest after that is stale,
+/// alarm missed. Starts 5 minutes after 07:00 (apk-42; was 15) so
+/// the alarm has time to land first while a rescue still lands
+/// close to 07:00; ends at 09:00 — a digest after that is stale,
 /// not morning.
-const int kDigestBackupWindowStartMinutes = 15;
+const int kDigestBackupWindowStartMinutes = 5;
 const int kDigestBackupWindowEndHour = 9;
 
 /// One recorded digest-schedule attempt. [outcome] is 'scheduled',
@@ -376,12 +377,17 @@ class MorningDigestService {
       _notifications.canScheduleExactAlarms();
 
   /// Backup delivery for the 07:00 digest (v34): the exact
-  /// AlarmManager alarm is proven not to fire on Gabriel's phone
-  /// (scheduled + exact + allowed, phone on and charged, still no
-  /// 07:00 notification on Nov 26, 27 or 28), so a WorkManager run
-  /// in the morning window posts the digest itself when the alarm
-  /// missed. Dedupe — no duplicate by design:
-  /// - only inside the 07:15–09:00 window (the alarm has had 15
+  /// AlarmManager alarm never posted on Gabriel's phone (scheduled
+  /// + exact + allowed, phone on and charged, still no 07:00
+  /// notification on Nov 26, 27 or 28, and both digests arrived
+  /// only via this backup at 07:21 on Dec 13, 2026). Root cause
+  /// found in apk-42: AndroidManifest.xml never declared the
+  /// plugin's ScheduledNotificationReceiver (required since
+  /// flutter_local_notifications v16), so the alarm's broadcast
+  /// went nowhere. The receiver is declared now; this backup
+  /// stays as the safety net for OEM battery policies. Dedupe —
+  /// no duplicate by design:
+  /// - only inside the 07:05–09:00 window (the alarm has had 5
   ///   minutes to land; a digest after 09:00 is stale, not morning);
   /// - skipped when notification id 1001 is already active in the
   ///   shade (the alarm delivered, or a previous backup did);
@@ -460,7 +466,7 @@ class MorningDigestService {
   /// the weekly never arrived at all, because v34's backup only
   /// posts the daily (id 1001). Same dedupe as the daily backup,
   /// plus a Sunday-only gate:
-  /// - only on Sundays, inside the 07:15–09:00 window;
+  /// - only on Sundays, inside the 07:05–09:00 window;
   /// - skipped when notification id 1002 is already active in the
   ///   shade (the alarm delivered, or a previous backup did);
   /// - skipped when this Sunday's date is already recorded as

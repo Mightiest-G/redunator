@@ -708,18 +708,18 @@ void main() {
       expect(prefs.getString(kDigestBackupDeliveredDateKey), isNull);
     });
 
-    test('skips outside the 07:15-09:00 window', () async {
+    test('skips outside the 07:05-09:00 window', () async {
       SharedPreferences.setMockInitialValues({
         'saved_intersections': _savedJson(),
       });
       final gateway = _FakeGateway();
       final svc = MorningDigestService(notifications: gateway);
-      // 07:05: the alarm has not had its 15 minutes yet.
+      // 07:02: the alarm has not had its 5 minutes yet.
       expect(
         await svc.deliverBackupIfMissed(
           client: _digestClient(),
           enabled: true,
-          now: DateTime(2026, 11, 19, 7, 5),
+          now: DateTime(2026, 11, 19, 7, 2),
         ),
         isFalse,
       );
@@ -738,7 +738,7 @@ void main() {
         await svc.deliverBackupIfMissed(
           client: _digestClient(),
           enabled: true,
-          now: DateTime(2026, 11, 19, 7, 15),
+          now: DateTime(2026, 11, 19, 7, 5),
         ),
         isTrue,
       );
@@ -898,7 +898,7 @@ void main() {
       expect(prefs.getString(kWeeklyDigestBackupDeliveredDateKey), isNull);
     });
 
-    test('skips outside the 07:15-09:00 window', () async {
+    test('skips outside the 07:05-09:00 window', () async {
       SharedPreferences.setMockInitialValues({
         'saved_intersections': _savedJson(),
       });
@@ -909,7 +909,7 @@ void main() {
           client: _digestClient(),
           isExclusive: true,
           enabled: true,
-          now: DateTime(2026, 11, 29, 7, 5),
+          now: DateTime(2026, 11, 29, 7, 2),
         ),
         isFalse,
       );
@@ -928,7 +928,7 @@ void main() {
           client: _digestClient(),
           isExclusive: true,
           enabled: true,
-          now: DateTime(2026, 11, 29, 7, 15),
+          now: DateTime(2026, 11, 29, 7, 5),
         ),
         isTrue,
       );
