@@ -214,6 +214,47 @@ class RedunatorApiClient {
   }
 
   // ------------------------------------------------------------------
+  // GET /speed_cameras — speed cameras with OBSERVED historical
+  // averages (not predictions; speed bands LOW <10 / HIGH >=50/day
+  // are NOT red-light bands). Mapped onto Intersection so the map can
+  // render both types; cameraType='speed' distinguishes them and the
+  // detail sheet branches on it (no /predict_risk for speed cameras).
+  // ------------------------------------------------------------------
+  Future<List<Intersection>> getSpeedCameras({int limit = 300}) async {
+    final resp = await _send(
+      () => _http.get(
+        _uri('/speed_cameras', {'limit': limit.toString()}),
+        headers: _headers,
+      ),
+    );
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw ApiException.fromBody(resp.statusCode, resp.body);
+    }
+    final List<dynamic> list = jsonDecode(resp.body) as List<dynamic>;
+    return list.map((e) {
+      final m = e as Map<String, dynamic>;
+      return Intersection(
+        cameraId: (m['camera_id'] ?? '').toString(),
+        intersection: (m['address'] ?? '').toString(),
+        latitude: (m['latitude'] as num?)?.toDouble(),
+        longitude: (m['longitude'] as num?)?.toDouble(),
+        typicalWeekdayPred: (m['typical_weekday'] as num? ?? 0).toDouble(),
+        typicalWeekendPred: (m['typical_weekend'] as num? ?? 0).toDouble(),
+        typicalWeekdayBand: (m['weekday_band'] ?? m['band'] ?? '').toString(),
+        typicalWeekendBand: (m['weekend_band'] ?? m['band'] ?? '').toString(),
+        typicalWeekdayScore: (m['risk_score'] as num? ?? 0).toDouble(),
+        typicalWeekendScore: (m['risk_score'] as num? ?? 0).toDouble(),
+        actualTestMean: (m['typical_daily'] as num?)?.toDouble(),
+        camMeanPreTest: null,
+        cameraType: 'speed',
+        typicalSchoolDay: (m['typical_school_day'] as num?)?.toDouble(),
+        typicalNonSchoolDay: (m['typical_non_school_day'] as num?)?.toDouble(),
+        dataWindowEnd: m['window_end']?.toString(),
+      );
+    }).toList();
+  }
+
+  // ------------------------------------------------------------------
   // GET /violation_trends — DAILY granularity only.
   // ------------------------------------------------------------------
   Future<ViolationTrends> getViolationTrends({

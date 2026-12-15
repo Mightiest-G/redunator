@@ -124,7 +124,7 @@ by device_id.
   answers 200 with nulls + `reason`
   (`github_token_not_configured` / `github_lookup_failed`).
 - `POST /predict_risk`, `POST /predict_risk/batch`,
-  `GET /intersections`, `GET /violation_trends`, `GET /live/risk`
+  `GET /intersections`, `GET /speed_cameras`, `GET /violation_trends`, `GET /live/risk`
   — unchanged (see `app/API_REFERENCE.md` for their shapes).
 
 ## CORS

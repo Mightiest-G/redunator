@@ -8,6 +8,13 @@ Honest-labelling rules enforced here:
 - /violation_trends is DAILY granularity only; it makes no hourly claims.
 - No live adjustment is applied on the default path (experimental,
   default off, not part of this API).
+- Speed cameras (/speed_cameras, camera_type="speed") are OBSERVED
+  historical averages from dataset hhkd-xvj4, not model predictions,
+  and their bands (LOW <10, MEDIUM 10-<50, HIGH >=50/day) are NOT
+  comparable to red-light bands (LOW <4, HIGH >=10/day) — speed
+  volumes run 5-10x higher. See backend/config.py SPEED_BAND_* and
+  build_speed_camera_profiles.py. Speed data as red-light model
+  features failed (SPEED_JOIN_FINDINGS.md); this is a separate layer.
 """
 from __future__ import annotations
 
@@ -97,6 +104,7 @@ class HourlyEntry(BaseModel):
 
 class PredictResponse(BaseModel):
     camera_id: str
+    camera_type: str = "red_light"
     intersection: str | None
     latitude: float | None
     longitude: float | None
@@ -125,6 +133,7 @@ class BatchRequest(BaseModel):
 
 class IntersectionOut(BaseModel):
     camera_id: str
+    camera_type: str = "red_light"
     intersection: str
     latitude: float | None
     longitude: float | None
@@ -138,11 +147,44 @@ class IntersectionOut(BaseModel):
     cam_mean_pre_test: float | None
 
 
+SPEED_NOTE = (
+    "Speed-camera values are OBSERVED historical averages (dataset "
+    "hhkd-xvj4), not model predictions. Bands: LOW <10, MEDIUM 10-<50, "
+    "HIGH >=50 violations/day — NOT comparable to red-light bands "
+    "(LOW <4, HIGH >=10/day); speed volumes run 5-10x higher."
+)
+
+
+class SpeedCameraOut(BaseModel):
+    camera_id: str
+    camera_type: str = "speed"
+    address: str
+    latitude: float | None
+    longitude: float | None
+    typical_daily: float
+    typical_weekday: float | None
+    typical_weekend: float | None
+    typical_school_day: float | None
+    typical_non_school_day: float | None
+    band: str
+    weekday_band: str | None
+    weekend_band: str | None
+    risk_score: float
+    n_reported_days: int
+    span_days: int
+    first_reported: str
+    last_reported: str
+    window_start: str
+    window_end: str
+    note: str = SPEED_NOTE
+
+
 # ---------------------------------------------------------------------------
 # Cached lookups
 # ---------------------------------------------------------------------------
 _profiles: pd.DataFrame | None = None
 _segment_map: pd.DataFrame | None = None
+_speed_profiles: pd.DataFrame | None = None
 
 
 def _profiles_df() -> pd.DataFrame:
@@ -151,6 +193,26 @@ def _profiles_df() -> pd.DataFrame:
         df = pd.read_csv(config.PROFILES_PATH, dtype={"camera_id": str})
         _profiles = df
     return _profiles
+
+
+def _speed_profiles_df() -> pd.DataFrame:
+    global _speed_profiles
+    if _speed_profiles is None:
+        _speed_profiles = pd.read_csv(
+            config.SPEED_PROFILES_PATH, dtype={"camera_id": str})
+    return _speed_profiles
+
+
+def speed_band(avg_daily: float) -> str:
+    if avg_daily < config.SPEED_BAND_LOW_MAX:
+        return "LOW"
+    if avg_daily < config.SPEED_BAND_HIGH_MIN:
+        return "MEDIUM"
+    return "HIGH"
+
+
+def speed_risk_score(avg_daily: float) -> float:
+    return float(min(max(avg_daily / config.SPEED_SCORE_SCALE, 0.0), 1.0))
 
 
 def _segment_map_df() -> pd.DataFrame:
@@ -496,3 +558,71 @@ def violation_trends(
             "total_observed": int(sum(d["observed_violations"] for d in days)),
         },
     }
+
+
+@router.get("/speed_cameras", response_model=list[SpeedCameraOut],
+            summary="Speed cameras with observed historical risk profiles")
+def list_speed_cameras(
+    q: str | None = Query(
+        default=None, description="Case-insensitive substring match on "
+        "the address, e.g. 'ASHLAND'."),
+    band: str | None = Query(
+        default=None, description="Band filter on typical_daily: "
+        "LOW (<10/day), MEDIUM (10-<50), HIGH (>=50). Speed bands are "
+        "NOT comparable to red-light bands."),
+    min_typical_daily: float | None = Query(
+        default=None, description="Only cameras whose observed average "
+        "is >= this many violations/day."),
+    limit: int = Query(default=300, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    """All profiled speed cameras from
+    data/processed/speed_camera_profiles.csv (built by
+    build_speed_camera_profiles.py from hhkd-xvj4), hottest first.
+    Values are OBSERVED averages over the window in each row
+    (window_start..window_end), not predictions; daily granularity
+    only, no hourly speed curve exists or is implied.
+    """
+    try:
+        df = _speed_profiles_df()
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail={
+            "error": "speed_profiles_unavailable",
+            "message": "Speed-camera profiles have not been built; run "
+                       "build_speed_camera_profiles.py."})
+    if q:
+        df = df[df["address"].str.contains(q, case=False, na=False)]
+    if min_typical_daily is not None:
+        df = df[df["typical_daily"] >= min_typical_daily]
+    if band:
+        b = band.upper()
+        if b not in ("LOW", "MEDIUM", "HIGH"):
+            raise HTTPException(status_code=400, detail={
+                "error": "bad_request",
+                "message": "band must be LOW, MEDIUM or HIGH."})
+        df = df[df["typical_daily"].map(speed_band) == b]
+    df = df.iloc[offset:offset + limit]
+    out = []
+    for _, r in df.iterrows():
+        out.append(SpeedCameraOut(
+            camera_id=str(r["camera_id"]),
+            address=str(r["address"]),
+            latitude=_f(r["latitude"]), longitude=_f(r["longitude"]),
+            typical_daily=float(r["typical_daily"]),
+            typical_weekday=_f(r["typical_weekday"]),
+            typical_weekend=_f(r["typical_weekend"]),
+            typical_school_day=_f(r["typical_school_day"]),
+            typical_non_school_day=_f(r["typical_non_school_day"]),
+            band=speed_band(float(r["typical_daily"])),
+            weekday_band=(None if pd.isna(r["typical_weekday"])
+                          else speed_band(float(r["typical_weekday"]))),
+            weekend_band=(None if pd.isna(r["typical_weekend"])
+                          else speed_band(float(r["typical_weekend"]))),
+            risk_score=round(speed_risk_score(float(r["typical_daily"])), 4),
+            n_reported_days=int(r["n_reported_days"]),
+            span_days=int(r["span_days"]),
+            first_reported=str(r["first_reported"]),
+            last_reported=str(r["last_reported"]),
+            window_start=str(r["window_start"]),
+            window_end=str(r["window_end"])))
+    return out

@@ -60,6 +60,15 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   GoogleMapController? _mapController;
   List<Intersection> _cameras = [];
+
+  /// Speed cameras (cameraType 'speed', observed averages — see
+  /// /speed_cameras). Loaded best-effort alongside red-light cameras;
+  /// a failure here never blocks the red-light map. Proximity alerts
+  /// stay red-light only for now (predictions drive them).
+  List<Intersection> _speedCameras = [];
+
+  /// Map type filter: 'all' | 'red_light' | 'speed'.
+  String _typeFilter = 'all';
   Map<String, Prediction> _predictions = {};
   bool _loading = true;
   String? _error;
@@ -156,9 +165,18 @@ class _MapScreenState extends State<MapScreen> {
         }
       }
       await CacheService().save(cameras, predictions);
+      // Speed layer is additive: if the backend predates
+      // /speed_cameras (404) the red-light map still loads.
+      var speed = <Intersection>[];
+      try {
+        speed = await widget.client.getSpeedCameras();
+      } catch (_) {
+        speed = [];
+      }
       if (!mounted) return;
       setState(() {
         _cameras = cameras;
+        _speedCameras = speed;
         _predictions = predictions;
         _loading = false;
       });
@@ -327,7 +345,11 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Set<Marker> get _markers {
-    return _cameras
+    final visible = <Intersection>[
+      if (_typeFilter != 'speed') ..._cameras,
+      if (_typeFilter != 'red_light') ..._speedCameras,
+    ];
+    return visible
         .map((cam) {
           if (cam.latitude == null || cam.longitude == null) {
             return null;
@@ -340,10 +362,17 @@ class _MapScreenState extends State<MapScreen> {
             icon: BitmapDescriptor.defaultMarkerWithHue(
               markerHueForScore(score),
             ),
+            // Speed pins are faded so the two types read apart at a
+            // glance while pin colour keeps meaning risk in both.
+            alpha: cam.isSpeed ? 0.65 : 1.0,
             infoWindow: InfoWindow(
-              title: cam.intersection,
-              snippet:
-                  'Risk ${formatPercent(score)} · ${pred?.riskLevel ?? cam.typicalWeekdayBand}',
+              title: cam.isSpeed
+                  ? 'Speed camera: ${cam.intersection}'
+                  : cam.intersection,
+              snippet: cam.isSpeed
+                  ? 'Speed risk ${formatPercent(score)} · '
+                        '${cam.typicalWeekdayBand} (observed avg)'
+                  : 'Risk ${formatPercent(score)} · ${pred?.riskLevel ?? cam.typicalWeekdayBand}',
             ),
             onTap: () {
               unawaited(widget.sound.playPin());
@@ -453,6 +482,31 @@ class _MapScreenState extends State<MapScreen> {
                 _Banner(_error!, Colors.red.shade700),
               if (_alertMessage != null)
                 _Banner(_alertMessage!, Colors.red.shade700),
+              if (_speedCameras.isNotEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final (value, label) in [
+                          ('all', 'All cameras'),
+                          ('red_light', 'Red-light'),
+                          ('speed', 'Speed'),
+                        ])
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: _typeFilter == value,
+                            onSelected: (_) =>
+                                setState(() => _typeFilter = value),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -526,6 +580,10 @@ class _LegendCard extends StatelessWidget {
           _LegendRow(Colors.green, 'Low <40%'),
           _LegendRow(Colors.amber, 'Medium 40–70%'),
           _LegendRow(Colors.red, 'High >70%'),
+          Text(
+            'Faded pin = speed camera',
+            style: TextStyle(fontSize: 12),
+          ),
         ],
       ),
     ),
@@ -591,6 +649,9 @@ class _IntersectionDetailSheetState extends State<IntersectionDetailSheet> {
   }
 
   Future<void> _loadDetails() async {
+    // Speed cameras have no model prediction or trend endpoint —
+    // their sheet shows observed averages only.
+    if (widget.camera.isSpeed) return;
     try {
       _prediction ??= await widget.client.predictRisk(
         cameraId: widget.camera.cameraId,
@@ -640,6 +701,7 @@ class _IntersectionDetailSheetState extends State<IntersectionDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final cam = widget.camera;
+    if (cam.isSpeed) return _buildSpeedSheet(cam);
     final pred = _prediction;
     final score = pred?.riskScore ?? cam.typicalWeekdayScore;
     final daily = pred?.dailyPrediction ?? cam.typicalWeekdayPred;
@@ -767,6 +829,67 @@ class _IntersectionDetailSheetState extends State<IntersectionDetailSheet> {
           ),
           const SizedBox(height: 16),
           _buildSaveRow(),
+        ],
+      ),
+    );
+  }
+
+  /// Speed-camera sheet: observed historical averages, honestly
+  /// labelled. No prediction, no hourly curve, no save (saved cameras
+  /// feed the red-light digest), no spike report.
+  Widget _buildSpeedSheet(Intersection cam) {
+    String fmt(double? v) => v == null ? '—' : v.toStringAsFixed(1);
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.55,
+      minChildSize: 0.35,
+      maxChildSize: 0.9,
+      builder: (context, scrollController) => ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            cam.intersection,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text('Speed camera ${cam.cameraId}'),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Chip(
+                label: Text(
+                  'Speed risk ${formatPercent(cam.typicalWeekdayScore)} · '
+                  '${cam.typicalWeekdayBand}',
+                ),
+                backgroundColor: markerColorForScore(cam.typicalWeekdayScore)
+                    .withValues(alpha: 0.2),
+              ),
+              const SizedBox(width: 8),
+              const Chip(label: Text('Observed average')),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Average violations: ${fmt(cam.actualTestMean)}/day overall, '
+            '${fmt(cam.typicalWeekdayPred)}/day on weekdays, '
+            '${fmt(cam.typicalWeekendPred)}/day on weekends.',
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'School days: ${fmt(cam.typicalSchoolDay)}/day · '
+            'non-school days: ${fmt(cam.typicalNonSchoolDay)}/day '
+            '(CPS calendar).',
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'These are observed historical averages'
+            '${cam.dataWindowEnd != null ? ' through ${cam.dataWindowEnd}' : ''}, '
+            'not predictions. Speed bands (LOW <10, MEDIUM 10–<50, '
+            'HIGH ≥50/day) are not comparable to red-light bands '
+            '(LOW <4, HIGH ≥10/day) — speed cameras ticket far more '
+            'drivers per day.',
+          ),
         ],
       ),
     );

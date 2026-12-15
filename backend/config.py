@@ -29,6 +29,10 @@ PROFILES_PATH = PROJECT_ROOT / "data" / "processed" / "camera_profiles.csv"
 SEGMENT_MAP_PATH = (PROJECT_ROOT / "data" / "hourly" / "processed"
                     / "camera_segment_map.csv")
 RISK_THRESHOLDS_PATH = PROJECT_ROOT / "data" / "processed" / "risk_thresholds.json"
+# Speed-camera profiles (build_speed_camera_profiles.py, dataset
+# hhkd-xvj4): observed historical averages, NOT model predictions.
+SPEED_PROFILES_PATH = (PROJECT_ROOT / "data" / "processed"
+                       / "speed_camera_profiles.csv")
 CRASHES_PATH = (PROJECT_ROOT / "data" / "hourly" / "raw"
                 / "crashes_20250101_20261029.csv")
 
@@ -38,6 +42,20 @@ DAILY_BAND_HIGH_MIN = 10.0
 DAILY_SCORE_SCALE = 35.0    # risk_score = clip(daily_prediction / 35, 0, 1)
 HOURLY_BAND_LOW_MAX = 0.1   # LOW < 0.1, MEDIUM 0.1-<0.5, HIGH >= 0.5 /hour
 HOURLY_BAND_HIGH_MIN = 0.5
+
+# --- Speed-camera bands (observed avg violations/day, NOT predictions) -----
+# Speed volumes run ~5-10x red-light volumes, so the red-light daily
+# bands (LOW <4, HIGH >=10) would label almost every speed camera HIGH
+# and say nothing. These thresholds come from the observed distribution
+# of per-camera calendar-day means over 2026-04-11..2026-10-07 (212
+# cameras, build_speed_camera_profiles.py): p25=7.3, median=18.7,
+# p75=52.7, p90=96.3, p95=163.5. LOW <10 (~bottom third),
+# MEDIUM 10-<50, HIGH >=50 (~top quartile). Score scale /150 puts
+# ~p94 at 1.0. A speed HIGH is NOT comparable to a red-light HIGH;
+# the API note and app label say so wherever bands are shown.
+SPEED_BAND_LOW_MAX = 10.0
+SPEED_BAND_HIGH_MIN = 50.0
+SPEED_SCORE_SCALE = 150.0
 
 # --- Nearest-camera lookup ---------------------------------------------------
 # Max distance (metres) for a lat/lon-only request to resolve to a camera.
