@@ -1,7 +1,15 @@
 name: Refresh events feed
 
 # Weekly refresh of data/events.json (the Redunator events feed:
-# Wrigley Field / Soldier Field / United Center exit surges).
+# big-venue exit surges).
+#
+# Multi-source since 2026-12-15: home sports schedules (MLB Stats
+# API, NHL API, ESPN site API — all public, no keys) + Chicago
+# open-data permits (Socrata). SeatGeek account is pending
+# approval; its slot stays wired and runs only if the
+# SEATGEEK_CLIENT_ID secret exists — absence never breaks the
+# refresh. JamBase deliberately NOT used: free tier is
+# non-commercial only and Redunator has paid tiers planned.
 #
 # Why this exists: the deployed Cloud Run image is built by Cloud
 # Build FROM THE GIT REPO, so a git-ignored events.json could never
@@ -9,25 +17,13 @@ name: Refresh events feed
 # feed to work at all (see WORK-TRACK2-INTEGRATION.md, "Deploy-time
 # choice"). This workflow re-fetches the next 90 days every Sunday
 # and commits the file when it changes; the next redeploy ships it.
+# The Cloud Build trigger 'redunator-model-redeploy' file filter
+# includes data/events.json (verified 2026-12-03), so a refresh
+# commit redeploys on its own.
 #
-# Two setup steps are needed before this workflow can run (both
-# Gabriel-side; the workflow fails open otherwise):
-#   1. A SeatGeek Platform API client ID (free, platform.seatgeek.com
-#      — personal signup, name + email, no company needed) stored as
-#      a repo secret named SEATGEEK_CLIENT_ID. Switched from
-#      Ticketmaster 2026-12-03: its developer signup requires a
-#      company and rejects personal email addresses.
-#   2. DONE 2026-12-03: the Cloud Build trigger
-#      'redunator-model-redeploy' file filter now includes
-#      data/events.json (verified in the GCP console), so a refresh
-#      commit redeploys on its own.
-#
-# Quota: the SeatGeek free tier allows 1,000 calls/hour. This
-# workflow makes ~6 calls per run (one venue lookup + one events
-# fetch per venue, plus a page or two if a venue tops 100 events).
-# If the quota is exhausted the fetch raises and the workflow fails
-# WITHOUT touching events.json (the script writes only on success),
-# so a 429 never clobbers the previous schedule.
+# A dead source degrades loudly in the log and the rest still
+# write; if EVERY source fails the script exits non-zero and the
+# previous events.json stands.
 on:
   schedule:
     # Sundays 09:00 America/Chicago = 15:00 UTC (16:00 during DST).
