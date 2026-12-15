@@ -71,9 +71,14 @@ commands above never use it and stay instant/offline. Full detail:
 BRAIN.md.
 
 1. Settings → **Brain (AI planner)** → provider **API (your own
-   key)**, pick your provider preset, check the base URL, type the
-   model name your provider uses, paste your key, tap **Save brain
-   settings**. The key is stored in the phone's secure storage and
+   key)**. Setup is key-only: pick the provider (Google Gemini is
+   the default), paste your key, tap **Save**, then **Test brain**
+   — it should say "Brain connected" out loud. The address and a
+   working model (Gemini: `gemini-3.5-flash-lite`) are filled in
+   for you; they live under **Advanced** if you ever need them. A
+   model name typed like "3.5 flash" is corrected to the real id
+   on save and the correction is shown. The key is stored in the
+   phone's secure storage and
    never shown back. Read the cost and privacy notes there first:
    each brain ask is one small chat request on your own account.
 2. "Hey Freda, why is State and 79th high?" — should say "Let me
@@ -147,8 +152,11 @@ navigation** — Freda should never claim turn-by-turn directions.
 
 **Download warning first:** Settings → **Brain (AI planner)** →
 provider **On-device model** → pick a model → **Download model**.
-The recommended Qwen2.5 1.5B is **about 1.12 GB** (the small
-Qwen3 0.6B is about 0.64 GB). Use Wi-Fi. It stays on the phone
+Tiers, fastest first: **Fastest** SmolLM2 360M about 0.39 GB,
+**Fast (recommended)** Qwen2.5 0.5B about 0.49 GB, **Balanced**
+Qwen3 0.6B about 0.64 GB, **Smartest (slowest)** Qwen2.5 1.5B
+about 1.12 GB. Gabriel's phone found the 1.5B tier too slow
+(2026-12-15) — start with Fast. Use Wi-Fi. It stays on the phone
 until you tap **Delete model**. Nothing downloads by itself.
 
 1. Before downloading, ask "Hey Freda, plan my morning." — she

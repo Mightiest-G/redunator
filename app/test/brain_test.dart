@@ -374,12 +374,107 @@ void main() {
         settings.brainBaseUrl,
         'https://generativelanguage.googleapis.com/v1beta/openai',
       );
-      await settings.setBrainModel('gemini-2.5-flash');
+      // Key-only: preset already filled the working model.
+      expect(settings.brainModel, 'gemini-3.5-flash-lite');
+      expect(settings.brainConfig.effectiveModel, 'gemini-3.5-flash-lite');
       expect(settings.brainConfig.isUsable, isTrue);
       expect(settings.brainConfig.needsKey, isTrue);
       // Key never lands in SharedPreferences.
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getKeys().any((k) => k.contains('key')), isFalse);
+    });
+
+    test('key-only setup: Gemini default, model auto-filled', () async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = AppSettings.withValues();
+      expect(settings.brainPresetId, 'gemini');
+      await settings.setBrainProvider(BrainProvider.api);
+      await settings.setBrainPreset('gemini');
+      // No model typing needed: usable with just a key.
+      expect(settings.brainConfig.isUsable, isTrue);
+      expect(settings.brainConfig.effectiveModel, 'gemini-3.5-flash-lite');
+      // Switching preset swaps the default model too.
+      await settings.setBrainPreset('openai');
+      expect(settings.brainModel, 'gpt-4o-mini');
+    });
+
+    test('model name normalization fixes spoken forms', () {
+      final gemini = brainPresetById('gemini');
+      for (final typed in [
+        '3.5 flash',
+        'Gemini 3.5 Flash',
+        'gemini-3.5-flash',
+        'gemini-2.5-flash',
+      ]) {
+        final r = normalizeBrainModelName(typed, gemini);
+        expect(r.model, 'gemini-3.5-flash-lite', reason: typed);
+        expect(r.note, isNotNull, reason: typed);
+      }
+      final ok = normalizeBrainModelName('gemini-3.5-flash-lite', gemini);
+      expect(ok.model, 'gemini-3.5-flash-lite');
+      expect(ok.note, isNull);
+      final spaced = normalizeBrainModelName(
+        'GPT 4o Mini',
+        brainPresetById('openai'),
+      );
+      expect(spaced.model, 'gpt-4o-mini');
+      expect(spaced.note, isNotNull);
+    });
+
+    test('migration corrects stored bad model, keeps preset', () async {
+      SharedPreferences.setMockInitialValues({
+        'brain_provider': 'api',
+        'brain_preset': 'gemini',
+        'brain_base_url':
+            'https://generativelanguage.googleapis.com/v1beta/openai',
+        'brain_model': '3.5 flash',
+      });
+      final settings = await AppSettings.load();
+      expect(settings.brainModel, 'gemini-3.5-flash-lite');
+      expect(settings.brainPresetId, 'gemini');
+      expect(settings.brainConfig.isUsable, isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('brain_model'), 'gemini-3.5-flash-lite');
+    });
+
+    test('test brain: connected, bad key, bad model plainly', () async {
+      const config = BrainConfig(
+        provider: BrainProvider.api,
+        presetId: 'gemini',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      );
+      final ok = _MockBrainTransport()..respondWith({'actions': []});
+      final connected = await OpenAiBrainClient(
+        config: config,
+        apiKey: 'k',
+        transport: ok,
+      ).testConnection();
+      expect(connected, contains('Brain connected'));
+      expect(connected, contains('gemini-3.5-flash-lite'));
+      // Tiny request, default model sent.
+      expect(ok.requests.single.body, contains('gemini-3.5-flash-lite'));
+      final badKey = _MockBrainTransport()..respondRaw(401, '{}');
+      expect(
+        await OpenAiBrainClient(
+          config: config,
+          apiKey: 'k',
+          transport: badKey,
+        ).testConnection(),
+        contains('rejected your API key'),
+      );
+      final badModel = _MockBrainTransport()..respondRaw(404, '{}');
+      expect(
+        await OpenAiBrainClient(
+          config: config,
+          apiKey: 'k',
+          transport: badModel,
+        ).testConnection(),
+        contains('could not find model'),
+      );
+      expect(
+        await OpenAiBrainClient(config: config, apiKey: null).testConnection(),
+        contains('Paste your API key first'),
+      );
     });
 
     test('key store round-trip, masked by design', () async {
@@ -909,6 +1004,61 @@ void main() {
     expect(find.text('Brain (AI planner)'), findsOneWidget);
     expect(find.textContaining('optional AI brain'), findsOneWidget);
   });
+
+  testWidgets('key-only brain setup: key + Test brain, Advanced collapsed', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(800, 12000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = RedunatorApiClient(
+      baseUrl: 'http://10.0.2.2:8000',
+      httpClient: MockClient((req) async => http.Response('{}', 200)),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SettingsScreen(
+            settings: AppSettings.withValues(
+              brainProvider: BrainProvider.api,
+              brainPresetId: 'gemini',
+              brainBaseUrl:
+                  'https://generativelanguage.googleapis.com/v1beta/openai',
+              brainModel: 'gemini-3.5-flash-lite',
+            ),
+            client: client,
+            proximity: ProximityService(),
+            sound: SoundService(),
+            subscription: _ExclusiveSubscription(),
+            backgroundAlerts: BackgroundAlertsService(),
+            digest: MorningDigestService(),
+            saved: SavedService(),
+            areaWatch: AreaWatchService(),
+            spoken: SpokenAlertService(),
+            voice: VoiceCommandService.inert(),
+            brainKeyStore: MemoryBrainKeyStore(),
+            widgetService: WidgetService(),
+            onSettingsChanged: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Your API key'), findsOneWidget);
+    expect(find.text('Test brain'), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Advanced'), findsOneWidget);
+    // Base URL / Model live under collapsed Advanced.
+    expect(find.text('Base URL (OpenAI-compatible)'), findsNothing);
+    expect(find.textContaining('gemini-3.5-flash-lite'), findsWidgets);
+  });
+}
+
+class _ExclusiveSubscription extends SubscriptionService {
+  @override
+  SubscriptionTier get tier => SubscriptionTier.exclusive;
 }
 
 /// Mock brain transport: queued OpenAI-shaped replies, records

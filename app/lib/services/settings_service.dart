@@ -105,7 +105,7 @@ class AppSettings extends ChangeNotifier {
   /// Default provider none: the brain is off until the user
   /// configures their own provider and key.
   BrainProvider brainProvider = BrainProvider.none;
-  String brainPresetId = 'openai';
+  String brainPresetId = 'gemini';
   String brainBaseUrl = '';
   String brainModel = '';
 
@@ -152,9 +152,20 @@ class AppSettings extends ChangeNotifier {
     s.voiceCommandsEnabled = prefs.getBool(_kVoiceCommandsEnabled) ?? true;
     s.wakeWordEnabled = prefs.getBool(_kWakeWordEnabled) ?? false;
     s.brainProvider = brainProviderFromName(prefs.getString(_kBrainProvider));
-    s.brainPresetId = prefs.getString(_kBrainPreset) ?? 'openai';
+    s.brainPresetId = prefs.getString(_kBrainPreset) ?? 'gemini';
     s.brainBaseUrl = prefs.getString(_kBrainBaseUrl) ?? '';
     s.brainModel = prefs.getString(_kBrainModel) ?? '';
+    // Migration (2026-12-15, key-only setup): a hand-typed model
+    // name that would 404 ("3.5 flash") is corrected to the real
+    // id on load. The API key is in secure storage, untouched.
+    final migrated = normalizeBrainModelName(
+      s.brainModel,
+      brainPresetById(s.brainPresetId),
+    );
+    if (migrated.model != s.brainModel) {
+      s.brainModel = migrated.model;
+      await prefs.setString(_kBrainModel, s.brainModel);
+    }
     s.brainLocalModelId = prefs.getString(_kBrainLocalModel) ?? '';
     final dh = prefs.getInt(_kDigestHour);
     final dm = prefs.getInt(_kDigestMinute);
@@ -182,7 +193,7 @@ class AppSettings extends ChangeNotifier {
     bool voiceCommandsEnabled = true,
     bool wakeWordEnabled = false,
     BrainProvider brainProvider = BrainProvider.none,
-    String brainPresetId = 'openai',
+    String brainPresetId = 'gemini',
     String brainBaseUrl = '',
     String brainModel = '',
     String brainLocalModelId = '',
@@ -380,10 +391,19 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Brain provider preset. Picking a preset fills the base URL
-  /// with the preset's endpoint (the user can still edit it).
+  /// AND the working default model (key-only setup); both stay
+  /// editable under Advanced. A model the user customized for
+  /// the old preset is kept only if it is not that preset's
+  /// default.
   Future<void> setBrainPreset(String presetId) async {
+    final oldPreset = brainPresetById(brainPresetId);
     brainPresetId = presetId;
-    brainBaseUrl = brainPresetById(presetId).baseUrl;
+    final preset = brainPresetById(presetId);
+    brainBaseUrl = preset.baseUrl;
+    if (brainModel.trim().isEmpty ||
+        brainModel.trim() == oldPreset.defaultModel) {
+      brainModel = preset.defaultModel;
+    }
     await _save();
     notifyListeners();
   }
@@ -394,10 +414,18 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setBrainModel(String v) async {
-    brainModel = v.trim();
+  /// Saves the model name after normalization; returns a plain
+  /// correction note when the typed name would not have worked
+  /// ("3.5 flash" -> gemini-3.5-flash-lite), else null.
+  Future<String?> setBrainModel(String v) async {
+    final normalized = normalizeBrainModelName(
+      v,
+      brainPresetById(brainPresetId),
+    );
+    brainModel = normalized.model;
     await _save();
     notifyListeners();
+    return normalized.note;
   }
 
   Future<void> setBrainLocalModelId(String v) async {

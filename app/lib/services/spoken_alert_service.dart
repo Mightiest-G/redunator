@@ -98,5 +98,13 @@ class SpokenAlertService {
     await _engine.speak('Redunator spoken alerts are on.');
   }
 
+  /// Speaks plain text on explicit user action (e.g. the
+  /// Settings Test brain result). Not gated by [enabled]: the
+  /// user just tapped and asked to hear it. Never throws.
+  Future<void> speakText(String text) async {
+    _spoken = true;
+    await _engine.speak(text);
+  }
+
   Future<void> stop() async => _engine.stop();
 }

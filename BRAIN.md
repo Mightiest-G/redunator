@@ -88,10 +88,21 @@ completed.
 ## Settings (`brain_client.dart`, Settings → Brain)
 
 Provider picker: **None** (default, brain off) / **API** (your own
-key) / **On-device model** (Phase 3, below). API presets follow
-the Cocoonance list (OpenAI, Gemini, Grok/xAI, DeepSeek, OpenRouter,
-Groq, Ollama, LM Studio, Custom); picking one fills the
-OpenAI-compatible base URL. Model name is the user's. The key field
+key) / **On-device model** (Phase 3, below). API setup is
+**key-only** (Gabriel, 2026-12-15): pick the provider (Google
+Gemini default), paste the key, Save, **Test brain** (one tiny
+request; plain connected/key-rejected/model-not-found result,
+shown and spoken). Presets follow the Cocoonance list (Gemini,
+OpenAI, Grok/xAI, DeepSeek, OpenRouter, Groq, Ollama, LM Studio,
+Custom); picking one fills the OpenAI-compatible base URL **and a
+working default model** (Gemini: `gemini-3.5-flash-lite` — never
+`gemini-2.5-flash`, retired/404 for new users). Base URL + model
+live under collapsed **Advanced**. A hand-typed model name is
+normalized on save and on load (migration): spoken forms like
+"3.5 flash" and retired ids map to the real id with a visible
+correction note — a name known to 404 is never saved silently.
+Existing saved settings migrate without touching the key (secure
+storage, separate). The key field
 is masked, write-only ("A key is saved"), and stored in platform
 secure storage (Android Keystore via `flutter_secure_storage`) —
 never in SharedPreferences, never logged, sent only to the chosen
@@ -203,8 +214,10 @@ fetch, unchanged).
 
 | Candidate | Download (Q4/Q8 GGUF) | RAM while thinking* | License | Verdict |
 |---|---|---|---|---|
-| **Qwen2.5-1.5B-Instruct Q4_K_M** | ~1.12 GB | ~1.5 GB | **Apache-2.0** | **Shipped, recommended** |
-| **Qwen3-0.6B Q8_0** | 0.64 GB | ~1.0 GB | **Apache-2.0** | **Shipped, small/fast** |
+| **SmolLM2-360M-Instruct Q8_0** | 0.39 GB (386,404,992 B) | ~0.7 GB | **Apache-2.0** | **Shipped, Fastest tier** (added 2026-12-15) |
+| **Qwen2.5-0.5B-Instruct Q4_K_M** | 0.49 GB (491,400,032 B) | ~0.8 GB | **Apache-2.0** | **Shipped, Fast tier, recommended default** (added 2026-12-15) |
+| **Qwen3-0.6B Q8_0** | 0.64 GB | ~1.0 GB | **Apache-2.0** | **Shipped, Balanced tier** |
+| **Qwen2.5-1.5B-Instruct Q4_K_M** | ~1.12 GB | ~1.5 GB | **Apache-2.0** | **Shipped, Smartest/slowest tier** — Gabriel's phone found it too slow (2026-12-15, measured feedback) |
 | Qwen3-1.7B Q4_K_M | ~1.0–1.2 GB | ~1.6 GB | Apache-2.0 | Viable later; official GGUF is Q8_0 only (~1.8 GB), Q4 is community-quantized |
 | Qwen2.5-3B-Instruct Q4 | ~1.9 GB | ~2.4 GB | **Qwen Research License — non-commercial only** | **Rejected on license** (Cocoonance used it for research; a paid tier cannot) |
 | Gemma-3-1B-it int4 | ~0.6–0.9 GB | ~1.0 GB | **Gemma Terms of Use** (custom; prohibited-use policy incorporated, restrictions must pass downstream, Google may restrict use) | Rejected: not Apache/MIT, downstream obligations |
@@ -213,11 +226,15 @@ fetch, unchanged).
 | Gemma 4 E2B int4 | 2.59 GB | ~3 GB+ | Apache-2.0 | Too big/slow for the assumed phone class |
 
 *RAM = weights + KV cache at 3072 context + runtime, estimated.
-Latency (estimated, **not measured on Gabriel's phone**): the
-brain prompt is ~1–1.5k tokens in, ≤~100 out. On a mid-range
-Android CPU, 1.5B Q4 decodes roughly 10–18 tok/s with prefill
-~80–200 tok/s → about **10–25 s** per ask including model load;
-0.6B Q8 roughly **4–10 s**. Battery: a few watts while thinking,
+Latency (estimated per tier, phone-dependent; the only measured
+data point is Gabriel's 2026-12-15 report that the 1.5B tier
+takes too long on his phone): the brain prompt is ~1–1.5k tokens
+in, ≤~100 out. On a mid-range Android CPU, 1.5B Q4 decodes
+roughly 10–18 tok/s with prefill ~80–200 tok/s → about
+**10–25 s** per ask including model load; 0.6B Q8 roughly
+**4–10 s**; the 0.5B/360M tiers are estimated at a few seconds
+per ask. Settings copy states these as estimates per tier; the
+eval harness on Gabriel's phone is the real measurement. Battery: a few watts while thinking,
 ~0.02–0.05 Wh per ask — negligible per request, noticeable heat
 if asked repeatedly. Cocoonance context: Qwen3-0.6B scored 12/18
 on its command set (grammar-constrained), Qwen2.5-3B 13/18,
@@ -242,11 +259,14 @@ Gemma-4-class Apache model fits the phone.
 
 - **Never bundled, never silent.** The model downloads only
   after an explicit tap, behind a dialog stating the size
-  (~1.12 GB recommended / 0.64 GB small), Wi-Fi advice, and
+  (0.39 GB Fastest / 0.49 GB Fast recommended / 0.64 GB Balanced / ~1.12 GB Smartest), Wi-Fi advice, and
   storage cost. Progress bar + cancel in Settings.
-- Source: the Qwen team's official Hugging Face repos
-  (`Qwen/Qwen2.5-1.5B-Instruct-GGUF`,
-  `Qwen/Qwen3-0.6B-GGUF`). Before downloading, the app reads
+- Source: the makers' official Hugging Face repos
+  (`HuggingFaceTB/SmolLM2-360M-Instruct-GGUF`,
+  `Qwen/Qwen2.5-0.5B-Instruct-GGUF`,
+  `Qwen/Qwen3-0.6B-GGUF`, `Qwen/Qwen2.5-1.5B-Instruct-GGUF`;
+  licenses + exact sizes verified against HF metadata
+  2026-12-15, all Apache-2.0). Before downloading, the app reads
   the source's published exact size + SHA-256; a size >10% off
   the catalog expectation refuses to start. After download:
   exact size, GGUF magic, and SHA-256 are verified; any

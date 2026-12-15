@@ -88,6 +88,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _brainHasKey = false;
   bool _brainKeyVisible = false;
   String? _brainKeyResult;
+  bool _brainTesting = false;
   // Phase 3 on-device model download state.
   LocalModelState _localState = LocalModelState.notDownloaded;
   double? _localProgress;
@@ -268,6 +269,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } finally {
       if (mounted) setState(() => _localEvalRunning = false);
     }
+  }
+
+  /// Saves key + Advanced fields, returns any model-name
+  /// correction note. One tap finishes key-only setup: preset
+  /// already filled base URL + working default model.
+  Future<String?> _saveBrainSettings(AppSettings s) async {
+    final store = widget.brainKeyStore;
+    final key = _brainKeyController.text.trim();
+    await s.setBrainBaseUrl(_brainBaseUrlController.text);
+    final note = await s.setBrainModel(_brainModelController.text);
+    _brainModelController.text = s.brainModel;
+    if (store != null && key.isNotEmpty) {
+      await store.writeKey(key);
+      _brainKeyController.clear();
+      _brainKeyVisible = false;
+    }
+    await _loadBrainKeyState();
+    return note;
+  }
+
+  /// Test brain: saves first, then one tiny request; result is
+  /// shown and spoken plainly.
+  Future<void> _testBrain(AppSettings s) async {
+    setState(() => _brainTesting = true);
+    final note = await _saveBrainSettings(s);
+    final key = await widget.brainKeyStore?.readKey();
+    final client = OpenAiBrainClient(config: s.brainConfig, apiKey: key);
+    final result = await client.testConnection();
+    if (!mounted) return;
+    setState(() {
+      _brainTesting = false;
+      _brainKeyResult = note == null ? result : '$note $result';
+    });
+    await widget.spoken.speakText(result);
   }
 
   Future<void> _loadBrainKeyState() async {
@@ -1599,10 +1634,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
                 if (s.brainProvider == BrainProvider.api) ...[
                   const SizedBox(height: 12),
+                  const Text(
+                    'Setup is just your key: pick the provider, '
+                    'paste your API key, tap Save, then Test '
+                    'brain. The address and a working model are '
+                    'filled in for you (changeable under Advanced).',
+                  ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: s.brainPresetId,
                     decoration: const InputDecoration(
-                      labelText: 'Provider preset',
+                      labelText: 'Provider',
                       border: OutlineInputBorder(),
                     ),
                     items: [
@@ -1614,32 +1656,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       unawaited(widget.sound.playTap());
                       await s.setBrainPreset(v);
                       _brainBaseUrlController.text = s.brainBaseUrl;
-                      setState(() {});
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _brainBaseUrlController,
-                    decoration: const InputDecoration(
-                      labelText: 'Base URL (OpenAI-compatible)',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.url,
-                    onSubmitted: (v) async {
-                      await s.setBrainBaseUrl(v);
-                      setState(() {});
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _brainModelController,
-                    decoration: InputDecoration(
-                      labelText: 'Model',
-                      hintText: preset.modelHint,
-                      border: const OutlineInputBorder(),
-                    ),
-                    onSubmitted: (v) async {
-                      await s.setBrainModel(v);
+                      _brainModelController.text = s.brainModel;
                       setState(() {});
                     },
                   ),
@@ -1650,10 +1667,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     decoration: InputDecoration(
                       labelText: preset.needsKey
                           ? 'Your API key'
-                          : 'API key (not needed for this preset)',
+                          : 'API key (not needed for this provider)',
                       hintText: _brainHasKey
                           ? 'A key is saved. Paste a new one to replace it.'
-                          : 'Paste your key, then tap Save key.',
+                          : 'Paste your key, then tap Save.',
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
                         tooltip: _brainKeyVisible
@@ -1676,29 +1693,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: () async {
-                          unawaited(widget.sound.playTap());
-                          final store = widget.brainKeyStore;
-                          final key = _brainKeyController.text.trim();
-                          // Save base URL/model edits too, so one
-                          // tap finishes setup.
-                          await s.setBrainBaseUrl(_brainBaseUrlController.text);
-                          await s.setBrainModel(_brainModelController.text);
-                          if (store != null && key.isNotEmpty) {
-                            await store.writeKey(key);
-                            _brainKeyController.clear();
-                            _brainKeyVisible = false;
-                          }
-                          await _loadBrainKeyState();
-                          setState(() {
-                            _brainKeyResult =
-                                'Brain settings saved. '
-                                '${_brainHasKey ? 'Key stored securely on this phone.' : 'No key saved yet.'} '
-                                'Try: "Hey Freda, plan my morning."';
-                          });
-                        },
+                        onPressed: _brainTesting
+                            ? null
+                            : () async {
+                                unawaited(widget.sound.playTap());
+                                final note = await _saveBrainSettings(s);
+                                setState(() {
+                                  _brainKeyResult =
+                                      '${note == null ? '' : '$note '}'
+                                      'Brain settings saved. '
+                                      '${_brainHasKey ? 'Key stored securely on this phone.' : 'No key saved yet.'} '
+                                      'Tap Test brain to check it, or '
+                                      'try: "Hey Freda, plan my morning."';
+                                });
+                              },
                         icon: const Icon(Icons.save),
-                        label: const Text('Save brain settings'),
+                        label: const Text('Save'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _brainTesting
+                            ? null
+                            : () {
+                                unawaited(widget.sound.playTap());
+                                unawaited(_testBrain(s));
+                              },
+                        icon: const Icon(Icons.fact_check),
+                        label: Text(_brainTesting ? 'Testing…' : 'Test brain'),
                       ),
                       if (_brainHasKey)
                         OutlinedButton.icon(
@@ -1720,6 +1740,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(_brainKeyResult!),
                     ),
+                  const SizedBox(height: 8),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('Advanced'),
+                    subtitle: Text(
+                      'Address and model (filled in for you: '
+                      '${preset.label}, model '
+                      '${s.brainConfig.effectiveModel.isEmpty ? 'not set' : s.brainConfig.effectiveModel})',
+                    ),
+                    children: [
+                      TextField(
+                        controller: _brainBaseUrlController,
+                        decoration: const InputDecoration(
+                          labelText: 'Base URL (OpenAI-compatible)',
+                          border: OutlineInputBorder(),
+                        ),
+                        keyboardType: TextInputType.url,
+                        onSubmitted: (v) async {
+                          await s.setBrainBaseUrl(v);
+                          setState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _brainModelController,
+                        decoration: InputDecoration(
+                          labelText: 'Model',
+                          hintText: preset.defaultModel.isEmpty
+                              ? preset.modelHint
+                              : 'Leave empty for ${preset.defaultModel}',
+                          border: const OutlineInputBorder(),
+                        ),
+                        onSubmitted: (v) async {
+                          final note = await s.setBrainModel(v);
+                          _brainModelController.text = s.brainModel;
+                          setState(() => _brainKeyResult = note);
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Model ids have no spaces or capitals. A '
+                        'name typed like "3.5 flash" is corrected '
+                        'to the real id when you save, and the '
+                        'correction is shown above.',
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
                   const SizedBox(height: 12),
                   const Text(
                     'Cost: the brain uses YOUR provider account. '

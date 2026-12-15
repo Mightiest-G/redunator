@@ -33,7 +33,7 @@ import 'package:path_provider/path_provider.dart';
 import 'brain_client.dart';
 
 /// One downloadable on-device model. The catalog is deliberately
-/// tiny and license-clean: Apache-2.0 weights only, from the
+/// small and license-clean: Apache-2.0 weights only, from the
 /// model maker's own Hugging Face repo. (Gemma 3 and Llama 3.2
 /// were evaluated and rejected on license terms, Qwen2.5-3B on
 /// its non-commercial research license — see BRAIN.md.)
@@ -84,37 +84,82 @@ class LocalBrainModel {
   String get approxSizeLabel => formatModelBytes(approxBytes);
 }
 
+/// Tier order is fastest/smallest first. Default recommendation
+/// is [kRecommendedLocalBrainModelId]: the fastest tier expected
+/// to hold the plan shape (the eval harness on Gabriel's phone
+/// is the proof; until then this is a reasoned default, and
+/// Settings says so). Gabriel's phone found the 1.5B tier too
+/// slow (2026-12-15, measured feedback) — hence the two smaller
+/// tiers below it. All Apache-2.0, official maker repos, exact
+/// sizes verified against Hugging Face LFS metadata 2026-12-15.
+const String kRecommendedLocalBrainModelId = 'qwen25-05b-q4km';
+
 const List<LocalBrainModel> kLocalBrainModels = [
   LocalBrainModel(
-    id: 'qwen25-15b-q4km',
-    label: 'Qwen2.5 1.5B (recommended)',
-    repoId: 'Qwen/Qwen2.5-1.5B-Instruct-GGUF',
-    fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
-    approxBytes: 1120000000,
+    id: 'smollm2-360m-q8',
+    label: 'Fastest — SmolLM2 360M (smallest, simplest plans)',
+    repoId: 'HuggingFaceTB/SmolLM2-360M-Instruct-GGUF',
+    fileName: 'smollm2-360m-instruct-q8_0.gguf',
+    approxBytes: 386404992,
     contextSize: 3072,
     blurb:
-        'Better plans, slower. About 1.1 GB download, needs '
-        'roughly 1.5 GB of free RAM while it thinks. '
+        'Fastest and smallest. About 0.39 GB download, needs '
+        'roughly 0.7 GB of free RAM while it thinks. Simplest '
+        'plans — expect more dropped steps on hard asks. '
+        'Estimated a few seconds per ask on a mid-range phone '
+        '(estimate, phone-dependent). Apache-2.0 weights by '
+        'Hugging Face.',
+  ),
+  LocalBrainModel(
+    id: 'qwen25-05b-q4km',
+    label: 'Fast — Qwen2.5 0.5B (recommended)',
+    repoId: 'Qwen/Qwen2.5-0.5B-Instruct-GGUF',
+    fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
+    approxBytes: 491400032,
+    contextSize: 3072,
+    blurb:
+        'Recommended balance of speed and plan quality. About '
+        '0.49 GB download, needs roughly 0.8 GB of free RAM '
+        'while it thinks. Estimated a few seconds per ask on a '
+        'mid-range phone (estimate, phone-dependent). '
         'Apache-2.0 weights by the Qwen team.',
   ),
   LocalBrainModel(
     id: 'qwen3-06b-q8',
-    label: 'Qwen3 0.6B (small and fast)',
+    label: 'Balanced — Qwen3 0.6B',
     repoId: 'Qwen/Qwen3-0.6B-GGUF',
     fileName: 'Qwen3-0.6B-Q8_0.gguf',
     approxBytes: 639446688,
     contextSize: 3072,
     disableThinking: true,
     blurb:
-        'Faster and lighter, weaker plans (more dropped steps). '
-        'About 0.64 GB download, needs roughly 1 GB of free RAM '
-        'while it thinks. Apache-2.0 weights by the Qwen team.',
+        'A step smarter, a step slower. About 0.64 GB '
+        'download, needs roughly 1 GB of free RAM while it '
+        'thinks. Estimated roughly 4–10 seconds per ask on a '
+        'mid-range phone (estimate, phone-dependent). '
+        'Apache-2.0 weights by the Qwen team.',
+  ),
+  LocalBrainModel(
+    id: 'qwen25-15b-q4km',
+    label: 'Smartest — Qwen2.5 1.5B (slowest)',
+    repoId: 'Qwen/Qwen2.5-1.5B-Instruct-GGUF',
+    fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+    approxBytes: 1120000000,
+    contextSize: 3072,
+    blurb:
+        'Best plans, slowest. About 1.1 GB download, needs '
+        'roughly 1.5 GB of free RAM while it thinks. Estimated '
+        'roughly 10–25 seconds per ask on a mid-range phone — '
+        'Gabriel\'s phone found this tier too slow '
+        '(2026-12-15). Apache-2.0 weights by the Qwen team.',
   ),
 ];
 
 LocalBrainModel localBrainModelById(String? id) => kLocalBrainModels.firstWhere(
   (m) => m.id == id,
-  orElse: () => kLocalBrainModels.first,
+  orElse: () => kLocalBrainModels.firstWhere(
+    (m) => m.id == kRecommendedLocalBrainModelId,
+  ),
 );
 
 String formatModelBytes(int bytes) {

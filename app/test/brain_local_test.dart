@@ -161,23 +161,30 @@ void main() {
   });
 
   group('catalog', () {
-    test('only Apache-2.0 Qwen models, sizes stated, official repos', () {
-      expect(kLocalBrainModels.length, 2);
+    test('Apache-2.0 tiers fastest to smartest, official repos', () {
+      expect(kLocalBrainModels.length, 4);
       for (final m in kLocalBrainModels) {
-        expect(m.repoId, startsWith('Qwen/'));
         expect(m.fileName, endsWith('.gguf'));
-        expect(m.approxBytes, greaterThan(500000000));
+        expect(m.approxBytes, greaterThan(300000000));
         expect(m.approxBytes, lessThan(1500000000));
         expect(m.blurb, contains('Apache-2.0'));
         expect(m.downloadUrl, contains(m.repoId));
       }
-      // Recommended first, small/fast second.
-      expect(kLocalBrainModels.first.id, 'qwen25-15b-q4km');
-      expect(
-        kLocalBrainModels.last.approxBytes,
-        lessThan(kLocalBrainModels.first.approxBytes),
-      );
-      expect(localBrainModelById('nope').id, 'qwen25-15b-q4km');
+      // Fastest/smallest first, smartest/slowest last, sizes grow.
+      expect(kLocalBrainModels.first.id, 'smollm2-360m-q8');
+      expect(kLocalBrainModels.first.approxBytes, 386404992);
+      expect(kLocalBrainModels.last.id, 'qwen25-15b-q4km');
+      for (var i = 1; i < kLocalBrainModels.length; i++) {
+        expect(
+          kLocalBrainModels[i].approxBytes,
+          greaterThan(kLocalBrainModels[i - 1].approxBytes),
+        );
+      }
+      // Plain speed labels; default = recommended fast tier.
+      expect(kLocalBrainModels.first.label, contains('Fastest'));
+      expect(kLocalBrainModels.last.label, contains('Smartest'));
+      expect(localBrainModelById('').id, kRecommendedLocalBrainModelId);
+      expect(localBrainModelById('nope').id, 'qwen25-05b-q4km');
       expect(localBrainModelById('qwen3-06b-q8').disableThinking, isTrue);
     });
   });

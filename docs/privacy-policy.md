@@ -147,7 +147,7 @@ risk at, digest) never use the brain and stay on-device.
   set up a brain, none of this applies and nothing in this
   section ever leaves your phone.
 - **On-device brain alternative:** instead of a provider, you can
-  download a small open model (about 0.64–1.12 GB, size shown
+  download a small open model (about 0.39–1.12 GB, size shown
   before you tap, from the model maker's official page, checksum
   verified) that runs entirely on your phone. With that option,
   your request, saved-camera names, and watch-area names are

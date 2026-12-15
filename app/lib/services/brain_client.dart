@@ -51,10 +51,13 @@ String brainProviderName(BrainProvider provider) => switch (provider) {
   BrainProvider.onDevice => 'on_device',
 };
 
-/// One provider preset: picking it fills the base URL (the model
-/// and key stay the user's). Same preset list shape as
-/// Cocoonance's api_client.py — every entry speaks the
-/// OpenAI-compatible /chat/completions API.
+/// One provider preset: picking it fills the base URL AND a
+/// working default model, so setup is key-only (Gabriel,
+/// 2026-12-15: "all you have to do is enter your API key").
+/// Base URL and model stay editable under Settings → Brain →
+/// Advanced. Same preset list shape as Cocoonance's
+/// api_client.py — every entry speaks the OpenAI-compatible
+/// /chat/completions API.
 class BrainPreset {
   const BrainPreset({
     required this.id,
@@ -62,6 +65,7 @@ class BrainPreset {
     required this.baseUrl,
     required this.needsKey,
     required this.modelHint,
+    this.defaultModel = '',
   });
 
   final String id;
@@ -69,25 +73,30 @@ class BrainPreset {
   final String baseUrl;
   final bool needsKey;
 
-  /// Placeholder example for the model field (not a default the
-  /// app silently uses — the user confirms their model name).
+  /// Placeholder example for the Advanced model field.
   final String modelHint;
+
+  /// Model used when the user never opens Advanced. Empty for
+  /// local/custom presets, where no safe default exists.
+  final String defaultModel;
 }
 
 const List<BrainPreset> kBrainPresets = [
+  BrainPreset(
+    id: 'gemini',
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    needsKey: true,
+    modelHint: 'e.g. gemini-3.5-flash-lite',
+    defaultModel: 'gemini-3.5-flash-lite',
+  ),
   BrainPreset(
     id: 'openai',
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     needsKey: true,
     modelHint: 'e.g. gpt-4o-mini',
-  ),
-  BrainPreset(
-    id: 'gemini',
-    label: 'Google Gemini',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    needsKey: true,
-    modelHint: 'e.g. gemini-2.5-flash',
+    defaultModel: 'gpt-4o-mini',
   ),
   BrainPreset(
     id: 'grok',
@@ -95,6 +104,7 @@ const List<BrainPreset> kBrainPresets = [
     baseUrl: 'https://api.x.ai/v1',
     needsKey: true,
     modelHint: 'e.g. grok-4-fast',
+    defaultModel: 'grok-4-fast',
   ),
   BrainPreset(
     id: 'deepseek',
@@ -102,6 +112,7 @@ const List<BrainPreset> kBrainPresets = [
     baseUrl: 'https://api.deepseek.com/v1',
     needsKey: true,
     modelHint: 'e.g. deepseek-chat',
+    defaultModel: 'deepseek-chat',
   ),
   BrainPreset(
     id: 'openrouter',
@@ -109,6 +120,7 @@ const List<BrainPreset> kBrainPresets = [
     baseUrl: 'https://openrouter.ai/api/v1',
     needsKey: true,
     modelHint: 'e.g. openai/gpt-4o-mini',
+    defaultModel: 'openai/gpt-4o-mini',
   ),
   BrainPreset(
     id: 'groq',
@@ -116,6 +128,7 @@ const List<BrainPreset> kBrainPresets = [
     baseUrl: 'https://api.groq.com/openai/v1',
     needsKey: true,
     modelHint: 'e.g. llama-3.3-70b-versatile',
+    defaultModel: 'llama-3.3-70b-versatile',
   ),
   BrainPreset(
     id: 'ollama',
@@ -173,12 +186,19 @@ class BrainConfig {
     return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
   }
 
+  /// The model actually sent: the user's Advanced entry if set,
+  /// else the preset's working default (key-only setup).
+  String get effectiveModel {
+    final trimmed = model.trim();
+    return trimmed.isEmpty ? preset.defaultModel : trimmed;
+  }
+
   /// Configured enough to attempt a call (key presence is checked
   /// separately against secure storage).
   bool get isUsable =>
       provider == BrainProvider.api &&
       effectiveBaseUrl.isNotEmpty &&
-      model.trim().isNotEmpty;
+      effectiveModel.isNotEmpty;
 
   bool get needsKey => preset.needsKey;
 }
@@ -404,6 +424,49 @@ String brainUserPrompt({
   return userText.toString();
 }
 
+/// Fixes a hand-typed model name into the id the provider
+/// actually accepts, or returns it cleaned. Gabriel typed
+/// "3.5 flash" (2026-12-15) — spaces and missing prefixes 404
+/// at the provider, so known spoken forms map to the real id
+/// and the caller shows [note] plainly. Never silently saves a
+/// name known to fail: retired gemini-2.5-flash (404 for new
+/// users) maps to the current default too.
+({String model, String? note}) normalizeBrainModelName(
+  String raw,
+  BrainPreset preset,
+) {
+  final typed = raw.trim();
+  if (typed.isEmpty) return (model: '', note: null);
+  var cleaned = typed.toLowerCase().replaceAll(RegExp(r'[\s_]+'), '-');
+  cleaned = cleaned.replaceAll(RegExp(r'-+'), '-');
+  const geminiAliases = {
+    '3.5-flash': 'gemini-3.5-flash-lite',
+    'gemini-3.5-flash': 'gemini-3.5-flash-lite',
+    '3.5-flash-lite': 'gemini-3.5-flash-lite',
+    'flash-lite': 'gemini-3.5-flash-lite',
+    'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+    '2.5-flash': 'gemini-3.5-flash-lite',
+  };
+  if (preset.id == 'gemini' && geminiAliases.containsKey(cleaned)) {
+    final fixed = geminiAliases[cleaned]!;
+    return (
+      model: fixed,
+      note:
+          'Model name corrected: "$typed" is not a model id '
+          'Google accepts, so it was saved as $fixed.',
+    );
+  }
+  if (cleaned != typed) {
+    return (
+      model: cleaned,
+      note:
+          'Model name cleaned up and saved as $cleaned '
+          '(model ids have no spaces or capitals).',
+    );
+  }
+  return (model: typed, note: null);
+}
+
 /// Talks to the user's OpenAI-compatible provider. Returns the
 /// brain's raw reply text; parsing and validation happen in
 /// brain_action.dart / brain_service.dart. The raw text is
@@ -423,6 +486,63 @@ class OpenAiBrainClient {
   /// Driving timeout: a brain that takes longer than this fails
   /// plainly instead of leaving the driver waiting.
   final Duration timeout;
+
+  /// One tiny request proving key + model + URL work together.
+  /// Returns a plain success/failure sentence for Settings
+  /// (shown and spoken); never throws, never echoes the key.
+  Future<String> testConnection() async {
+    if (!config.isUsable ||
+        (config.needsKey && (apiKey == null || apiKey!.trim().isEmpty))) {
+      return config.needsKey
+          ? 'Paste your API key first, then tap Test brain.'
+          : 'This preset needs a model name under Advanced first.';
+    }
+    final uri = Uri.parse('${config.effectiveBaseUrl}/chat/completions');
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (apiKey != null && apiKey!.trim().isNotEmpty)
+        'Authorization': 'Bearer ${apiKey!.trim()}',
+    };
+    final body = jsonEncode({
+      'model': config.effectiveModel,
+      'temperature': 0,
+      'max_tokens': 16,
+      'messages': [
+        {'role': 'user', 'content': 'Reply with the word ready.'},
+      ],
+    });
+    try {
+      final response = await _transport.postJson(
+        uri,
+        headers: headers,
+        body: body,
+        timeout: timeout,
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return 'Brain connected. ${config.preset.label} answered '
+            'using model ${config.effectiveModel}.';
+      }
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return 'The provider rejected your API key. Check the key '
+            'and try again.';
+      }
+      if (response.statusCode == 404) {
+        return 'The provider could not find model '
+            '${config.effectiveModel}. Clear the model name under '
+            'Advanced to use the working default '
+            '(${config.preset.defaultModel}).';
+      }
+      return 'The provider answered with an error '
+          '(${response.statusCode}). Nothing was saved as working; '
+          'try Test brain again.';
+    } on TimeoutException {
+      return 'The brain test timed out. Check the connection and '
+          'try again.';
+    } catch (_) {
+      return 'Could not reach the provider. Check the connection '
+          'and try again.';
+    }
+  }
 
   Future<String> propose({
     required String request,
@@ -448,7 +568,7 @@ class OpenAiBrainClient {
         'Authorization': 'Bearer ${apiKey!.trim()}',
     };
     final body = jsonEncode({
-      'model': config.model.trim(),
+      'model': config.effectiveModel,
       'temperature': 0,
       'messages': [
         {'role': 'system', 'content': brainSystemPrompt()},
