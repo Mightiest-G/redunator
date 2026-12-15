@@ -22,17 +22,40 @@ enum VoiceCommandKind {
   help,
   confirmYes,
   confirmNo,
+
+  /// "Undo that" — deterministic, instant, offline. Undoes the
+  /// last executed brain action from the local action log
+  /// (brain_executor.dart); never wakes the brain.
+  undoThat,
+
+  /// A planning/explaining/multi-step request for the AI brain
+  /// (Phase 1, 2026-12-15): explicit forms like "plan...",
+  /// "why is...", "watch...", "get me...". The brain only
+  /// PROPOSES actions from a fixed vocabulary; the validator
+  /// and spoken confirmation decide what runs
+  /// (brain_action.dart). Deterministic commands above always
+  /// win over this — they stay instant and offline.
+  brainRequest,
   unknown,
 }
 
 class VoiceCommand {
-  const VoiceCommand(this.kind, {this.cameraQuery, this.rawText = ''});
+  const VoiceCommand(
+    this.kind, {
+    this.cameraQuery,
+    this.brainRequest,
+    this.rawText = '',
+  });
 
   final VoiceCommandKind kind;
 
   /// For [VoiceCommandKind.riskAt]: the intersection words the
   /// driver said, to fuzzy-match against the real camera list.
   final String? cameraQuery;
+
+  /// For [VoiceCommandKind.brainRequest]: the driver's request
+  /// words (wake phrase stripped), handed to the brain.
+  final String? brainRequest;
 
   final String rawText;
 
@@ -203,14 +226,7 @@ bool containsWakePhrase(String normalized) {
   return false;
 }
 
-const Set<String> _filler = {
-  'please',
-  'um',
-  'uh',
-  'hey',
-  'okay',
-  'ok',
-};
+const Set<String> _filler = {'please', 'um', 'uh', 'hey', 'okay', 'ok'};
 
 /// Parses one recognizer transcript into a command. Wake prefix is
 /// stripped if present. [awaitingConfirmation] enables bare
@@ -258,6 +274,34 @@ VoiceCommand parseVoiceCommand(
     return false;
   }
 
+  // Undo is deterministic and instant — it must never wake the
+  // brain. Short forms only; a longer sentence containing "undo"
+  // is a brain request or unknown, never a guessed undo.
+  if (text == 'undo' ||
+      text == 'undo that' ||
+      text == 'undo it' ||
+      text == 'take that back' ||
+      hasPhrase(['undo', 'that']) && tokens.length <= 4) {
+    return VoiceCommand(VoiceCommandKind.undoThat, rawText: raw);
+  }
+  // Explicit brain forms ("plan...", "why is...", "watch...",
+  // "save State and 79th", "set my digest...", "stop watching
+  // ...") go to the brain. Verb-led only, so no canonical
+  // deterministic phrase matches them: "nearest camera", "risk
+  // at...", "read my digest", "safest time to leave", "help",
+  // and plain "stop" all keep their instant offline behavior
+  // below. This sits before those checks because broad
+  // deterministic words would otherwise swallow brain forms
+  // ("digest" in "set my digest", "stop" in "stop watching",
+  // "help" in "help me plan"), and before the bare-intersection
+  // risk query, which would swallow "save state and 79th".
+  if (isExplicitBrainRequest(tokens)) {
+    return VoiceCommand(
+      VoiceCommandKind.brainRequest,
+      brainRequest: text,
+      rawText: raw,
+    );
+  }
   // Stop/quiet first: barge-in must win over everything, and a
   // clipped "top" (the tail of "stop" while speech is playing)
   // counts — Cocoonance learned this the same way.
@@ -435,18 +479,18 @@ int _levenshtein(String a, String b) {
 
 /// Phonetic folds recognizers commonly produce for Chicago street
 /// names: soft c heard as s ("Cicero" -> "sisero"), ph as f.
-String _phoneticFold(String token) => token
-    .replaceAll('ci', 'si')
-    .replaceAll('ce', 'se')
-    .replaceAll('ph', 'f');
+String _phoneticFold(String token) =>
+    token.replaceAll('ci', 'si').replaceAll('ce', 'se').replaceAll('ph', 'f');
 
 double _tokenScore(String queryToken, String nameToken) {
   if (queryToken == nameToken) return 1;
   if (_phoneticFold(queryToken) == _phoneticFold(nameToken)) return 0.95;
   // Recognizer near-misses: "state" vs "stait", "cicero" vs
   // "sissero" — distance on phonetically folded tokens.
-  final dist =
-      _levenshtein(_phoneticFold(queryToken), _phoneticFold(nameToken));
+  final dist = _levenshtein(
+    _phoneticFold(queryToken),
+    _phoneticFold(nameToken),
+  );
   final maxLen = queryToken.length > nameToken.length
       ? queryToken.length
       : nameToken.length;
@@ -518,11 +562,113 @@ const double kCameraMatchConfident = 0.85;
 /// Required margin over the second candidate for a direct answer.
 const double kCameraMatchMargin = 0.12;
 
+/// Explicit brain-request forms: planning, explaining, watching,
+/// saving, reminding, multi-step asks. Anything matching these
+/// wakes the brain (when configured); everything else keeps the
+/// deterministic path. Deliberately verb-led so ordinary speech
+/// and deterministic commands are not captured: "how bad is..."
+/// and "what about..." stay deterministic risk queries, and
+/// "play some music" stays unknown.
+bool isExplicitBrainRequest(List<String> tokens) {
+  if (tokens.isEmpty) return false;
+  bool startsWith(List<String> phrase) =>
+      tokens.length >= phrase.length &&
+      List.generate(
+        phrase.length,
+        (i) => tokens[i] == phrase[i],
+      ).every((e) => e);
+  bool containsPhrase(List<String> phrase) {
+    for (var s = 0; s + phrase.length <= tokens.length; s++) {
+      var ok = true;
+      for (var i = 0; i < phrase.length; i++) {
+        if (tokens[s + i] != phrase[i]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  const leadIns = <List<String>>[
+    ['plan'],
+    ['why'],
+    ['watch'],
+    ['get', 'me'],
+    ['set', 'up'],
+    ['setup'],
+    ['remind', 'me'],
+    ['alert', 'me'],
+    ['wake', 'me'],
+    ['save'],
+    ['remove'],
+    ['unsave'],
+    ['stop', 'watching'],
+    ['explain'],
+    ['change', 'my', 'digest'],
+    ['set', 'my', 'digest'],
+    ['move', 'my', 'digest'],
+    ['set', 'the', 'digest'],
+    ['add'],
+    ['take'],
+    ['help', 'me'],
+    ['what', 'should', 'i'],
+    ['how', 'can', 'i'],
+    ['how', 'do', 'i'],
+    ['keep', 'an', 'eye'],
+  ];
+  if (leadIns.any(startsWith)) return true;
+  // "can you save...", "could you watch...", "I want you to
+  // plan..." — only when a brain verb follows, so "can you hear
+  // me" and "I need the nearest camera" are not captured.
+  const brainVerbs = {
+    'plan',
+    'watch',
+    'save',
+    'remove',
+    'set',
+    'remind',
+    'alert',
+    'explain',
+    'add',
+    'take',
+    'get',
+    'keep',
+    'stop',
+    'change',
+    'move',
+  };
+  if (tokens.length > 2 &&
+      (startsWith(['can', 'you']) || startsWith(['could', 'you'])) &&
+      brainVerbs.contains(tokens[2])) {
+    return true;
+  }
+  if (tokens.length > 4 &&
+      (startsWith(['i', 'want', 'you', 'to']) ||
+          startsWith(['i', 'need', 'you', 'to'])) &&
+      brainVerbs.contains(tokens[4])) {
+    return true;
+  }
+  // "Freda, plan my morning" style: the verb can follow a filler
+  // word, but only within the first three tokens.
+  if (tokens.length > 1 &&
+      const {'please', 'freda', 'frida'}.contains(tokens.first) &&
+      isExplicitBrainRequest(tokens.sublist(1))) {
+    return true;
+  }
+  return containsPhrase(['plan', 'my']) ||
+      containsPhrase(['watch', 'for']) ||
+      containsPhrase(['keep', 'an', 'eye', 'on']);
+}
+
 /// Spoken guidance for an unrecognized command. Short, driving-safe.
 const String kVoiceHelpText =
     'You can say: nearest camera. Risk at State and 79th. '
     'Safest time to leave. Read my digest. Report a ticket. '
-    'Repeat that. Or stop.';
+    'Undo that. Repeat that. Or stop. '
+    'With the brain set up, you can also ask me to plan, '
+    'like: plan my morning.';
 
 const String kVoiceUnknownText =
     'I did not catch a command. Say help to hear what you can say.';

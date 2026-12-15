@@ -64,6 +64,49 @@ Redunator → Permissions → Microphone.
 6. Turn the wake word off in Settings; the notification must
    disappear.
 
+## Brain test (Phase 1, optional, your own key)
+
+The brain is for planning/explaining/multi-step asks. Direct
+commands above never use it and stay instant/offline. Full detail:
+BRAIN.md.
+
+1. Settings → **Brain (AI planner)** → provider **API (your own
+   key)**, pick your provider preset, check the base URL, type the
+   model name your provider uses, paste your key, tap **Save brain
+   settings**. The key is stored in the phone's secure storage and
+   never shown back. Read the cost and privacy notes there first:
+   each brain ask is one small chat request on your own account.
+2. "Hey Freda, why is State and 79th high?" — should say "Let me
+   think about that", then explain from the camera's real factors.
+   No confirmation needed (read-only).
+3. "Hey Freda, plan my morning: save Cicero and I55 and set my
+   digest to 6:30." — should read the plan back step by step and
+   ask "Say yes to do it, or no to cancel." Say **no** first:
+   nothing may change. Ask again, say **yes**: both changes happen
+   and are spoken back.
+4. "Hey Freda, undo that." — takes back the last step (digest time
+   returns). Say it again to take back the step before (camera
+   unsaved). A third time: "Nothing to undo."
+5. "Hey Freda, watch Columbus and Illinois." Confirm yes, check
+   Settings → Watch areas. Then "stop watching Columbus and
+   Illinois", confirm, check it is gone.
+6. "Hey Freda, alert me about State and 79th tomorrow at 7:15."
+   Confirm; the alert notification should land at 7:15 tomorrow.
+   "Undo that" before then cancels it.
+7. Nonsense check: "Hey Freda, plan a trip to the moon." It should
+   refuse plainly, not invent actions. "Hey Freda, send money to
+   my brother" must never do anything — there is no such action.
+8. Turn the provider back to **None**, then "plan my morning": it
+   should say the brain is not set up and point at Settings/help.
+   Direct commands must still work exactly as before.
+9. While Freda reads a plan back, tap the mic: speech cuts and the
+   plan is cancelled (a later "yes" does nothing). While she is
+   thinking, tap: "Cancelled."
+
+Report back: which phrases the brain misunderstood, any plan that
+read back wrong, how long answers took, and what your provider
+charged for the session if it shows it.
+
 ## What to listen for / report back
 
 - Recognition in real car noise: road noise, radio, passengers.

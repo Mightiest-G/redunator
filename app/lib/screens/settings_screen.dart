@@ -13,6 +13,7 @@ import '../api/models.dart';
 import '../config.dart';
 import '../services/area_watch_service.dart';
 import '../services/background_alerts.dart';
+import '../services/brain_client.dart';
 import '../services/cache_service.dart';
 import '../services/geofence_service.dart';
 import '../services/morning_digest.dart';
@@ -41,6 +42,7 @@ class SettingsScreen extends StatefulWidget {
     required this.areaWatch,
     required this.spoken,
     required this.voice,
+    this.brainKeyStore,
     required this.widgetService,
     required this.onSettingsChanged,
   });
@@ -55,6 +57,11 @@ class SettingsScreen extends StatefulWidget {
   final AreaWatchService areaWatch;
   final SpokenAlertService spoken;
   final VoiceCommandService voice;
+
+  /// Secure storage for the brain API key (Phase 1). Optional so
+  /// widget tests can build Settings without it; production
+  /// always passes it. The key itself is never displayed.
+  final BrainKeyStore? brainKeyStore;
   final WidgetService widgetService;
   final VoidCallback onSettingsChanged;
 
@@ -64,6 +71,12 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _baseUrlController = TextEditingController();
+  final _brainBaseUrlController = TextEditingController();
+  final _brainModelController = TextEditingController();
+  final _brainKeyController = TextEditingController();
+  bool _brainHasKey = false;
+  bool _brainKeyVisible = false;
+  String? _brainKeyResult;
   final _feedbackController = TextEditingController();
   int _feedbackRating = 5;
   String? _healthText;
@@ -96,9 +109,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _baseUrlController.text = widget.settings.baseUrl;
+    _brainBaseUrlController.text = widget.settings.brainBaseUrl;
+    _brainModelController.text = widget.settings.brainModel;
+    unawaited(_loadBrainKeyState());
     _loadVersionLabel();
     _refreshBackgroundStatus();
     unawaited(_refreshDigestDiagnostics());
+  }
+
+  Future<void> _loadBrainKeyState() async {
+    final store = widget.brainKeyStore;
+    if (store == null) return;
+    final has = await store.hasKey();
+    if (mounted) setState(() => _brainHasKey = has);
   }
 
   /// Permission state for the background-alerts section. Failures
@@ -408,6 +431,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _baseUrlController.dispose();
+    _brainBaseUrlController.dispose();
+    _brainModelController.dispose();
+    _brainKeyController.dispose();
     _feedbackController.dispose();
     super.dispose();
   }
@@ -1195,6 +1221,236 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: const Icon(Icons.mic),
                   label: const Text('Try a voice command'),
                 ),
+              ],
+            );
+          },
+        ),
+        const Divider(height: 32),
+        const Text(
+          'Brain (AI planner)',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        AnimatedBuilder(
+          animation: widget.subscription,
+          builder: (context, _) {
+            if (!widget.subscription.isExclusive) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Exclusive adds an optional AI brain for '
+                    'planning and explaining: "plan my morning", '
+                    '"why is State and 79th high", "watch Columbus '
+                    'and Illinois". It uses your own AI provider '
+                    'key, only ever proposes actions from a fixed '
+                    'list, and asks before changing anything. '
+                    'Direct voice commands stay instant and '
+                    'on-device either way.',
+                  ),
+                  ProUpsellCard(
+                    subscription: widget.subscription,
+                    sound: widget.sound,
+                    showTitle: false,
+                  ),
+                ],
+              );
+            }
+            final preset = brainPresetById(s.brainPresetId);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Optional. With a brain set up, Freda can plan '
+                  'and explain: "plan my morning", "why is State '
+                  'and 79th high", "watch Columbus and Illinois", '
+                  '"get me home the safest way". The brain only '
+                  'proposes actions from a fixed list — save or '
+                  'remove a camera, set an alert, watch an area, '
+                  'change the digest time, explain risk. Every '
+                  'action is checked on the phone, changes need '
+                  'your spoken yes, and "undo that" takes the '
+                  'last one back. It cannot spend money, send '
+                  'messages, share your location, or delete '
+                  'anything. Direct commands (nearest camera, '
+                  'risk at, digest) never use the brain.',
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<BrainProvider>(
+                  initialValue: s.brainProvider,
+                  decoration: const InputDecoration(
+                    labelText: 'Brain provider',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: BrainProvider.none,
+                      child: Text('None (brain off)'),
+                    ),
+                    DropdownMenuItem(
+                      value: BrainProvider.api,
+                      child: Text('API (your own key)'),
+                    ),
+                    DropdownMenuItem(
+                      value: BrainProvider.onDevice,
+                      enabled: false,
+                      child: Text('On-device model (coming soon)'),
+                    ),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null || v == BrainProvider.onDevice) return;
+                    unawaited(widget.sound.playTap());
+                    await s.setBrainProvider(v);
+                    setState(() {});
+                  },
+                ),
+                if (s.brainProvider == BrainProvider.api) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: s.brainPresetId,
+                    decoration: const InputDecoration(
+                      labelText: 'Provider preset',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final p in kBrainPresets)
+                        DropdownMenuItem(value: p.id, child: Text(p.label)),
+                    ],
+                    onChanged: (v) async {
+                      if (v == null) return;
+                      unawaited(widget.sound.playTap());
+                      await s.setBrainPreset(v);
+                      _brainBaseUrlController.text = s.brainBaseUrl;
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _brainBaseUrlController,
+                    decoration: const InputDecoration(
+                      labelText: 'Base URL (OpenAI-compatible)',
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: TextInputType.url,
+                    onSubmitted: (v) async {
+                      await s.setBrainBaseUrl(v);
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _brainModelController,
+                    decoration: InputDecoration(
+                      labelText: 'Model',
+                      hintText: preset.modelHint,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onSubmitted: (v) async {
+                      await s.setBrainModel(v);
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _brainKeyController,
+                    obscureText: !_brainKeyVisible,
+                    decoration: InputDecoration(
+                      labelText: preset.needsKey
+                          ? 'Your API key'
+                          : 'API key (not needed for this preset)',
+                      hintText: _brainHasKey
+                          ? 'A key is saved. Paste a new one to replace it.'
+                          : 'Paste your key, then tap Save key.',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        tooltip: _brainKeyVisible
+                            ? 'Hide key'
+                            : 'Show key while typing',
+                        icon: Icon(
+                          _brainKeyVisible
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () => setState(
+                          () => _brainKeyVisible = !_brainKeyVisible,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () async {
+                          unawaited(widget.sound.playTap());
+                          final store = widget.brainKeyStore;
+                          final key = _brainKeyController.text.trim();
+                          // Save base URL/model edits too, so one
+                          // tap finishes setup.
+                          await s.setBrainBaseUrl(_brainBaseUrlController.text);
+                          await s.setBrainModel(_brainModelController.text);
+                          if (store != null && key.isNotEmpty) {
+                            await store.writeKey(key);
+                            _brainKeyController.clear();
+                            _brainKeyVisible = false;
+                          }
+                          await _loadBrainKeyState();
+                          setState(() {
+                            _brainKeyResult =
+                                'Brain settings saved. '
+                                '${_brainHasKey ? 'Key stored securely on this phone.' : 'No key saved yet.'} '
+                                'Try: "Hey Freda, plan my morning."';
+                          });
+                        },
+                        icon: const Icon(Icons.save),
+                        label: const Text('Save brain settings'),
+                      ),
+                      if (_brainHasKey)
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            unawaited(widget.sound.playTap());
+                            await widget.brainKeyStore?.deleteKey();
+                            await _loadBrainKeyState();
+                            setState(() {
+                              _brainKeyResult = 'Key removed from this phone.';
+                            });
+                          },
+                          icon: const Icon(Icons.key_off),
+                          label: const Text('Remove key'),
+                        ),
+                    ],
+                  ),
+                  if (_brainKeyResult != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(_brainKeyResult!),
+                    ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Cost: the brain uses YOUR provider account. '
+                    'Each brain request sends one short message '
+                    '(plus one repair retry if its first plan is '
+                    'invalid), so cost is whatever your provider '
+                    'charges for a small chat request — Redunator '
+                    'adds nothing and never sees your bill. '
+                    'Direct voice commands are free and offline.',
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Privacy: when the brain wakes, Redunator '
+                    'sends your provider only your spoken request '
+                    'as text, the time, your digest time, your '
+                    'saved-camera and watch-area names, and a '
+                    'short list of candidate camera names. It '
+                    'never sends your GPS location, location '
+                    'history, device ID, or audio — recognition '
+                    'stays on the phone, and your key is stored '
+                    'in the phone\'s secure storage and sent only '
+                    'to the provider address above.',
+                  ),
+                ],
               ],
             );
           },

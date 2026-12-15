@@ -86,10 +86,54 @@ Voice commands are an Exclusive feature, off until you use them:
 - **Nothing is recorded or stored.** Audio is never saved, and the
   text of a command exists only long enough to act on it. It is
   not sent to the Redunator server (the server only sees the same
-  camera/risk lookups the touch interface makes).
+  camera/risk lookups the touch interface makes). The one
+  exception is the optional AI brain below, which sends the text
+  of a planning request to a provider **you** choose and pay for.
 - Microphone permission is asked at first use, never at install.
   Deny or revoke it in Android settings and everything else in
   the app still works by touch.
+
+## Optional AI brain (your own provider key)
+
+Exclusive users can optionally set up an "AI brain" for planning
+and explaining by voice ("plan my morning", "why is State and
+79th high", "watch Columbus and Illinois"). It is **off by
+default** and uses **your own** AI provider account: you pick the
+provider, paste your own API key in Settings, and pay that
+provider directly. Redunator ships no key, runs no brain server,
+and never sees your bill. Direct voice commands (nearest camera,
+risk at, digest) never use the brain and stay on-device.
+
+- **Your key** is stored in the phone's secure storage (Android
+  Keystore), never in ordinary app settings, and is sent only to
+  the provider address you chose, as that provider's login. It is
+  never sent to the Redunator server and never shown back in the
+  app. Remove it any time in Settings → Brain → Remove key.
+- **Exactly what is sent to your provider** when the brain wakes:
+  your spoken request as text (recognition stays on the phone; no
+  audio ever leaves), the current local time, your digest time,
+  your saved-camera names, your watch-area names, and a short
+  list of candidate camera names (public Chicago intersections)
+  with their typical risk band. If the brain's first plan is
+  invalid, one repair retry sends the same context plus the list
+  of what was invalid.
+- **Never sent to the provider:** your GPS coordinates or
+  location history, your device ID, ticket reports, contacts, or
+  anything from other apps. The nearest-camera answer is computed
+  on the phone; the brain only asks for it.
+- **What the brain can do:** it only *proposes* actions from a
+  fixed list (save/remove a camera, set an alert, watch an area,
+  change the digest time, explain risk, and similar). Every
+  proposal is checked on the phone against the real camera list;
+  invalid actions are dropped and reported to you. Changes need
+  your spoken "yes" first, every executed action is logged on the
+  phone, and "undo that" reverses the last one. The vocabulary
+  has no way to spend money, send messages, share your location,
+  or delete your account or data.
+- **Your provider's policy applies** to what you send them, the
+  same as if you used their app or website directly. If you never
+  set up a brain, none of this applies and nothing in this
+  section ever leaves your phone.
 
 ## "I got a ticket" reports
 

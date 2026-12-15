@@ -1,0 +1,475 @@
+// Redunator AI brain, Phase 1: provider settings, secure key
+// storage, and the OpenAI-compatible brain client.
+//
+// The brain is the USER'S OWN model account: they pick a
+// provider, paste their own API key in Settings, and pay that
+// provider directly. Redunator ships no key, runs no brain
+// server, and adds no paid account of its own. The key lives in
+// platform secure storage (Android Keystore via
+// flutter_secure_storage), never in SharedPreferences, never in
+// logs, and is only ever sent to the base URL the user chose.
+//
+// PRIVACY — exactly what leaves the device when the brain wakes
+// (also in docs/privacy-policy.md and Settings copy):
+//   * the driver's spoken request, as text (recognition itself
+//     stays on-device; no audio ever leaves);
+//   * the current local time and weekday;
+//   * the current digest time;
+//   * saved-camera names and watch-area names;
+//   * a short list of candidate camera names (public Chicago
+//     intersections) whose names overlap the request, with
+//     their typical risk band.
+// NEVER sent: GPS coordinates or trails, device id, ticket
+// reports, contacts, or anything from other apps. The nearest-
+// camera action is computed on-device; the brain only proposes
+// it. Provider choice stays in Settings — voice can never
+// supply a provider, URL, model, or key (Cocoonance rule).
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+import 'brain_action.dart';
+import 'voice_command_parser.dart' show normalizeCameraName;
+
+/// Where the brain runs. Phase 1 ships [api] (user's own key);
+/// [onDevice] is a disabled placeholder in Settings ("coming")
+/// so the picker shape is stable for a later phase.
+enum BrainProvider { none, api, onDevice }
+
+BrainProvider brainProviderFromName(String? name) => switch (name) {
+  'api' => BrainProvider.api,
+  'on_device' => BrainProvider.onDevice,
+  _ => BrainProvider.none,
+};
+
+String brainProviderName(BrainProvider provider) => switch (provider) {
+  BrainProvider.none => 'none',
+  BrainProvider.api => 'api',
+  BrainProvider.onDevice => 'on_device',
+};
+
+/// One provider preset: picking it fills the base URL (the model
+/// and key stay the user's). Same preset list shape as
+/// Cocoonance's api_client.py — every entry speaks the
+/// OpenAI-compatible /chat/completions API.
+class BrainPreset {
+  const BrainPreset({
+    required this.id,
+    required this.label,
+    required this.baseUrl,
+    required this.needsKey,
+    required this.modelHint,
+  });
+
+  final String id;
+  final String label;
+  final String baseUrl;
+  final bool needsKey;
+
+  /// Placeholder example for the model field (not a default the
+  /// app silently uses — the user confirms their model name).
+  final String modelHint;
+}
+
+const List<BrainPreset> kBrainPresets = [
+  BrainPreset(
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    needsKey: true,
+    modelHint: 'e.g. gpt-4o-mini',
+  ),
+  BrainPreset(
+    id: 'gemini',
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    needsKey: true,
+    modelHint: 'e.g. gemini-2.5-flash',
+  ),
+  BrainPreset(
+    id: 'grok',
+    label: 'Grok (xAI)',
+    baseUrl: 'https://api.x.ai/v1',
+    needsKey: true,
+    modelHint: 'e.g. grok-4-fast',
+  ),
+  BrainPreset(
+    id: 'deepseek',
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    needsKey: true,
+    modelHint: 'e.g. deepseek-chat',
+  ),
+  BrainPreset(
+    id: 'openrouter',
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    needsKey: true,
+    modelHint: 'e.g. openai/gpt-4o-mini',
+  ),
+  BrainPreset(
+    id: 'groq',
+    label: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    needsKey: true,
+    modelHint: 'e.g. llama-3.3-70b-versatile',
+  ),
+  BrainPreset(
+    id: 'ollama',
+    label: 'Ollama (your computer)',
+    baseUrl: 'http://localhost:11434/v1',
+    needsKey: false,
+    modelHint: 'e.g. qwen3:8b',
+  ),
+  BrainPreset(
+    id: 'lmstudio',
+    label: 'LM Studio (your computer)',
+    baseUrl: 'http://localhost:1234/v1',
+    needsKey: false,
+    modelHint: 'the model name LM Studio shows',
+  ),
+  BrainPreset(
+    id: 'custom',
+    label: 'Custom OpenAI-compatible',
+    baseUrl: '',
+    needsKey: true,
+    modelHint: 'your provider\'s model name',
+  ),
+];
+
+BrainPreset brainPresetById(String? id) => kBrainPresets.firstWhere(
+  (p) => p.id == id,
+  orElse: () => kBrainPresets.first,
+);
+
+/// Non-secret brain settings (persisted in AppSettings). The API
+/// key is deliberately NOT part of this object.
+class BrainConfig {
+  const BrainConfig({
+    this.provider = BrainProvider.none,
+    this.presetId = 'openai',
+    this.baseUrl = '',
+    this.model = '',
+  });
+
+  final BrainProvider provider;
+  final String presetId;
+  final String baseUrl;
+  final String model;
+
+  BrainPreset get preset => brainPresetById(presetId);
+
+  String get effectiveBaseUrl {
+    final trimmed = baseUrl.trim();
+    final url = trimmed.isEmpty ? preset.baseUrl : trimmed;
+    return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+  }
+
+  /// Configured enough to attempt a call (key presence is checked
+  /// separately against secure storage).
+  bool get isUsable =>
+      provider == BrainProvider.api &&
+      effectiveBaseUrl.isNotEmpty &&
+      model.trim().isNotEmpty;
+
+  bool get needsKey => preset.needsKey;
+}
+
+/// Secure storage seam for the brain API key. Production uses
+/// the platform keystore; tests use an in-memory fake. The key
+/// is write-only from the UI's point of view: Settings shows
+/// "key saved", never the key itself.
+abstract class BrainKeyStore {
+  Future<String?> readKey();
+  Future<void> writeKey(String key);
+  Future<void> deleteKey();
+  Future<bool> hasKey() async {
+    final key = await readKey();
+    return key != null && key.trim().isNotEmpty;
+  }
+}
+
+class SecureBrainKeyStore extends BrainKeyStore {
+  SecureBrainKeyStore([FlutterSecureStorage? storage])
+    : _storage = storage ?? const FlutterSecureStorage();
+
+  static const String _kKey = 'brain_api_key';
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> readKey() async {
+    try {
+      return await _storage.read(key: _kKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> writeKey(String key) =>
+      _storage.write(key: _kKey, value: key.trim());
+
+  @override
+  Future<void> deleteKey() => _storage.delete(key: _kKey);
+}
+
+/// In-memory key store for tests and inert wiring.
+class MemoryBrainKeyStore extends BrainKeyStore {
+  String? _key;
+
+  @override
+  Future<String?> readKey() async => _key;
+
+  @override
+  Future<void> writeKey(String key) async => _key = key.trim();
+
+  @override
+  Future<void> deleteKey() async => _key = null;
+}
+
+enum BrainErrorKind { unconfigured, timeout, unreachable, http, badResponse }
+
+/// Plain, spoken-friendly brain failure. [spoken] is safe to say
+/// aloud verbatim; it never contains the key or provider payload.
+class BrainException implements Exception {
+  const BrainException(this.kind, this.spoken);
+
+  final BrainErrorKind kind;
+  final String spoken;
+
+  @override
+  String toString() => 'BrainException($kind: $spoken)';
+}
+
+/// Spoken guidance when a brain request arrives but no brain is
+/// set up. Plain and actionable, never a silent failure.
+const String kBrainUnconfiguredText =
+    'The brain is not set up yet. Add your own API key in '
+    'Settings, under Brain, or say help for direct commands.';
+
+const String kBrainTimeoutText =
+    'I could not reach the brain; tap and try a direct command.';
+
+/// HTTP seam so tests drive the whole brain flow with a fake
+/// transport (the mock brain). Production posts with package:http.
+abstract class BrainTransport {
+  Future<({int statusCode, String body})> postJson(
+    Uri uri, {
+    required Map<String, String> headers,
+    required String body,
+    required Duration timeout,
+  });
+}
+
+class HttpBrainTransport implements BrainTransport {
+  HttpBrainTransport([http.Client? client]) : _client = client ?? http.Client();
+
+  final http.Client _client;
+
+  @override
+  Future<({int statusCode, String body})> postJson(
+    Uri uri, {
+    required Map<String, String> headers,
+    required String body,
+    required Duration timeout,
+  }) async {
+    final response = await _client
+        .post(uri, headers: headers, body: body)
+        .timeout(timeout);
+    return (statusCode: response.statusCode, body: response.body);
+  }
+}
+
+/// The privacy-filtered context sent with a brain request. Built
+/// by brain_service.dart from real app state; see the file
+/// header for exactly what may leave the device.
+class BrainContext {
+  const BrainContext({
+    required this.nowLabel,
+    required this.digestTimeLabel,
+    required this.savedCameraNames,
+    required this.watchAreaNames,
+    required this.candidateCameras,
+  });
+
+  /// e.g. "Tuesday 2026-12-15, 6:04 in the morning (local)".
+  final String nowLabel;
+  final String digestTimeLabel;
+  final List<String> savedCameraNames;
+  final List<String> watchAreaNames;
+
+  /// Public intersections whose names overlap the request (plus
+  /// saved cameras), with today's typical band. Capped — the
+  /// full camera list never needs to leave the device, and the
+  /// validator checks names against the real list locally.
+  final List<({String name, String band})> candidateCameras;
+
+  String toPromptText() {
+    final lines = <String>[
+      'Current time: $nowLabel',
+      'Digest time: $digestTimeLabel',
+      'Saved cameras: '
+          '${savedCameraNames.isEmpty ? 'none' : savedCameraNames.join('; ')}',
+      'Watch areas: '
+          '${watchAreaNames.isEmpty ? 'none' : watchAreaNames.join('; ')}',
+      'Candidate cameras (real names you may use):',
+      for (final c in candidateCameras) '- ${c.name} (typical ${c.band})',
+    ];
+    return lines.join('\n');
+  }
+}
+
+/// Picks candidate cameras for the prompt: saved cameras first,
+/// then cameras whose name shares a word with the request,
+/// capped at [limit]. Deterministic; public names only.
+List<({String name, String band})> brainCandidateCameras({
+  required String request,
+  required List<({String cameraId, String intersection, String band})> cameras,
+  required Set<String> savedCameraIds,
+  int limit = 40,
+}) {
+  final requestTokens = normalizeCameraName(request)
+      .split(' ')
+      .where((t) => t.isNotEmpty && t != 'and')
+      .toSet();
+  final scored = <({int score, String name, String band})>[];
+  for (final cam in cameras) {
+    final nameTokens = normalizeCameraName(cam.intersection)
+        .split(' ')
+        .where((t) => t.isNotEmpty && t != 'and')
+        .toSet();
+    var score = nameTokens.intersection(requestTokens).length * 10;
+    if (savedCameraIds.contains(cam.cameraId)) score += 100;
+    if (score > 0) {
+      scored.add((score: score, name: cam.intersection, band: cam.band));
+    }
+  }
+  scored.sort((a, b) => b.score.compareTo(a.score));
+  return scored.take(limit).map((s) => (name: s.name, band: s.band)).toList();
+}
+
+/// System prompt for the brain. The vocabulary section is
+/// generated from the validator's own specs so the two cannot
+/// drift apart.
+String brainSystemPrompt() =>
+    '''
+You are the planning brain inside Redunator, a Chicago red-light-camera ticket-risk app. The driver speaks a request; you reply with a short plan of actions from the fixed vocabulary below. A deterministic validator checks every action before anything happens, and the driver confirms consequential actions by voice. Your own wording is never spoken to the driver.
+
+Output ONLY a JSON object of the form {"actions": [ ...action objects... ]}. No explanation, no other text. If the request cannot be done with this vocabulary, output {"actions": []}.
+
+Vocabulary (the only actions that exist):
+${brainVocabularyPrompt()}
+
+Rules:
+- At most $kBrainMaxPlanSteps actions. Fewer is better; one decision at a time while driving.
+- Camera names must be real: copy them exactly from the candidate list or the saved cameras, or repeat the intersection exactly as the driver said it. Never invent a camera, a field, an action, or a value.
+- There are no actions for spending money, sending messages, sharing location, or deleting anything. Never propose them; they will be dropped.
+- Times are 24-hour integers. Hourly risk values are estimates; the app says so itself.
+- Prefer read-only actions (explain_risk, risk_at, safest_departure, read_digest, nearest_camera) for questions. Use consequential actions only when the driver asked to change, save, remove, watch, or be alerted.
+- For "why" questions use explain_risk; the app explains from the camera's real factors.''';
+
+/// Talks to the user's OpenAI-compatible provider. Returns the
+/// brain's raw reply text; parsing and validation happen in
+/// brain_action.dart / brain_service.dart. The raw text is
+/// never trusted and never spoken.
+class OpenAiBrainClient {
+  OpenAiBrainClient({
+    required this.config,
+    required this.apiKey,
+    BrainTransport? transport,
+    this.timeout = const Duration(seconds: 20),
+  }) : _transport = transport ?? HttpBrainTransport();
+
+  final BrainConfig config;
+  final String? apiKey;
+  final BrainTransport _transport;
+
+  /// Driving timeout: a brain that takes longer than this fails
+  /// plainly instead of leaving the driver waiting.
+  final Duration timeout;
+
+  Future<String> propose({
+    required String request,
+    required BrainContext context,
+    List<String> repairProblems = const [],
+  }) async {
+    if (!config.isUsable ||
+        (config.needsKey && (apiKey == null || apiKey!.trim().isEmpty))) {
+      throw const BrainException(
+        BrainErrorKind.unconfigured,
+        kBrainUnconfiguredText,
+      );
+    }
+    final userText = StringBuffer()
+      ..writeln(context.toPromptText())
+      ..writeln()
+      ..writeln('Driver request: $request');
+    if (repairProblems.isNotEmpty) {
+      userText
+        ..writeln()
+        ..writeln('Your last plan had actions that cannot run:')
+        ..writeln(repairProblems.map((p) => '- $p').join('\n'))
+        ..writeln(
+          'Reply with the full corrected plan. Use only real '
+          'camera names from the list above and only fields in '
+          'the vocabulary.',
+        );
+    }
+    final uri = Uri.parse('${config.effectiveBaseUrl}/chat/completions');
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (apiKey != null && apiKey!.trim().isNotEmpty)
+        'Authorization': 'Bearer ${apiKey!.trim()}',
+    };
+    final body = jsonEncode({
+      'model': config.model.trim(),
+      'temperature': 0,
+      'messages': [
+        {'role': 'system', 'content': brainSystemPrompt()},
+        {'role': 'user', 'content': userText.toString()},
+      ],
+    });
+    ({int statusCode, String body}) response;
+    try {
+      response = await _transport.postJson(
+        uri,
+        headers: headers,
+        body: body,
+        timeout: timeout,
+      );
+    } on TimeoutException {
+      throw const BrainException(BrainErrorKind.timeout, kBrainTimeoutText);
+    } catch (_) {
+      throw const BrainException(BrainErrorKind.unreachable, kBrainTimeoutText);
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      // Status only — provider error bodies can echo request
+      // details and are never spoken or logged with the key.
+      throw BrainException(
+        BrainErrorKind.http,
+        response.statusCode == 401 || response.statusCode == 403
+            ? 'The brain provider rejected your API key. '
+                  'Check it in Settings, under Brain.'
+            : 'The brain provider answered with an error '
+                  '(${response.statusCode}). Nothing was done; '
+                  'try a direct command.',
+      );
+    }
+    try {
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      final choices = decoded['choices'] as List;
+      final message = (choices.first as Map)['message'] as Map;
+      final content = message['content'];
+      if (content is String && content.trim().isNotEmpty) return content;
+    } catch (_) {
+      // Fall through to badResponse below.
+    }
+    throw const BrainException(
+      BrainErrorKind.badResponse,
+      'The brain did not answer in a way I can use safely. '
+      'Nothing was done.',
+    );
+  }
+}

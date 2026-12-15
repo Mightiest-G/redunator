@@ -7,6 +7,7 @@ import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
+import 'brain_client.dart';
 
 class AppSettings extends ChangeNotifier {
   AppSettings._();
@@ -24,6 +25,10 @@ class AppSettings extends ChangeNotifier {
   static const String _kWeeklyDigestEnabled = 'weekly_digest_enabled';
   static const String _kVoiceCommandsEnabled = 'voice_commands_enabled';
   static const String _kWakeWordEnabled = 'wake_word_enabled';
+  static const String _kBrainProvider = 'brain_provider';
+  static const String _kBrainPreset = 'brain_preset';
+  static const String _kBrainBaseUrl = 'brain_base_url';
+  static const String _kBrainModel = 'brain_model';
   // Same keys morning_digest.dart reads from the background isolate.
   static const String _kDigestHour = 'morning_digest_hour';
   static const String _kDigestMinute = 'morning_digest_minute';
@@ -92,6 +97,24 @@ class AppSettings extends ChangeNotifier {
   /// while on, so the driver turns it on knowingly in Settings.
   bool wakeWordEnabled = false;
 
+  /// AI brain (Exclusive, Phase 1): provider choice, preset,
+  /// base URL, and model name. The API key is NOT here — it
+  /// lives in platform secure storage (brain_client.dart
+  /// SecureBrainKeyStore), never in SharedPreferences.
+  /// Default provider none: the brain is off until the user
+  /// configures their own provider and key.
+  BrainProvider brainProvider = BrainProvider.none;
+  String brainPresetId = 'openai';
+  String brainBaseUrl = '';
+  String brainModel = '';
+
+  BrainConfig get brainConfig => BrainConfig(
+    provider: brainProvider,
+    presetId: brainPresetId,
+    baseUrl: brainBaseUrl,
+    model: brainModel,
+  );
+
   String get digestTimeLabel =>
       '${digestHour.toString().padLeft(2, '0')}:'
       '${digestMinute.toString().padLeft(2, '0')}';
@@ -122,6 +145,10 @@ class AppSettings extends ChangeNotifier {
     s.weeklyDigestEnabled = prefs.getBool(_kWeeklyDigestEnabled) ?? true;
     s.voiceCommandsEnabled = prefs.getBool(_kVoiceCommandsEnabled) ?? true;
     s.wakeWordEnabled = prefs.getBool(_kWakeWordEnabled) ?? false;
+    s.brainProvider = brainProviderFromName(prefs.getString(_kBrainProvider));
+    s.brainPresetId = prefs.getString(_kBrainPreset) ?? 'openai';
+    s.brainBaseUrl = prefs.getString(_kBrainBaseUrl) ?? '';
+    s.brainModel = prefs.getString(_kBrainModel) ?? '';
     final dh = prefs.getInt(_kDigestHour);
     final dm = prefs.getInt(_kDigestMinute);
     s.digestHour = (dh != null && dh >= 0 && dh <= 23) ? dh : 7;
@@ -147,6 +174,10 @@ class AppSettings extends ChangeNotifier {
     int digestMinute = 0,
     bool voiceCommandsEnabled = true,
     bool wakeWordEnabled = false,
+    BrainProvider brainProvider = BrainProvider.none,
+    String brainPresetId = 'openai',
+    String brainBaseUrl = '',
+    String brainModel = '',
   }) {
     final s = AppSettings._()
       ..alertDistanceM = alertDistanceM
@@ -164,6 +195,10 @@ class AppSettings extends ChangeNotifier {
       ..digestMinute = digestMinute
       ..voiceCommandsEnabled = voiceCommandsEnabled
       ..wakeWordEnabled = wakeWordEnabled
+      ..brainProvider = brainProvider
+      ..brainPresetId = brainPresetId
+      ..brainBaseUrl = brainBaseUrl
+      ..brainModel = brainModel
       .._loaded = true;
     return s;
   }
@@ -208,6 +243,10 @@ class AppSettings extends ChangeNotifier {
     await prefs.setInt(_kDigestMinute, digestMinute);
     await prefs.setBool(_kVoiceCommandsEnabled, voiceCommandsEnabled);
     await prefs.setBool(_kWakeWordEnabled, wakeWordEnabled);
+    await prefs.setString(_kBrainProvider, brainProviderName(brainProvider));
+    await prefs.setString(_kBrainPreset, brainPresetId);
+    await prefs.setString(_kBrainBaseUrl, brainBaseUrl);
+    await prefs.setString(_kBrainModel, brainModel);
   }
 
   Future<void> setAlertDistanceM(double v) async {
@@ -318,6 +357,35 @@ class AppSettings extends ChangeNotifier {
   /// the foreground service after this saves.
   Future<void> setWakeWordEnabled(bool v) async {
     wakeWordEnabled = v;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Brain provider: none / api / on-device (placeholder,
+  /// disabled in the UI until a later phase ships it).
+  Future<void> setBrainProvider(BrainProvider v) async {
+    brainProvider = v;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Brain provider preset. Picking a preset fills the base URL
+  /// with the preset's endpoint (the user can still edit it).
+  Future<void> setBrainPreset(String presetId) async {
+    brainPresetId = presetId;
+    brainBaseUrl = brainPresetById(presetId).baseUrl;
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> setBrainBaseUrl(String v) async {
+    brainBaseUrl = v.trim();
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> setBrainModel(String v) async {
+    brainModel = v.trim();
     await _save();
     notifyListeners();
   }

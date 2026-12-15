@@ -19,6 +19,9 @@ import 'screens/saved_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/ticket_feedback_screen.dart';
 import 'services/area_watch_service.dart';
+import 'services/brain_client.dart';
+import 'services/brain_executor.dart';
+import 'services/brain_service.dart';
 import 'services/auth_service.dart';
 import 'services/background_alerts.dart';
 import 'services/geofence_service.dart';
@@ -108,6 +111,8 @@ class _HomePageState extends State<_HomePage> {
   late final AreaWatchService _areaWatch;
   late final SpokenAlertService _spoken;
   late final VoiceCommandService _voice;
+  late final BrainService _brain;
+  final BrainKeyStore _brainKeyStore = SecureBrainKeyStore();
   late final WidgetService _widgetService;
   SubscriptionService? _subscription;
   SavedService? _saved;
@@ -127,9 +132,55 @@ class _HomePageState extends State<_HomePage> {
     _areaWatch = AreaWatchService();
     unawaited(_areaWatch.load());
     _spoken = SpokenAlertService(enabled: widget.settings.spokenAlertsEnabled);
+    // AI brain (Exclusive, Phase 1): planning/explaining/multi-
+    // step requests propose validated actions; deterministic
+    // commands never touch it. The user's own provider/key live
+    // in Settings + secure storage. Tier synced in _syncVoice.
+    _brain = BrainService(
+      host: _BrainHost(
+        data: _VoiceDataSource(
+          client: () => _client!,
+          savedList: () => _saved?.saved ?? const [],
+          proximity: _proximity,
+        ),
+        settings: widget.settings,
+        savedService: () => _saved,
+        areaWatch: _areaWatch,
+        notifications: _notifications,
+        onDigestTimeChanged: () async {
+          final client = _client;
+          final sub = _subscription;
+          if (client == null || sub == null) return;
+          await _digest.ensureScheduled(
+            client: client,
+            isPro: sub.isPro,
+            enabled: widget.settings.morningDigestEnabled,
+            force: true,
+          );
+          await _digest.ensureWeeklyScheduled(
+            client: client,
+            isExclusive: sub.isExclusive,
+            enabled: widget.settings.weeklyDigestEnabled,
+            force: true,
+          );
+        },
+        onReportTicket: () {
+          final client = _client;
+          if (client == null || !mounted) return;
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => TicketFeedbackScreen(client: client),
+            ),
+          );
+        },
+      ),
+      configProvider: () => widget.settings.brainConfig,
+      keyStore: _brainKeyStore,
+    );
     // Voice commands (Exclusive): tap-to-talk + "hey Freda" wake
     // word, on-device only. Tier + toggles synced in build/_syncVoice.
     _voice = VoiceCommandService(
+      brain: _brain,
       engine: PlatformVoiceInputEngine(),
       tts: FlutterTtsEngine(),
       data: _VoiceDataSource(
@@ -271,6 +322,8 @@ class _HomePageState extends State<_HomePage> {
     final sub = _subscription;
     if (sub == null) return;
     _voice.enabled = sub.isExclusive && widget.settings.voiceCommandsEnabled;
+    // Brain tier gate: Exclusive, same as voice commands.
+    _brain.enabled = _voice.enabled;
     final wantWake = _voice.enabled && widget.settings.wakeWordEnabled;
     if (wantWake != _voice.wakeEnabled) {
       await _voice.setWakeEnabled(wantWake);
@@ -426,6 +479,7 @@ class _HomePageState extends State<_HomePage> {
         areaWatch: _areaWatch,
         spoken: _spoken,
         voice: _voice,
+        brainKeyStore: _brainKeyStore,
         widgetService: _widgetService,
         onSettingsChanged: _onSettingsChanged,
       ),
@@ -595,4 +649,102 @@ class _VoiceDataSource implements VoiceDataSource {
     ).replaceAll('/day', ' tickets a day').replaceAll('\n', '. ');
     return 'Your digest. $body';
   }
+}
+
+/// Production [BrainHost]: maps validated brain actions onto the
+/// existing services. Read paths reuse the voice data source
+/// (same camera cache, digest builder, location); writes go to
+/// the same services the touch UI uses, so a brain save/watch/
+/// digest-time change is indistinguishable from a tapped one —
+/// including digest re-scheduling and geofence re-sync via the
+/// services' own listeners.
+class _BrainHost implements BrainHost {
+  _BrainHost({
+    required this.data,
+    required this.settings,
+    required this.savedService,
+    required this.areaWatch,
+    required this.notifications,
+    required this.onDigestTimeChanged,
+    required this.onReportTicket,
+  });
+
+  final _VoiceDataSource data;
+  final AppSettings settings;
+  final SavedService? Function() savedService;
+  final AreaWatchService areaWatch;
+  final LocalNotifications notifications;
+  final Future<void> Function() onDigestTimeChanged;
+  final void Function() onReportTicket;
+
+  @override
+  Future<List<Intersection>> cameras() => data.cameras();
+
+  @override
+  Future<Prediction> predict(String cameraId) => data.predict(cameraId);
+
+  @override
+  Future<({double latitude, double longitude})?> position() => data.position();
+
+  @override
+  List<SavedIntersection> saved() => data.saved();
+
+  @override
+  Future<void> saveCamera(Intersection camera) async {
+    final service = savedService();
+    if (service == null) throw StateError('saved service not ready');
+    await service.save(camera);
+  }
+
+  @override
+  Future<void> removeSavedCamera(String cameraId) async {
+    final service = savedService();
+    if (service == null) throw StateError('saved service not ready');
+    await service.unsave(cameraId);
+  }
+
+  @override
+  ({int hour, int minute}) digestTime() =>
+      (hour: settings.digestHour, minute: settings.digestMinute);
+
+  @override
+  Future<void> setDigestTime(int hour, int minute) async {
+    await settings.setDigestTime(hour, minute);
+    await onDigestTimeChanged();
+  }
+
+  @override
+  List<WatchArea> watchAreas() => areaWatch.areas;
+
+  @override
+  Future<WatchArea> addWatchArea({
+    required String name,
+    required double latitude,
+    required double longitude,
+    required double radiusM,
+  }) => areaWatch.add(
+    name: name,
+    latitude: latitude,
+    longitude: longitude,
+    radiusM: radiusM,
+  );
+
+  @override
+  Future<void> removeWatchArea(String id) => areaWatch.remove(id);
+
+  @override
+  Future<int> scheduleOneOffAlert({
+    required String cameraName,
+    required DateTime when,
+  }) => notifications.scheduleOneOffAlert(cameraName: cameraName, when: when);
+
+  @override
+  Future<void> cancelOneOffAlert(int notificationId) =>
+      notifications.cancelOneOffAlert(notificationId);
+
+  @override
+  Future<String> digestText() => data.digestText();
+
+  @override
+  void openTicketReport() => onReportTicket();
 }

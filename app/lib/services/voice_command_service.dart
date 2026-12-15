@@ -30,6 +30,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../api/models.dart';
+import 'brain_client.dart';
+import 'brain_service.dart';
 import 'route_risk.dart';
 import 'saved_service.dart';
 import 'spoken_alert_service.dart';
@@ -181,9 +183,17 @@ class VoiceCommandService extends ChangeNotifier {
     required this._data,
     this.onReportTicket,
     this.enabled = false,
+    this.brain,
   }) {
     _sub = _engine.events.listen(_onEvent);
   }
+
+  /// AI brain (Phase 1, Exclusive): planning/explaining/multi-
+  /// step requests and the deterministic "undo that" log. Null
+  /// in tests that only cover deterministic commands; brain
+  /// requests then get plain setup guidance, never silence.
+  /// Deterministic commands never touch the brain.
+  final BrainService? brain;
 
   final VoiceInputEngine _engine;
   final TtsEngine _tts;
@@ -210,6 +220,14 @@ class VoiceCommandService extends ChangeNotifier {
   String get lastHeard => _lastHeard;
 
   CameraMatch? _pendingMatch;
+
+  /// Validated brain plan waiting for spoken yes/no. Mutually
+  /// exclusive with [_pendingMatch].
+  BrainProposal? _pendingBrainPlan;
+
+  /// Bumped when the driver barges in during brain thinking, so
+  /// a late brain answer is dropped instead of spoken.
+  int _brainGeneration = 0;
   StreamSubscription<VoiceInputEvent>? _sub;
   bool _disposed = false;
 
@@ -230,17 +248,28 @@ class VoiceCommandService extends ChangeNotifier {
     }
     switch (_phase) {
       case VoicePhase.speaking:
+        // Barge-in: cut the speech. A plan whose readback was
+        // cut is cancelled too — the driver never heard it, so
+        // a later "yes" must not execute it.
         await _tts.stop();
+        _pendingBrainPlan = null;
         _setPhase(VoicePhase.idle);
         return;
       case VoicePhase.listening:
       case VoicePhase.confirming:
         await _engine.stopCommand();
         _pendingMatch = null;
+        _pendingBrainPlan = null;
         _setPhase(VoicePhase.idle);
         await _resumeWakeIfEnabled();
         return;
       case VoicePhase.thinking:
+        // Barge-in while the brain thinks: cancel the request.
+        // The late answer is dropped by generation check.
+        _brainGeneration++;
+        _setPhase(VoicePhase.idle);
+        await _speak('Cancelled.');
+        await _resumeWakeIfEnabled();
         return;
       case VoicePhase.idle:
         await _listen();
@@ -321,8 +350,10 @@ class VoiceCommandService extends ChangeNotifier {
   Future<void> _handleWake(String trailingCommand) async {
     if (!enabled || !_wakeEnabled) return;
     if (_phase == VoicePhase.speaking) {
-      // Barge-in by wake word: cut speech, then listen.
+      // Barge-in by wake word: cut speech, then listen. A plan
+      // whose readback was cut is cancelled with it.
       await _tts.stop();
+      _pendingBrainPlan = null;
       _setPhase(VoicePhase.idle);
     }
     if (trailingCommand.trim().isEmpty) {
@@ -336,6 +367,7 @@ class VoiceCommandService extends ChangeNotifier {
   Future<void> _handleError(String code, String message) async {
     if (_phase == VoicePhase.idle) return; // wake-loop noise
     _pendingMatch = null;
+    _pendingBrainPlan = null;
     _setPhase(VoicePhase.idle);
     final spoken = switch (code) {
       'no_match' || 'speech_timeout' =>
@@ -376,6 +408,8 @@ class VoiceCommandService extends ChangeNotifier {
       case VoiceCommandKind.stop:
         await _tts.stop();
         _pendingMatch = null;
+        _pendingBrainPlan = null;
+        _brainGeneration++;
         _setPhase(VoicePhase.idle);
         await _resumeWakeIfEnabled();
       case VoiceCommandKind.repeat:
@@ -389,6 +423,13 @@ class VoiceCommandService extends ChangeNotifier {
         await _speak(kVoiceHelpText);
         await _resumeWakeIfEnabled();
       case VoiceCommandKind.confirmYes:
+        final plan = _pendingBrainPlan;
+        _pendingBrainPlan = null;
+        if (plan != null) {
+          await _executeBrainPlan(plan);
+          await _resumeWakeIfEnabled();
+          return;
+        }
         final match = _pendingMatch;
         _pendingMatch = null;
         if (match == null) {
@@ -398,12 +439,32 @@ class VoiceCommandService extends ChangeNotifier {
         }
         await _resumeWakeIfEnabled();
       case VoiceCommandKind.confirmNo:
+        final hadPlan = _pendingBrainPlan != null;
+        _pendingBrainPlan = null;
         _pendingMatch = null;
         await _speak(
-          'Okay, cancelled. Say the intersection again, '
-          'like risk at State and 79th.',
+          hadPlan
+              ? 'Okay, cancelled. Nothing was done.'
+              : 'Okay, cancelled. Say the intersection again, '
+                    'like risk at State and 79th.',
         );
         await _resumeWakeIfEnabled();
+      case VoiceCommandKind.undoThat:
+        // Deterministic and offline: the action log is local,
+        // so undo works even when the brain is not configured.
+        final brainService = brain;
+        if (brainService == null) {
+          await _speak('Nothing to undo.');
+        } else {
+          _setPhase(VoicePhase.thinking);
+          await _speak(await brainService.undoLast());
+        }
+        await _resumeWakeIfEnabled();
+      case VoiceCommandKind.brainRequest:
+        await _handleBrainRequest(
+          command.brainRequest ?? command.rawText,
+          explicit: true,
+        );
       case VoiceCommandKind.nearestCamera:
         await _answerNearest();
         await _resumeWakeIfEnabled();
@@ -433,9 +494,88 @@ class VoiceCommandService extends ChangeNotifier {
         }
         await _resumeWakeIfEnabled();
       case VoiceCommandKind.unknown:
-        await _speak(kVoiceUnknownText);
-        await _resumeWakeIfEnabled();
+        // Fallback: speech the deterministic parser cannot
+        // handle goes to the brain when one is configured, with
+        // a spoken handoff. Without a brain, the plain guidance
+        // it has always given — behavior unchanged.
+        final brainService = brain;
+        if (brainService != null &&
+            brainService.enabled &&
+            command.rawText.trim().isNotEmpty &&
+            await brainService.isConfigured()) {
+          await _handleBrainRequest(command.rawText, explicit: false);
+        } else {
+          await _speak(kVoiceUnknownText);
+          await _resumeWakeIfEnabled();
+        }
     }
+  }
+
+  /// Brain request flow: spoken handoff, propose + validate,
+  /// readback, then either immediate read-only answers or a
+  /// spoken yes/no for consequential plans. Timeouts and
+  /// unconfigured brains fail plainly, never silently.
+  Future<void> _handleBrainRequest(
+    String request, {
+    required bool explicit,
+  }) async {
+    final brainService = brain;
+    if (brainService == null || !brainService.enabled) {
+      await _speak(explicit ? kBrainUnconfiguredText : kVoiceUnknownText);
+      await _resumeWakeIfEnabled();
+      return;
+    }
+    if (!await brainService.isConfigured()) {
+      await _speak(explicit ? kBrainUnconfiguredText : kVoiceUnknownText);
+      await _resumeWakeIfEnabled();
+      return;
+    }
+    final generation = ++_brainGeneration;
+    await _speak('Let me think about that.');
+    if (generation != _brainGeneration) return; // barged in
+    _setPhase(VoicePhase.thinking);
+    BrainProposal proposal;
+    try {
+      proposal = await brainService.propose(request);
+    } on BrainException catch (e) {
+      if (generation != _brainGeneration) return;
+      await _speak(e.spoken);
+      await _resumeWakeIfEnabled();
+      return;
+    } catch (_) {
+      if (generation != _brainGeneration) return;
+      await _speak(kBrainTimeoutText);
+      await _resumeWakeIfEnabled();
+      return;
+    }
+    if (generation != _brainGeneration) return; // cancelled
+    if (proposal.isEmpty || !proposal.needsConfirmation) {
+      // Read-only (or nothing usable): readback carries any
+      // dropped-step report; answers follow immediately.
+      final readback = proposal.readback();
+      if (readback.isNotEmpty) await _speak(readback);
+      if (!proposal.isEmpty) await _executeBrainPlan(proposal);
+      await _resumeWakeIfEnabled();
+      return;
+    }
+    // Consequential: read the plan back and wait for yes/no.
+    // Nothing executes on refusal, timeout, or barge-in.
+    _pendingBrainPlan = proposal;
+    _pendingMatch = null;
+    await _speak(proposal.readback());
+    if (_pendingBrainPlan == proposal) {
+      await _listen(confirming: true);
+    }
+  }
+
+  Future<void> _executeBrainPlan(BrainProposal proposal) async {
+    final brainService = brain;
+    if (brainService == null) return;
+    _setPhase(VoicePhase.thinking);
+    final lines = await brainService.execute(proposal);
+    // One spoken summary, short enough for driving. Individual
+    // results are in the action log.
+    await _speak(lines.join(' '));
   }
 
   Future<void> _speak(String text) async {

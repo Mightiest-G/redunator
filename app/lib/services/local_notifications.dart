@@ -13,6 +13,7 @@
 // and in assets/ under the same name for in-app playback (see
 // sound_service.dart — keep both copies in sync).
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -171,7 +172,27 @@ abstract class NotificationGateway {
   Future<void> requestExactAlarmsPermission();
 }
 
-class LocalNotifications implements NotificationGateway {
+/// Smallest Android notification id used for brain one-off
+/// alerts (set_alert). Ids are allocated from a persisted
+/// counter above this base so undo can cancel the exact alert.
+const int kOneOffAlertIdBase = 4000;
+
+/// One-off camera alerts (AI brain set_alert, Phase 1). A
+/// separate seam from [NotificationGateway] so existing gateway
+/// fakes and callers are untouched; [LocalNotifications]
+/// implements both.
+abstract class OneOffAlertScheduler {
+  /// Schedules a single notification at [when] (device-local).
+  /// Returns the notification id, for cancellation/undo.
+  Future<int> scheduleOneOffAlert({
+    required String cameraName,
+    required DateTime when,
+  });
+
+  Future<void> cancelOneOffAlert(int notificationId);
+}
+
+class LocalNotifications implements NotificationGateway, OneOffAlertScheduler {
   LocalNotifications([FlutterLocalNotificationsPlugin? plugin])
     : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
@@ -266,16 +287,12 @@ class LocalNotifications implements NotificationGateway {
     }
     // Retire the pre-apk-16 shared channels so they stop showing in
     // system settings. Safe to call when they were never created.
-    await android?.deleteNotificationChannel(
-      channelId: kLegacyAlertChannelId,
-    );
-    await android?.deleteNotificationChannel(
-      channelId: kLegacyDigestChannelId,
-    );
+    await android?.deleteNotificationChannel(channelId: kLegacyAlertChannelId);
+    await android?.deleteNotificationChannel(channelId: kLegacyDigestChannelId);
   }
 
-  AndroidFlutterLocalNotificationsPlugin? get _android =>
-      _plugin.resolvePlatformSpecificImplementation<
+  AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
+      .resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin
       >();
 
@@ -287,8 +304,7 @@ class LocalNotifications implements NotificationGateway {
     required String band,
     required double dailyPrediction,
   }) async {
-    final id =
-        kBackgroundAlertIdBase + (cameraId.hashCode.abs() % 100000);
+    final id = kBackgroundAlertIdBase + (cameraId.hashCode.abs() % 100000);
     await _plugin.show(
       id: id,
       title: 'High-risk camera nearby',
@@ -302,9 +318,7 @@ class LocalNotifications implements NotificationGateway {
           channelDescription: 'A HIGH-risk camera is within range',
           importance: Importance.high,
           priority: Priority.high,
-          sound: const RawResourceAndroidNotificationSound(
-            'proximity_alert',
-          ),
+          sound: const RawResourceAndroidNotificationSound('proximity_alert'),
         ),
       ),
     );
@@ -321,21 +335,18 @@ class LocalNotifications implements NotificationGateway {
     // the sound heard is the sound the real digest will make.
     var channelId = kDailyDigestChannelId;
     var channelName = 'Redunator morning digest';
-    var channelDescription =
-        'Daily risk summary for saved intersections';
+    var channelDescription = 'Daily risk summary for saved intersections';
     var sound = 'digest_morning';
     var importance = Importance.defaultImportance;
     if (weekly) {
       channelId = kWeeklyDigestChannelId;
       channelName = 'Redunator weekly digest';
-      channelDescription =
-          'Sunday review of the saved intersections’ week';
+      channelDescription = 'Sunday review of the saved intersections’ week';
       sound = 'digest_weekly';
     } else if (hasSpike) {
       channelId = kSpikeChannelId;
       channelName = 'Spike in the morning digest';
-      channelDescription =
-          'A saved camera is spiking above its 7-day mean';
+      channelDescription = 'A saved camera is spiking above its 7-day mean';
       sound = 'spike_alert';
       importance = Importance.high;
     }
@@ -374,8 +385,7 @@ class LocalNotifications implements NotificationGateway {
         android: AndroidNotificationDetails(
           kWeeklyDigestChannelId,
           'Redunator weekly digest',
-          channelDescription:
-              'Sunday review of the saved intersections’ week',
+          channelDescription: 'Sunday review of the saved intersections’ week',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
           sound: const RawResourceAndroidNotificationSound('digest_weekly'),
@@ -425,9 +435,7 @@ class LocalNotifications implements NotificationGateway {
           channelId,
           channelName,
           channelDescription: channelDescription,
-          importance: hasSpike
-              ? Importance.high
-              : Importance.defaultImportance,
+          importance: hasSpike ? Importance.high : Importance.defaultImportance,
           priority: Priority.defaultPriority,
           sound: RawResourceAndroidNotificationSound(sound),
           // BigText so the multi-line digest is fully readable when
@@ -504,13 +512,10 @@ class LocalNotifications implements NotificationGateway {
         android: AndroidNotificationDetails(
           kWeeklyDigestChannelId,
           'Redunator weekly digest',
-          channelDescription:
-              'Sunday review of the saved intersections’ week',
+          channelDescription: 'Sunday review of the saved intersections’ week',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
-          sound: const RawResourceAndroidNotificationSound(
-            'digest_weekly',
-          ),
+          sound: const RawResourceAndroidNotificationSound('digest_weekly'),
           styleInformation: BigTextStyleInformation(body),
         ),
       ),
@@ -609,6 +614,47 @@ class LocalNotifications implements NotificationGateway {
       // Denial just means inexact scheduling (see scheduleDailyDigest).
     }
   }
+
+  @override
+  Future<int> scheduleOneOffAlert({
+    required String cameraName,
+    required DateTime when,
+  }) async {
+    await ensureTimeZone();
+    // Persisted counter: ids must not collide across restarts,
+    // or undo could cancel the wrong alert.
+    final prefs = await SharedPreferences.getInstance();
+    final next =
+        (prefs.getInt('one_off_alert_next_id') ?? kOneOffAlertIdBase) + 1;
+    await prefs.setInt('one_off_alert_next_id', next);
+    final exact = await canScheduleExactAlarms();
+    await _plugin.zonedSchedule(
+      id: next,
+      title: 'Camera alert: $cameraName',
+      body:
+          'You asked to be alerted about $cameraName now. '
+          'Open Redunator for today\'s risk estimate.',
+      scheduledDate: tz.TZDateTime.from(when, tz.local),
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          kProximityChannelId,
+          'High-risk camera nearby',
+          channelDescription: 'A HIGH-risk camera is within range',
+          importance: Importance.high,
+          priority: Priority.high,
+          sound: RawResourceAndroidNotificationSound('proximity_alert'),
+        ),
+      ),
+      androidScheduleMode: exact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+    return next;
+  }
+
+  @override
+  Future<void> cancelOneOffAlert(int notificationId) =>
+      _plugin.cancel(id: notificationId);
 
   static String _formatDistance(double metres) {
     if (metres >= 1000) return '${(metres / 1000).toStringAsFixed(2)} km';

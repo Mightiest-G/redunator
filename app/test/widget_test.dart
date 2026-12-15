@@ -74,7 +74,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     // Tall viewport so the whole ListView builds (its lower tiles are
     // otherwise lazily built only when scrolled into view).
-    tester.view.physicalSize = const Size(800, 8000);
+    // (Brain Phase 1 added a Settings section; 8000 no longer
+    // reaches the plans section at the bottom.)
+    tester.view.physicalSize = const Size(800, 20000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
