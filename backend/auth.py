@@ -28,6 +28,35 @@ never commit it, never print it, never put it in a URL.
 - Rotating the secret invalidates every outstanding token at once
   (devices simply mint a fresh one on next launch — there is no
   server-side token store to migrate).
+
+Optional-rollout enforcement flag (added 2026-12-15)
+----------------------------------------------------
+Two different gates, on purpose:
+
+* Identity endpoints (``/user_*``, ``/subscriptions/verify``) ALWAYS
+  require a token — that shipped 2026-11-18, the installed app
+  already mints/attaches tokens, and the token's ``sub`` is the
+  ownership key for alerts/settings. Relaxing these when a flag is
+  off would re-open the spoofable-identity hole, so they are not
+  flag-gated.
+* Public data endpoints (``ENFORCED_PATHS`` below: predictions,
+  intersections, trends, live risk) are open today and become
+  token-required ONLY when ``REDUNATOR_AUTH_ENFORCEMENT`` is set to
+  a truthy value (``1``/``true``/``yes``/``on``). Default: OFF, so
+  deploying this code changes nothing for the installed app. Flip
+  order and exact steps: ``docs/auth-rollout.md`` (ship an app that
+  mints/attaches tokens first — v43 already does — set the secret,
+  verify ``/health``, then flip the flag).
+
+The flag is read at request time, never cached at import, so a
+host env change + restart is the whole flip (and the whole
+rollback). When the flag is ON and the secret is unset, gated
+endpoints fail closed with 401 — set the secret first.
+
+Honest limit: ``POST /auth/device`` is open to anyone who presents
+a UUID, so a token proves possession of a device id, not a person.
+Enforcement raises the bar against anonymous scraping/abuse and
+gives per-device accountability; it is not account security.
 """
 
 from __future__ import annotations
@@ -41,6 +70,30 @@ from fastapi import Header, HTTPException
 
 ISSUER = "redunator"
 TOKEN_TTL_SECONDS = 30 * 24 * 3600  # 30 days
+
+# Public data endpoints gated by REDUNATOR_AUTH_ENFORCEMENT (see the
+# module docstring). /health, /app/latest, /auth/*, /docs and
+# /privacy are never gated: health/update/token-mint must work
+# before a device has a token, and the privacy policy is public.
+ENFORCED_PATHS = frozenset({
+    "/predict_risk",
+    "/predict_risk/batch",
+    "/intersections",
+    "/violation_trends",
+    "/live/risk",
+})
+
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def enforcement_enabled() -> bool:
+    """True only when REDUNATOR_AUTH_ENFORCEMENT is explicitly truthy.
+
+    Default OFF (unset, empty, or anything else) so a deploy of this
+    code is a no-op for the installed app until Gabriel flips it.
+    Read at request time on purpose."""
+    return os.environ.get(
+        "REDUNATOR_AUTH_ENFORCEMENT", "").strip().lower() in _TRUTHY
 
 
 class InvalidTokenError(ValueError):
