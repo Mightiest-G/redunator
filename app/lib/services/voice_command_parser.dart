@@ -1,0 +1,523 @@
+// Deterministic voice-command parser (Exclusive, 2026-12-15).
+//
+// Cocoonance philosophy applied to driving: a fixed vocabulary,
+// parsed safely, every answer spoken back short. The recognizer
+// (Android on-device SpeechRecognizer) produces text; this parser
+// is the ONLY thing that turns text into an action, and it only
+// ever produces one of the command shapes below. Anything else is
+// rejected with spoken guidance — never guessed, never free-form.
+//
+// Pure Dart, no plugins: fully unit-tested headless
+// (test/voice_command_parser_test.dart).
+
+/// The command shapes voice can produce. Nothing else executes.
+enum VoiceCommandKind {
+  nearestCamera,
+  riskAt,
+  safestLeave,
+  readDigest,
+  reportTicket,
+  stop,
+  repeat,
+  help,
+  confirmYes,
+  confirmNo,
+  unknown,
+}
+
+class VoiceCommand {
+  const VoiceCommand(this.kind, {this.cameraQuery, this.rawText = ''});
+
+  final VoiceCommandKind kind;
+
+  /// For [VoiceCommandKind.riskAt]: the intersection words the
+  /// driver said, to fuzzy-match against the real camera list.
+  final String? cameraQuery;
+
+  final String rawText;
+
+  @override
+  String toString() => 'VoiceCommand($kind, cameraQuery: $cameraQuery)';
+}
+
+/// Wake phrases. Gabriel chose "hey Reduna" (2026-12-15). The
+/// variants cover what on-device recognizers commonly hear for a
+/// coined name; matching is whole-token, so ordinary speech does
+/// not trip it. The same list is mirrored in the native wake-word
+/// listener (VoiceInput.kt) — keep them in sync.
+const List<List<String>> kWakePhrases = [
+  ['hey', 'reduna'],
+  ['hey', 'redunator'],
+  ['okay', 'reduna'],
+  ['ok', 'reduna'],
+  ['hey', 'redonna'],
+  ['hey', 'redunaa'],
+];
+
+/// Normalizes recognizer text for parsing: lowercase, punctuation
+/// stripped, ordinal words for street numbers folded to digits
+/// ("seventy ninth" -> "79th", "79" -> "79th" handled in matching),
+/// and common recognizer spellings folded ("and" stays; "&" -> and).
+String normalizeVoiceText(String text) {
+  var t = text.toLowerCase().trim();
+  t = t.replaceAll('&', ' and ');
+  t = t.replaceAll(RegExp(r"[^a-z0-9 ]"), ' ');
+  t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final tokens = t.split(' ').where((w) => w.isNotEmpty).toList();
+  return _foldOrdinals(tokens).join(' ');
+}
+
+const Map<String, int> _ones = {
+  'first': 1,
+  'second': 2,
+  'third': 3,
+  'fourth': 4,
+  'fifth': 5,
+  'sixth': 6,
+  'seventh': 7,
+  'eighth': 8,
+  'ninth': 9,
+  'tenth': 10,
+  'eleventh': 11,
+  'twelfth': 12,
+  'thirteenth': 13,
+  'fourteenth': 14,
+  'fifteenth': 15,
+  'sixteenth': 16,
+  'seventeenth': 17,
+  'eighteenth': 18,
+  'nineteenth': 19,
+  'twentieth': 20,
+  'thirtieth': 30,
+  'fortieth': 40,
+  'fiftieth': 50,
+  'sixtieth': 60,
+  'seventieth': 70,
+  'eightieth': 80,
+  'ninetieth': 90,
+  'hundredth': 100,
+};
+
+const Map<String, int> _tens = {
+  'twenty': 20,
+  'thirty': 30,
+  'forty': 40,
+  'fifty': 50,
+  'sixty': 60,
+  'seventy': 70,
+  'eighty': 80,
+  'ninety': 90,
+};
+
+String _ordinalSuffix(int n) {
+  if (n % 100 >= 11 && n % 100 <= 13) return 'th';
+  switch (n % 10) {
+    case 1:
+      return 'st';
+    case 2:
+      return 'nd';
+    case 3:
+      return 'rd';
+    default:
+      return 'th';
+  }
+}
+
+/// "seventy ninth" -> "79th"; "one hundred fifteenth" -> "115th".
+List<String> _foldOrdinals(List<String> tokens) {
+  final out = <String>[];
+  var i = 0;
+  while (i < tokens.length) {
+    // hundred forms: "one hundred fifteenth", "hundred and fifteenth"
+    if (i + 2 < tokens.length &&
+        tokens[i] == 'one' &&
+        tokens[i + 1] == 'hundred' &&
+        _ones.containsKey(tokens[i + 2]) &&
+        _ones[tokens[i + 2]]! < 100) {
+      final n = 100 + _ones[tokens[i + 2]]!;
+      out.add('$n${_ordinalSuffix(n)}');
+      i += 3;
+      continue;
+    }
+    if (i + 1 < tokens.length &&
+        _tens.containsKey(tokens[i]) &&
+        _ones.containsKey(tokens[i + 1]) &&
+        _ones[tokens[i + 1]]! < 10) {
+      final n = _tens[tokens[i]]! + _ones[tokens[i + 1]]!;
+      out.add('$n${_ordinalSuffix(n)}');
+      i += 2;
+      continue;
+    }
+    final single = _ones[tokens[i]];
+    if (single != null) {
+      out.add('$single${_ordinalSuffix(single)}');
+      i++;
+      continue;
+    }
+    out.add(tokens[i]);
+    i++;
+  }
+  return out;
+}
+
+/// True when [normalized] starts with a wake phrase. Returns the
+/// remainder (the command after the wake phrase, possibly empty),
+/// or null when there is no wake phrase.
+String? stripWakePhrase(String normalized) {
+  final tokens = normalized.split(' ').where((w) => w.isNotEmpty).toList();
+  for (final phrase in kWakePhrases) {
+    if (tokens.length >= phrase.length &&
+        List.generate(
+          phrase.length,
+          (i) => tokens[i] == phrase[i],
+        ).every((e) => e)) {
+      return tokens.sublist(phrase.length).join(' ');
+    }
+  }
+  return null;
+}
+
+/// True when the wake phrase appears anywhere (wake-word listener
+/// sessions can include a false start before the phrase).
+bool containsWakePhrase(String normalized) {
+  final tokens = normalized.split(' ').where((w) => w.isNotEmpty).toList();
+  for (final phrase in kWakePhrases) {
+    for (var start = 0; start + phrase.length <= tokens.length; start++) {
+      var match = true;
+      for (var i = 0; i < phrase.length; i++) {
+        if (tokens[start + i] != phrase[i]) {
+          match = false;
+          break;
+        }
+      }
+      if (match) return true;
+    }
+  }
+  return false;
+}
+
+const Set<String> _filler = {
+  'please',
+  'um',
+  'uh',
+  'hey',
+  'okay',
+  'ok',
+  'reduna',
+  'redunator',
+};
+
+/// Parses one recognizer transcript into a command. Wake prefix is
+/// stripped if present. [awaitingConfirmation] enables bare
+/// yes/no answers (the "did you mean…?" flow).
+VoiceCommand parseVoiceCommand(
+  String transcript, {
+  bool awaitingConfirmation = false,
+}) {
+  var text = normalizeVoiceText(transcript);
+  final stripped = stripWakePhrase(text);
+  if (stripped != null) text = stripped;
+  final raw = transcript;
+  if (text.isEmpty) {
+    return VoiceCommand(VoiceCommandKind.unknown, rawText: raw);
+  }
+  final tokens = text.split(' ');
+
+  if (awaitingConfirmation) {
+    if (tokens.length <= 3 &&
+        tokens.any(
+          (t) => const {'yes', 'yeah', 'yep', 'correct', 'right'}.contains(t),
+        )) {
+      return VoiceCommand(VoiceCommandKind.confirmYes, rawText: raw);
+    }
+    if (tokens.length <= 3 &&
+        tokens.any(
+          (t) => const {'no', 'nope', 'wrong', 'cancel'}.contains(t),
+        )) {
+      return VoiceCommand(VoiceCommandKind.confirmNo, rawText: raw);
+    }
+  }
+
+  bool has(String word) => tokens.contains(word);
+  bool hasPhrase(List<String> phrase) {
+    for (var s = 0; s + phrase.length <= tokens.length; s++) {
+      var ok = true;
+      for (var i = 0; i < phrase.length; i++) {
+        if (tokens[s + i] != phrase[i]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  // Stop/quiet first: barge-in must win over everything, and a
+  // clipped "top" (the tail of "stop" while speech is playing)
+  // counts — Cocoonance learned this the same way.
+  if (has('stop') || has('quiet') || has('silence') || text == 'top') {
+    return VoiceCommand(VoiceCommandKind.stop, rawText: raw);
+  }
+  if (has('repeat') ||
+      hasPhrase(['say', 'that', 'again']) ||
+      hasPhrase(['what', 'was', 'that'])) {
+    return VoiceCommand(VoiceCommandKind.repeat, rawText: raw);
+  }
+  if (has('help') ||
+      hasPhrase(['what', 'can', 'i', 'say']) ||
+      hasPhrase(['what', 'can', 'you', 'do'])) {
+    return VoiceCommand(VoiceCommandKind.help, rawText: raw);
+  }
+  if ((has('report') || has('got')) && has('ticket')) {
+    return VoiceCommand(VoiceCommandKind.reportTicket, rawText: raw);
+  }
+  if (has('digest') ||
+      hasPhrase(['morning', 'report']) ||
+      hasPhrase(['read', 'my', 'report'])) {
+    return VoiceCommand(VoiceCommandKind.readDigest, rawText: raw);
+  }
+  if (hasPhrase(['safest', 'time']) ||
+      hasPhrase(['when', 'should', 'i', 'leave']) ||
+      hasPhrase(['best', 'time', 'to', 'leave']) ||
+      (has('safest') && has('leave'))) {
+    return VoiceCommand(VoiceCommandKind.safestLeave, rawText: raw);
+  }
+  if (has('nearest') ||
+      hasPhrase(['closest', 'camera']) ||
+      hasPhrase(['camera', 'near', 'me']) ||
+      hasPhrase(['any', 'cameras', 'near'])) {
+    return VoiceCommand(VoiceCommandKind.nearestCamera, rawText: raw);
+  }
+
+  // Risk at <intersection>: "risk at state and 79th",
+  // "how bad is cicero and i 55", "what about columbus and
+  // illinois", "state and 79th" bare.
+  final query = _extractCameraQuery(tokens);
+  if (query != null && query.isNotEmpty) {
+    return VoiceCommand(
+      VoiceCommandKind.riskAt,
+      cameraQuery: query,
+      rawText: raw,
+    );
+  }
+
+  return VoiceCommand(VoiceCommandKind.unknown, rawText: raw);
+}
+
+String? _extractCameraQuery(List<String> tokens) {
+  const leadIns = <List<String>>[
+    ['risk', 'at'],
+    ['risk', 'for'],
+    ['how', 'bad', 'is'],
+    ['how', 'is'],
+    ['what', 'about'],
+    ['check'],
+    ['camera', 'at'],
+    ['tickets', 'at'],
+  ];
+  for (final lead in leadIns) {
+    if (tokens.length > lead.length &&
+        List.generate(
+          lead.length,
+          (i) => tokens[i] == lead[i],
+        ).every((e) => e)) {
+      final rest = tokens
+          .sublist(lead.length)
+          .where((t) => !_filler.contains(t))
+          .join(' ')
+          .trim();
+      return rest.isEmpty ? null : rest;
+    }
+  }
+  // Bare intersection: "<street> and <street>" with nothing else
+  // command-like. Two to five tokens, contains "and", no verbs we
+  // recognize as other commands.
+  if (tokens.contains('and') && tokens.length >= 3 && tokens.length <= 6) {
+    const blocked = {
+      'risk',
+      'nearest',
+      'digest',
+      'ticket',
+      'leave',
+      'help',
+      'stop',
+      'repeat',
+      'safest',
+      'report',
+    };
+    if (!tokens.any(blocked.contains)) {
+      return tokens.where((t) => !_filler.contains(t)).join(' ');
+    }
+  }
+  return null;
+}
+
+/// One fuzzy-match candidate against the real camera list.
+class CameraMatch {
+  const CameraMatch({
+    required this.cameraId,
+    required this.intersection,
+    required this.score,
+  });
+  final String cameraId;
+  final String intersection;
+
+  /// 0..1, higher is closer.
+  final double score;
+}
+
+/// Normalizes a camera/intersection name for matching: same folding
+/// as voice text, plus street-type words dropped and bare numbers
+/// given ordinal suffixes ("79" -> "79th", "i 55" -> "i55").
+String normalizeCameraName(String name) {
+  var t = normalizeVoiceText(name);
+  t = t.replaceAll(RegExp(r'\bi (\d+)\b'), r'i$1');
+  const drop = {
+    'street',
+    'st',
+    'avenue',
+    'ave',
+    'boulevard',
+    'blvd',
+    'drive',
+    'dr',
+    'road',
+    'rd',
+    'place',
+    'pl',
+    'court',
+    'ct',
+    'lane',
+    'ln',
+    'parkway',
+    'pkwy',
+    'highway',
+    'hwy',
+    'the',
+  };
+  final tokens = t
+      .split(' ')
+      .where((w) => w.isNotEmpty)
+      .map((w) {
+        final n = int.tryParse(w);
+        if (n != null && n >= 1 && n <= 200) return '$n${_ordinalSuffix(n)}';
+        return w;
+      })
+      .where((w) => !drop.contains(w));
+  return tokens.join(' ');
+}
+
+int _levenshtein(String a, String b) {
+  if (a == b) return 0;
+  if (a.isEmpty) return b.length;
+  if (b.isEmpty) return a.length;
+  var prev = List<int>.generate(b.length + 1, (i) => i);
+  for (var i = 1; i <= a.length; i++) {
+    final cur = List<int>.filled(b.length + 1, 0)..[0] = i;
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a[i - 1] == b[j - 1] ? 0 : 1;
+      cur[j] = [
+        cur[j - 1] + 1,
+        prev[j] + 1,
+        prev[j - 1] + cost,
+      ].reduce((x, y) => x < y ? x : y);
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/// Phonetic folds recognizers commonly produce for Chicago street
+/// names: soft c heard as s ("Cicero" -> "sisero"), ph as f.
+String _phoneticFold(String token) => token
+    .replaceAll('ci', 'si')
+    .replaceAll('ce', 'se')
+    .replaceAll('ph', 'f');
+
+double _tokenScore(String queryToken, String nameToken) {
+  if (queryToken == nameToken) return 1;
+  if (_phoneticFold(queryToken) == _phoneticFold(nameToken)) return 0.95;
+  // Recognizer near-misses: "state" vs "stait", "cicero" vs
+  // "sissero" — distance on phonetically folded tokens.
+  final dist =
+      _levenshtein(_phoneticFold(queryToken), _phoneticFold(nameToken));
+  final maxLen = queryToken.length > nameToken.length
+      ? queryToken.length
+      : nameToken.length;
+  if (maxLen == 0) return 0;
+  final sim = 1 - dist / maxLen;
+  return sim >= 0.72 ? sim : 0;
+}
+
+/// Fuzzy-matches a spoken intersection against the real camera
+/// list. Returns candidates sorted best-first. The caller decides:
+/// a clear winner answers directly; a close call asks "did you
+/// mean…?"; no candidate rejects with guidance. Never guesses
+/// silently — that decision lives in the service, with thresholds
+/// exported here so tests pin them.
+List<CameraMatch> matchCameras(
+  String query,
+  Iterable<({String cameraId, String intersection})> cameras, {
+  int limit = 3,
+}) {
+  final qTokens = normalizeCameraName(query)
+      .split(' ')
+      .where((t) => t.isNotEmpty && t != 'and')
+      .toList();
+  if (qTokens.isEmpty) return const [];
+  final matches = <CameraMatch>[];
+  for (final cam in cameras) {
+    final nTokens = normalizeCameraName(cam.intersection)
+        .split(' ')
+        .where((t) => t.isNotEmpty && t != 'and')
+        .toList();
+    if (nTokens.isEmpty) continue;
+    var total = 0.0;
+    for (final qt in qTokens) {
+      var best = 0.0;
+      for (final nt in nTokens) {
+        final s = _tokenScore(qt, nt);
+        if (s > best) best = s;
+      }
+      total += best;
+    }
+    // Coverage of the query, lightly penalized when the camera name
+    // has extra unmatched street words (a different intersection
+    // sharing one street).
+    var score = total / qTokens.length;
+    if (nTokens.length > qTokens.length) {
+      score *= 1 - 0.06 * (nTokens.length - qTokens.length);
+    }
+    if (score >= kCameraMatchFloor) {
+      matches.add(
+        CameraMatch(
+          cameraId: cam.cameraId,
+          intersection: cam.intersection,
+          score: score,
+        ),
+      );
+    }
+  }
+  matches.sort((a, b) => b.score.compareTo(a.score));
+  return matches.take(limit).toList();
+}
+
+/// Below this, a camera is not a candidate at all.
+const double kCameraMatchFloor = 0.55;
+
+/// At or above this, with a clear margin over the runner-up, the
+/// match answers directly without asking.
+const double kCameraMatchConfident = 0.85;
+
+/// Required margin over the second candidate for a direct answer.
+const double kCameraMatchMargin = 0.12;
+
+/// Spoken guidance for an unrecognized command. Short, driving-safe.
+const String kVoiceHelpText =
+    'You can say: nearest camera. Risk at State and 79th. '
+    'Safest time to leave. Read my digest. Report a ticket. '
+    'Repeat that. Or stop.';
+
+const String kVoiceUnknownText =
+    'I did not catch a command. Say help to hear what you can say.';
