@@ -99,6 +99,9 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
         }
         if (event.hasError()) {
             Log.w(TAG, "Geofence event error: ${event.errorCode}")
+            GeofenceTriggerLog.append(
+                context, "error", listOf("code ${event.errorCode}"),
+            )
             return
         }
         if (event.geofenceTransition != Geofence.GEOFENCE_TRANSITION_ENTER) {
@@ -109,6 +112,9 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
         }
         val ids = event.triggeringGeofences?.map { it.requestId }.orEmpty()
         Log.d(TAG, "Geofence ENTER: $ids — enqueueing background check")
+        // Visible in Settings -> Geofence test, so on-device
+        // verification needs no logcat (see GEOFENCE_TEST_CHECKLIST.md).
+        GeofenceTriggerLog.append(context, "enter", ids)
         enqueueBackgroundCheck(context, ids)
     }
 

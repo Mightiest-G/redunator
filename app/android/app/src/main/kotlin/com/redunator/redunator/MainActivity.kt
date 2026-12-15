@@ -70,6 +70,12 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "removeAllGeofences" -> removeAllGeofences(result)
+                "getGeofenceTriggerLog" ->
+                    result.success(GeofenceTriggerLog.read(this))
+                "clearGeofenceTriggerLog" -> {
+                    GeofenceTriggerLog.clear(this)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }

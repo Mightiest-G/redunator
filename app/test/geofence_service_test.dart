@@ -69,6 +69,18 @@ class _FakeGateway implements GeofenceGateway {
     if (throwOnRemoveAll != null) throw throwOnRemoveAll!;
     removeAllCalls++;
   }
+
+  String rawTriggerLog = '';
+  int clearTriggerLogCalls = 0;
+
+  @override
+  Future<String> triggerLog() async => rawTriggerLog;
+
+  @override
+  Future<void> clearTriggerLog() async {
+    clearTriggerLogCalls++;
+    rawTriggerLog = '';
+  }
 }
 
 class _ChannelRecorder {
@@ -503,4 +515,53 @@ void main() {
       expect(outcome.regionCount, 0);
     });
   });
+  group('trigger log (test prep)', () {
+    test('parseGeofenceTriggerLog: newest first, malformed skipped', () {
+      final raw = [
+        '1767225600000|enter|saved:1413',
+        'garbage line',
+        '1767229200000|error|code 1000',
+        '1767232800000|enter|test:here,area:home',
+        '',
+      ].join('\n');
+      final entries = parseGeofenceTriggerLog(raw);
+      expect(entries.length, 3);
+      expect(entries.first.kind, 'enter');
+      expect(entries.first.ids, ['test:here', 'area:home']);
+      expect(entries[1].kind, 'error');
+      expect(entries.last.ids, ['saved:1413']);
+      expect(entries.first.label, contains('entered: test:here'));
+    });
+
+    test('registerTestGeofence registers test:here when available', () async {
+      SharedPreferences.setMockInitialValues({});
+      final gateway = _FakeGateway();
+      final svc = GeofenceService(
+        gateway: gateway,
+        permissionCheck: () async => LocationPermission.always,
+      );
+      final ok = await svc.registerTestGeofence(
+        latitude: 41.8781,
+        longitude: -87.6298,
+      );
+      expect(ok, isTrue);
+      expect(gateway.registered.single.id, 'test:here');
+      expect(gateway.registered.single.radiusM, 150);
+    });
+
+    test('registerTestGeofence refuses without always-location', () async {
+      SharedPreferences.setMockInitialValues({});
+      final gateway = _FakeGateway();
+      final svc = GeofenceService(
+        gateway: gateway,
+        permissionCheck: () async => LocationPermission.whileInUse,
+      );
+      expect(
+        await svc.registerTestGeofence(latitude: 41.8781, longitude: -87.6298),
+        isFalse,
+      );
+      expect(gateway.registered, isEmpty);
+    });
+  });
+
 }

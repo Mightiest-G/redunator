@@ -14,6 +14,7 @@ import '../config.dart';
 import '../services/area_watch_service.dart';
 import '../services/background_alerts.dart';
 import '../services/cache_service.dart';
+import '../services/geofence_service.dart';
 import '../services/morning_digest.dart';
 import '../services/proximity_service.dart';
 import '../services/saved_service.dart';
@@ -80,6 +81,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _digestDiagnosticsText;
   bool _loadingDigestDiagnostics = false;
   bool _reschedulingDigest = false;
+  final GeofenceService _geofence = GeofenceService();
+  String? _geofenceStatusText;
+  List<GeofenceTriggerEntry> _geofenceLog = [];
+  bool _geofenceBusy = false;
   String? _rescheduleDigestResult;
   bool _updatingWidget = false;
   String? _widgetResult;
@@ -141,6 +146,75 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) setState(() => _requestingBgPermissions = false);
     }
     await _refreshBackgroundStatus();
+  }
+
+  /// Geofence test surface: status + trigger log, so on-device
+  /// verification needs no computer (see GEOFENCE_TEST_CHECKLIST.md).
+  Future<void> _refreshGeofenceStatus() async {
+    setState(() => _geofenceBusy = true);
+    try {
+      final availability = await _geofence.checkAvailability();
+      final ids = await _geofence.syncedIds();
+      final log = await _geofence.triggerLog();
+      if (!mounted) return;
+      setState(() {
+        _geofenceLog = log;
+        _geofenceStatusText = switch (availability) {
+          GeofenceAvailability.available =>
+            'Geofencing available. ${ids.length} region(s) registered'
+                '${ids.isEmpty ? '' : ': ${ids.join(', ')}'}.',
+          GeofenceAvailability.permissionDenied =>
+            'Location is not set to "Allow all the time", so the '
+                'phone will not deliver geofence entries while the '
+                'app is closed. The 15-minute check still covers '
+                'alerts.',
+          GeofenceAvailability.unavailable =>
+            'Geofencing is not available on this phone (Play '
+                'Services missing or off). The 15-minute check still '
+                'covers alerts.',
+        };
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _geofenceStatusText = 'Could not check geofencing.');
+      }
+    } finally {
+      if (mounted) setState(() => _geofenceBusy = false);
+    }
+  }
+
+  Future<void> _registerTestGeofence() async {
+    setState(() => _geofenceBusy = true);
+    try {
+      final pos = await widget.proximity.currentPosition();
+      if (pos == null) {
+        if (mounted) {
+          setState(
+            () => _geofenceStatusText =
+                'Could not get your location — allow location first.',
+          );
+        }
+        return;
+      }
+      final ok = await _geofence.registerTestGeofence(
+        latitude: pos.latitude,
+        longitude: pos.longitude,
+      );
+      if (!mounted) return;
+      setState(
+        () => _geofenceStatusText = ok
+            ? 'Test geofence registered here (150 m). You are inside '
+                  'it, so an "entered: test:here" line should appear '
+                  'in the trigger log within a minute or two — tap '
+                  '"Refresh" to check. Walking out and back in should '
+                  'add another line.'
+            : 'Could not register the test geofence. Check that '
+                  'location is "Allow all the time" and background '
+                  'alerts are on.',
+      );
+    } finally {
+      if (mounted) setState(() => _geofenceBusy = false);
+    }
   }
 
   Future<void> _sendTestDigest() async {
@@ -645,6 +719,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
             );
           },
         ),
+        const Divider(height: 32),
+        const Text(
+          'Geofence test',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Saved cameras and watch areas also register as phone '
+          'geofences, so entering one triggers an alert check right '
+          'away instead of waiting for the 15-minute check. Use this '
+          'to verify that works on this phone.',
+        ),
+        const SizedBox(height: 8),
+        if (_geofenceStatusText != null) Text(_geofenceStatusText!),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _geofenceBusy
+                  ? null
+                  : () {
+                      unawaited(widget.sound.playTap());
+                      unawaited(_refreshGeofenceStatus());
+                    },
+              icon: const Icon(Icons.refresh),
+              label: const Text('Check status & log'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _geofenceBusy
+                  ? null
+                  : () {
+                      unawaited(widget.sound.playTap());
+                      unawaited(_registerTestGeofence());
+                    },
+              icon: const Icon(Icons.my_location),
+              label: const Text('Register test geofence here'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _geofenceBusy
+                  ? null
+                  : () async {
+                      unawaited(widget.sound.playTap());
+                      await _geofence.clearTriggerLog();
+                      unawaited(_refreshGeofenceStatus());
+                    },
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Clear log'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Trigger log (newest first)',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        if (_geofenceLog.isEmpty)
+          const Text(
+            'No entries yet. Register the test geofence, wait a '
+            'minute, then tap "Check status & log".',
+          )
+        else
+          ..._geofenceLog
+              .take(20)
+              .map((e) => Text(e.label)),
         const Divider(height: 32),
         const Text(
           'Morning digest',
