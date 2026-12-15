@@ -1,6 +1,6 @@
 // Hands-free voice commands (Exclusive, 2026-12-15).
 //
-// Gabriel approved: tap-to-talk button AND wake word "hey Red",
+// Gabriel approved: tap-to-talk button AND wake word "hey Freda",
 // on-device only — NO Fish Audio, no cloud speech, no paid APIs.
 // Speech-to-text is Android's on-device SpeechRecognizer (native
 // side: VoiceInput.kt, offline-preferred); speech out is the
@@ -57,7 +57,7 @@ class VoiceInputError extends VoiceInputEvent {
 }
 
 /// The wake phrase was heard. [trailingCommand] is whatever followed
-/// it in the same utterance ("hey Red, nearest camera"), or
+/// it in the same utterance ("hey Freda, nearest camera"), or
 /// empty when the driver only said the wake phrase.
 class VoiceWake extends VoiceInputEvent {
   const VoiceWake(this.trailingCommand);

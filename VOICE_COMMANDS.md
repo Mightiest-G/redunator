@@ -1,8 +1,9 @@
 # Redunator voice commands — test steps for Gabriel
 
 Built 2026-12-15, Exclusive tier (same gate as spoken alerts).
-Tap-to-talk button AND wake word **"hey Red"** (changed from
-"hey Reduna" 2026-12-15 — easier to say). On-device only:
+Tap-to-talk button AND wake word **"hey Freda"** (Gabriel
+picked it 2026-12-15, superseding "hey Red" and the original
+"hey Reduna"). On-device only:
 no Fish Audio, no cloud speech, nothing recorded or sent anywhere.
 
 ## Before you test
@@ -38,26 +39,28 @@ Redunator → Permissions → Microphone.
 
 ## Wake word test
 
-1. Settings → Voice commands → turn on **Wake word: "hey Red"**.
+1. Settings → Voice commands → turn on **Wake word: "hey Freda"**.
    Read the warning first: extra battery, mic held while on, can
    miss or mishear in car noise. A persistent notification
-   ("Listening for hey Red") must appear — that is the visible
+   ("Listening for hey Freda") must appear — that is the visible
    cost, by design.
-2. With the app open, say "Hey Red, nearest camera" in one
+2. With the app open, say "Hey Freda, nearest camera" in one
    breath. It should answer without any tap.
-3. Say just "Hey Red" — it should say "Yes?" and listen for the
+3. Say just "Hey Freda" — it should say "Yes?" and listen for the
    command.
-4. Background the app (Home button) and say "Hey Red, read my
+4. Background the app (Home button) and say "Hey Freda, read my
    digest". It should bring Redunator forward and answer, or post
    a "Redunator is listening" notification to tap. Which one your
    phone does depends on Android version and battery settings —
    tell Muse which happened.
 5. Talk normally near the phone for a minute (radio on). It should
-   NOT trigger. Note any false trigger and what was said. "Red" is
-   a common word, so false triggers are likelier than with the old
-   "hey Reduna" — near-misses that must NOT wake it: "already",
-   "hey read that", and "red light camera" (no "hey"). Try saying
-   those three on purpose.
+   NOT trigger. Note any false trigger and what was said. "Freda"
+   is a made-up name, so false triggers should be rarer than with
+   the common word "red" — near-misses that must NOT wake it:
+   "already", "hey read that", "red light camera", "hey fred",
+   and "alfreda". Try saying those on purpose. (If the recognizer
+   hears "frida" instead of "freda", that still wakes it on
+   purpose — it is an accepted variant.)
 6. Turn the wake word off in Settings; the notification must
    disappear.
 

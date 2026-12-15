@@ -127,7 +127,7 @@ class _HomePageState extends State<_HomePage> {
     _areaWatch = AreaWatchService();
     unawaited(_areaWatch.load());
     _spoken = SpokenAlertService(enabled: widget.settings.spokenAlertsEnabled);
-    // Voice commands (Exclusive): tap-to-talk + "hey Red" wake
+    // Voice commands (Exclusive): tap-to-talk + "hey Freda" wake
     // word, on-device only. Tier + toggles synced in build/_syncVoice.
     _voice = VoiceCommandService(
       engine: PlatformVoiceInputEngine(),

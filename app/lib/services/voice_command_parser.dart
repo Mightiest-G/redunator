@@ -40,18 +40,25 @@ class VoiceCommand {
   String toString() => 'VoiceCommand($kind, cameraQuery: $cameraQuery)';
 }
 
-/// Wake phrases. Gabriel chose "hey Red" (2026-12-15, replacing
-/// "hey Reduna" — easier to say). Matching is whole-token and
-/// requires the hey/okay/ok + red sequence, so near-misses like
-/// "already", "hey read that", or "red light camera" (no hey)
-/// do not wake. "red" is a common word, though, so false
-/// triggers are likelier than with the old coined name — see
-/// VOICE_COMMANDS.md. The same list is mirrored in the native
-/// wake-word listener (VoiceInput.kt) — keep them in sync.
+/// Wake phrases. Gabriel chose "hey Freda" (2026-12-15,
+/// superseding "hey Red" minutes after it landed, and the
+/// original "hey Reduna"). Matching is whole-token and
+/// requires the hey/okay/ok + freda sequence, so near-misses
+/// like "already", "hey read that", "red light camera",
+/// "hey fred", or "alfreda" do not wake. "frida" is accepted
+/// as a recognizer variant of Freda — whole-token only, so
+/// "hey free da" (tokens free/da) does not wake. Freda is a
+/// coined-ish name, so false triggers should be rarer than
+/// with the common word "red" — see VOICE_COMMANDS.md. The
+/// same list is mirrored in the native wake-word listener
+/// (VoiceInput.kt) — keep them in sync.
 const List<List<String>> kWakePhrases = [
-  ['hey', 'red'],
-  ['okay', 'red'],
-  ['ok', 'red'],
+  ['hey', 'freda'],
+  ['okay', 'freda'],
+  ['ok', 'freda'],
+  ['hey', 'frida'],
+  ['okay', 'frida'],
+  ['ok', 'frida'],
 ];
 
 /// Normalizes recognizer text for parsing: lowercase, punctuation

@@ -79,7 +79,7 @@ Voice commands are an Exclusive feature, off until you use them:
   on-device speech recognizer where available, offline-preferred
   otherwise). Redunator has no speech server and sends no audio
   anywhere.
-- **Wake word ("hey Red"):** off by default. If you turn it on
+- **Wake word ("hey Freda"):** off by default. If you turn it on
   in Settings, Redunator listens on-device for that phrase with a
   persistent notification showing the whole time. Everything it
   hears that is not the wake phrase is discarded immediately.

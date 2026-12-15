@@ -63,32 +63,41 @@ void main() {
 
     test('wake prefix stripped', () {
       expect(
-        parseVoiceCommand('hey Red nearest camera').kind,
+        parseVoiceCommand('hey Freda nearest camera').kind,
         VoiceCommandKind.nearestCamera,
       );
-      expect(stripWakePhrase('hey red'), '');
+      expect(stripWakePhrase('hey freda'), '');
       expect(
-        stripWakePhrase('hey red risk at state and 79th'),
+        stripWakePhrase('hey freda risk at state and 79th'),
         'risk at state and 79th',
       );
-      expect(stripWakePhrase('okay red nearest camera'),
+      expect(stripWakePhrase('okay freda nearest camera'),
           'nearest camera');
       expect(stripWakePhrase('nearest camera'), isNull);
-      expect(containsWakePhrase('um hey red stop'), isTrue);
-      expect(containsWakePhrase('red'), isFalse);
-      // Old phrase replaced cleanly (2026-12-15).
+      expect(containsWakePhrase('um hey freda stop'), isTrue);
+      expect(containsWakePhrase('freda'), isFalse);
+      // Recognizer variant of Freda wakes on purpose.
+      expect(containsWakePhrase('hey frida nearest camera'), isTrue);
+      expect(stripWakePhrase('ok frida stop'), 'stop');
+      // Old phrases replaced cleanly (2026-12-15).
       expect(containsWakePhrase('hey reduna'), isFalse);
+      expect(containsWakePhrase('hey red'), isFalse);
     });
 
     test('wake near-misses do not wake', () {
-      // "red" is a common word: whole-token hey+red sequence is
-      // required, so ordinary speech must not trip it.
+      // Whole-token hey+freda sequence is required, so
+      // ordinary speech must not trip it.
       expect(containsWakePhrase('already'), isFalse);
       expect(containsWakePhrase('i already told you'), isFalse);
       expect(containsWakePhrase('hey read that'), isFalse);
       expect(containsWakePhrase('red light camera'), isFalse);
       expect(containsWakePhrase('the light is red'), isFalse);
       expect(containsWakePhrase('hey there red'), isFalse);
+      expect(containsWakePhrase('hey fred'), isFalse);
+      expect(containsWakePhrase('alfreda'), isFalse);
+      expect(containsWakePhrase('hey alfreda'), isFalse);
+      // "frida" variant is whole-token: split words don't wake.
+      expect(containsWakePhrase('hey free da'), isFalse);
       expect(stripWakePhrase('hey read that'), isNull);
       expect(stripWakePhrase('red light camera risk'), isNull);
     });
