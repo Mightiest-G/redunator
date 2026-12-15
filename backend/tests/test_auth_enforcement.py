@@ -65,6 +65,7 @@ def test_enforced_paths_are_the_public_data_endpoints():
     assert ENFORCED_PATHS == {
         "/predict_risk", "/predict_risk/batch", "/intersections",
         "/violation_trends", "/live/risk",
+        "/ticket_feedback", "/ticket_feedback/aggregate",
     }
 
 

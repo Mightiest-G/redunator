@@ -227,7 +227,7 @@ def create_app() -> FastAPI:
     app.include_router(predict.router)
 
     # -- Worker B routers, included tolerantly --------------------------------
-    for mod_name in ("live", "users", "subscriptions"):
+    for mod_name in ("live", "users", "subscriptions", "ticket_feedback"):
         try:
             import importlib
             mod = importlib.import_module(f".routers.{mod_name}",

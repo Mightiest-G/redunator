@@ -81,6 +81,8 @@ ENFORCED_PATHS = frozenset({
     "/intersections",
     "/violation_trends",
     "/live/risk",
+    "/ticket_feedback",
+    "/ticket_feedback/aggregate",
 })
 
 _TRUTHY = {"1", "true", "yes", "on"}
