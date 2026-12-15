@@ -36,6 +36,8 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]  # backend/routers/ -> proje
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+from closures import nearby_closures  # noqa: E402  (audit-only context)
+from cta_alerts import alerts_summary  # noqa: E402  (audit-only context)
 from events import all_camera_coords  # noqa: E402  (shared coord loader)
 from hourly_risk import BAND_HIGH_MIN, BAND_LOW_MAX, risk_band  # noqa: E402
 from live_adjust import _partition_signals, adjust_current_hour, nearest_camera  # noqa: E402
@@ -241,6 +243,14 @@ def _build_response(*, camera_id: str, distance_m: float,
             "signals_used": used,
             "signals_dropped_stale": dropped,
             "signals_ignored": ignored,
+            # Audit-only context (2026-12-15): nearby CDOT street
+            # closures + CTA service alerts. Reported, never
+            # applied to risk; adjustment_applied stays False.
+            "closures_nearby": (
+                nearby_closures(coords[0], coords[1],
+                                at_dt.date())
+                if coords[0] is not None else []),
+            "cta_alerts": alerts_summary(),
         },
         "estimate": True,
         "hourly": hourly,

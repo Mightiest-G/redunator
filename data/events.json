@@ -6,13 +6,14 @@
     "espn": 22,
     "city-permits": 0,
     "park-permits": 0,
+    "mccormick": 10,
     "seatgeek": 0
   },
   "window": {
     "start": "2026-12-15",
     "end": "2027-03-15"
   },
-  "fetched_at": "2026-12-15T03:53:39.917055-06:00",
+  "fetched_at": "2026-12-15T04:14:01.264084-06:00",
   "venues": {
     "Wrigley Field": {
       "latitude": 41.954102,
@@ -29,9 +30,29 @@
     "United Center": {
       "latitude": 41.88124412,
       "longitude": -87.67427375
+    },
+    "McCormick Place": {
+      "latitude": 41.8519,
+      "longitude": -87.6145
     }
   },
   "events": [
+    {
+      "id": "mcc-32848",
+      "name": "The Midwest Clinic 2026 An International Band and Orchestra Conference",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2026-12-16T08:00:00-06:00",
+      "end": "2026-12-18T17:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "WEST BUILDING"
+    },
     {
       "id": "espn-401910124",
       "name": "Utah Jazz at Chicago Bulls",
@@ -198,6 +219,38 @@
       "source": "espn"
     },
     {
+      "id": "mcc-32584",
+      "name": "American Baseball Coaches Association National Convention",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-01-07T08:00:00-06:00",
+      "end": "2027-01-09T17:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "WEST BUILDING"
+    },
+    {
+      "id": "mcc-46455",
+      "name": "Joint Mathematics Meetings",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-01-11T00:00:00-06:00",
+      "end": "2027-01-15T00:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "LAKESIDE CENTER"
+    },
+    {
       "id": "nhl-2026020732",
       "name": "Utah at Chicago Blackhawks",
       "venue": "United Center",
@@ -226,6 +279,22 @@
       "status": "normal",
       "url": "",
       "source": "espn"
+    },
+    {
+      "id": "mcc-48151",
+      "name": "2027 MLK Open",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-01-16T00:00:00-06:00",
+      "end": "2027-01-18T23:59:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "NORTH BUILDING"
     },
     {
       "id": "nhl-2026020766",
@@ -303,6 +372,22 @@
       "source": "nhl"
     },
     {
+      "id": "mcc-41176",
+      "name": "ASHRAE Winter Conference",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-01-23T00:00:00-06:00",
+      "end": "2027-01-27T23:59:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "WEST BUILDING"
+    },
+    {
       "id": "espn-401910400",
       "name": "Philadelphia 76ers at Chicago Bulls",
       "venue": "United Center",
@@ -348,6 +433,22 @@
       "source": "espn"
     },
     {
+      "id": "mcc-48458",
+      "name": "Microsoft Frontier Tour FY27- Americas",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-02-02T00:00:00-06:00",
+      "end": "2027-02-02T08:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "WEST BUILDING"
+    },
+    {
       "id": "espn-401910493",
       "name": "Oklahoma City Thunder at Chicago Bulls",
       "venue": "United Center",
@@ -361,6 +462,22 @@
       "status": "normal",
       "url": "",
       "source": "espn"
+    },
+    {
+      "id": "mcc-40661",
+      "name": "CMAA 2027 Annual World Conference and Exhibition",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-02-06T00:00:00-06:00",
+      "end": "2027-02-10T00:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "WEST BUILDING"
     },
     {
       "id": "espn-401910510",
@@ -391,6 +508,22 @@
       "status": "normal",
       "url": "",
       "source": "espn"
+    },
+    {
+      "id": "mcc-23863",
+      "name": "2027 Chicago Auto Show",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-02-13T08:00:00-06:00",
+      "end": "2027-02-22T18:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "SOUTH/NORTH BUILDINGS"
     },
     {
       "id": "nhl-2026020945",
@@ -451,6 +584,22 @@
       "status": "normal",
       "url": "",
       "source": "nhl"
+    },
+    {
+      "id": "mcc-28017",
+      "name": "Chicago Dental Society-Annual Midwinter Meeting 2027",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-02-25T00:00:00-06:00",
+      "end": "2027-02-27T00:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "WEST BUILDING"
     },
     {
       "id": "espn-401910605",
@@ -571,6 +720,22 @@
       "status": "normal",
       "url": "",
       "source": "nhl"
+    },
+    {
+      "id": "mcc-23891",
+      "name": "The Inspired Home Show",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-03-09T00:00:00-06:00",
+      "end": "2027-03-11T00:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "SOUTH/NORTH BUILDINGS"
     },
     {
       "id": "espn-401910692",

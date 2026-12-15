@@ -1,0 +1,6445 @@
+{
+  "source": "Chicago open data thvf-6diy + 4i42-qv3h",
+  "fetched_at": "2026-12-15T04:13:52.851817-06:00",
+  "counts": {
+    "red_light": 300,
+    "speed": 209
+  },
+  "cameras": [
+    {
+      "key": "red_light:10 e 63rd st",
+      "type": "red_light",
+      "name": "10 E 63rd St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-11-24",
+      "recent_go_live": false,
+      "latitude": 41.78008,
+      "longitude": -87.62507
+    },
+    {
+      "key": "red_light:1023 w hollywood ave",
+      "type": "red_light",
+      "name": "1023 W Hollywood Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-10-18",
+      "recent_go_live": false,
+      "latitude": 41.98548,
+      "longitude": -87.6556
+    },
+    {
+      "key": "red_light:105 w chicago ave",
+      "type": "red_light",
+      "name": "105 W Chicago Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2010-10-19",
+      "recent_go_live": false,
+      "latitude": 41.89653,
+      "longitude": -87.63165
+    },
+    {
+      "key": "red_light:108 n cicero ave",
+      "type": "red_light",
+      "name": "108 N Cicero Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-06-12",
+      "recent_go_live": false,
+      "latitude": 41.88214,
+      "longitude": -87.74548
+    },
+    {
+      "key": "red_light:11 s hamlin blvd",
+      "type": "red_light",
+      "name": "11 S Hamlin Blvd",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-04-27",
+      "recent_go_live": false,
+      "latitude": 41.8805,
+      "longitude": -87.72058
+    },
+    {
+      "key": "red_light:11074 s halsted st",
+      "type": "red_light",
+      "name": "11074 S Halsted St",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2005-12-29",
+      "recent_go_live": false,
+      "latitude": 41.69259,
+      "longitude": -87.64254
+    },
+    {
+      "key": "red_light:1139 n halsted st",
+      "type": "red_light",
+      "name": "1139 N Halsted St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-07-15",
+      "recent_go_live": false,
+      "latitude": 41.90335,
+      "longitude": -87.64794
+    },
+    {
+      "key": "red_light:1149 n pulaski rd",
+      "type": "red_light",
+      "name": "1149 N Pulaski Rd",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-09-15",
+      "recent_go_live": false,
+      "latitude": 41.90241,
+      "longitude": -87.72618
+    },
+    {
+      "key": "red_light:1173 n ashland ave",
+      "type": "red_light",
+      "name": "1173 N Ashland Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-06-05",
+      "recent_go_live": false,
+      "latitude": 41.903,
+      "longitude": -87.6673
+    },
+    {
+      "key": "red_light:11884 s halsted st",
+      "type": "red_light",
+      "name": "11884 S Halsted St",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2004-10-31",
+      "recent_go_live": false,
+      "latitude": 41.67808,
+      "longitude": -87.64207
+    },
+    {
+      "key": "red_light:12 e 79th st",
+      "type": "red_light",
+      "name": "12 E 79th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-06-24",
+      "recent_go_live": false,
+      "latitude": 41.75105,
+      "longitude": -87.62419
+    },
+    {
+      "key": "red_light:1205 s pulaski rd",
+      "type": "red_light",
+      "name": "1205 S Pulaski Rd",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-07-14",
+      "recent_go_live": false,
+      "latitude": 41.86587,
+      "longitude": -87.72505
+    },
+    {
+      "key": "red_light:1206 n pulaski rd",
+      "type": "red_light",
+      "name": "1206 N Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-06-06",
+      "recent_go_live": false,
+      "latitude": 41.9029,
+      "longitude": -87.7264
+    },
+    {
+      "key": "red_light:1209 w devon ave",
+      "type": "red_light",
+      "name": "1209 W Devon Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-10-16",
+      "recent_go_live": false,
+      "latitude": 41.99811,
+      "longitude": -87.66102
+    },
+    {
+      "key": "red_light:1211 w foster ave",
+      "type": "red_light",
+      "name": "1211 W Foster Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-10-16",
+      "recent_go_live": false,
+      "latitude": 41.97626,
+      "longitude": -87.66032
+    },
+    {
+      "key": "red_light:1215 s canal st",
+      "type": "red_light",
+      "name": "1215 S Canal St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-11-28",
+      "recent_go_live": false,
+      "latitude": 41.8669,
+      "longitude": -87.6391
+    },
+    {
+      "key": "red_light:1215 s kostner ave",
+      "type": "red_light",
+      "name": "1215 S Kostner Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-03-15",
+      "recent_go_live": false,
+      "latitude": 41.86578,
+      "longitude": -87.73486
+    },
+    {
+      "key": "red_light:13 s western ave",
+      "type": "red_light",
+      "name": "13 S Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-05-29",
+      "recent_go_live": false,
+      "latitude": 41.8809,
+      "longitude": -87.68628
+    },
+    {
+      "key": "red_light:1311 w irving park rd",
+      "type": "red_light",
+      "name": "1311 W Irving Park Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-07-20",
+      "recent_go_live": false,
+      "latitude": 41.95431,
+      "longitude": -87.66261
+    },
+    {
+      "key": "red_light:133 n sacramento blvd",
+      "type": "red_light",
+      "name": "133 N Sacramento Blvd",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-01-20",
+      "recent_go_live": false,
+      "latitude": 41.88375,
+      "longitude": -87.7012
+    },
+    {
+      "key": "red_light:14 n halsted st",
+      "type": "red_light",
+      "name": "14 N Halsted St",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-06-12",
+      "recent_go_live": false,
+      "latitude": 41.882,
+      "longitude": -87.64748
+    },
+    {
+      "key": "red_light:142 e ontario st",
+      "type": "red_light",
+      "name": "142 E Ontario St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-11-27",
+      "recent_go_live": false,
+      "latitude": 41.89335,
+      "longitude": -87.6237
+    },
+    {
+      "key": "red_light:149 w kinzie st",
+      "type": "red_light",
+      "name": "149 W Kinzie St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2004-04-27",
+      "recent_go_live": false,
+      "latitude": 41.88913,
+      "longitude": -87.63292
+    },
+    {
+      "key": "red_light:1546 w 71st st",
+      "type": "red_light",
+      "name": "1546 W 71st St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-10-09",
+      "recent_go_live": false,
+      "latitude": 41.765,
+      "longitude": -87.66324
+    },
+    {
+      "key": "red_light:1546 w madison st",
+      "type": "red_light",
+      "name": "1546 W Madison St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-03-04",
+      "recent_go_live": false,
+      "latitude": 41.8816,
+      "longitude": -87.6664
+    },
+    {
+      "key": "red_light:1549 n western ave",
+      "type": "red_light",
+      "name": "1549 N Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-05-17",
+      "recent_go_live": false,
+      "latitude": 41.90999,
+      "longitude": -87.68707
+    },
+    {
+      "key": "red_light:1554 w 87th st",
+      "type": "red_light",
+      "name": "1554 W 87th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-03-29",
+      "recent_go_live": false,
+      "latitude": 41.73593,
+      "longitude": -87.66261
+    },
+    {
+      "key": "red_light:1569 n halsted st",
+      "type": "red_light",
+      "name": "1569 N Halsted St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2007-10-03",
+      "recent_go_live": false,
+      "latitude": 41.9106,
+      "longitude": -87.6481
+    },
+    {
+      "key": "red_light:1569 n homan ave",
+      "type": "red_light",
+      "name": "1569 N Homan Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-11-12",
+      "recent_go_live": false,
+      "latitude": 41.90979,
+      "longitude": -87.7118
+    },
+    {
+      "key": "red_light:1579 n pulaski rd",
+      "type": "red_light",
+      "name": "1579 N Pulaski Rd",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-11-27",
+      "recent_go_live": false,
+      "latitude": 41.90955,
+      "longitude": -87.72634
+    },
+    {
+      "key": "red_light:1591 n kostner ave",
+      "type": "red_light",
+      "name": "1591 N Kostner Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-03-08",
+      "recent_go_live": false,
+      "latitude": 41.90954,
+      "longitude": -87.7362
+    },
+    {
+      "key": "red_light:1601 w 95th st",
+      "type": "red_light",
+      "name": "1601 W 95th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-06-24",
+      "recent_go_live": false,
+      "latitude": 41.72109,
+      "longitude": -87.66314
+    },
+    {
+      "key": "red_light:1601 w division st",
+      "type": "red_light",
+      "name": "1601 W Division St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-09-15",
+      "recent_go_live": false,
+      "latitude": 41.90323,
+      "longitude": -87.66783
+    },
+    {
+      "key": "red_light:1601 w lawrence ave",
+      "type": "red_light",
+      "name": "1601 W Lawrence Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-08-25",
+      "recent_go_live": false,
+      "latitude": 41.96879,
+      "longitude": -87.66987
+    },
+    {
+      "key": "red_light:1607 w irving park rd",
+      "type": "red_light",
+      "name": "1607 W Irving Park Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-08-24",
+      "recent_go_live": false,
+      "latitude": 41.95419,
+      "longitude": -87.6695
+    },
+    {
+      "key": "red_light:1608 e 79th st",
+      "type": "red_light",
+      "name": "1608 E 79th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-05-05",
+      "recent_go_live": false,
+      "latitude": 41.75158,
+      "longitude": -87.58506
+    },
+    {
+      "key": "red_light:1613 w cortland st",
+      "type": "red_light",
+      "name": "1613 W Cortland St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-11-12",
+      "recent_go_live": false,
+      "latitude": 41.9161,
+      "longitude": -87.6683
+    },
+    {
+      "key": "red_light:176 w garfield blvd",
+      "type": "red_light",
+      "name": "176 W Garfield Blvd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-05-05",
+      "recent_go_live": false,
+      "latitude": 41.7945,
+      "longitude": -87.6301
+    },
+    {
+      "key": "red_light:1891 n ashland ave",
+      "type": "red_light",
+      "name": "1891 N Ashland Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-05-13",
+      "recent_go_live": false,
+      "latitude": 41.91565,
+      "longitude": -87.66769
+    },
+    {
+      "key": "red_light:1949 n cicero ave",
+      "type": "red_light",
+      "name": "1949 N Cicero Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-11-11",
+      "recent_go_live": false,
+      "latitude": 41.9166,
+      "longitude": -87.74595
+    },
+    {
+      "key": "red_light:1950 w division st",
+      "type": "red_light",
+      "name": "1950 W Division St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-10-03",
+      "recent_go_live": false,
+      "latitude": 41.90329,
+      "longitude": -87.67694
+    },
+    {
+      "key": "red_light:1951 e 95th st",
+      "type": "red_light",
+      "name": "1951 E 95th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-11-24",
+      "recent_go_live": false,
+      "latitude": 41.72238,
+      "longitude": -87.57577
+    },
+    {
+      "key": "red_light:1966 w diversey pkwy",
+      "type": "red_light",
+      "name": "1966 W Diversey Pkwy",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-10-17",
+      "recent_go_live": false,
+      "latitude": 41.93237,
+      "longitude": -87.6777
+    },
+    {
+      "key": "red_light:2005 w division st",
+      "type": "red_light",
+      "name": "2005 W Division St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-06-27",
+      "recent_go_live": false,
+      "latitude": 41.90311,
+      "longitude": -87.67764
+    },
+    {
+      "key": "red_light:201 n upper wacker dr",
+      "type": "red_light",
+      "name": "201 N Upper Wacker Dr",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2006-02-16",
+      "recent_go_live": false,
+      "latitude": 41.8855,
+      "longitude": -87.6367
+    },
+    {
+      "key": "red_light:2010 n kedzie ave",
+      "type": "red_light",
+      "name": "2010 N Kedzie Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-05-17",
+      "recent_go_live": false,
+      "latitude": 41.9177,
+      "longitude": -87.70714
+    },
+    {
+      "key": "red_light:2011 w fullerton ave",
+      "type": "red_light",
+      "name": "2011 W Fullerton Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2004-04-04",
+      "recent_go_live": false,
+      "latitude": 41.92492,
+      "longitude": -87.67858
+    },
+    {
+      "key": "red_light:208 n sacramento blvd",
+      "type": "red_light",
+      "name": "208 N Sacramento Blvd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-01-21",
+      "recent_go_live": false,
+      "latitude": 41.8844,
+      "longitude": -87.7014
+    },
+    {
+      "key": "red_light:2140 s western ave",
+      "type": "red_light",
+      "name": "2140 S Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-12-26",
+      "recent_go_live": false,
+      "latitude": 41.85237,
+      "longitude": -87.6858
+    },
+    {
+      "key": "red_light:2160 s pulaski rd",
+      "type": "red_light",
+      "name": "2160 S Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2004-10-08",
+      "recent_go_live": false,
+      "latitude": 41.85195,
+      "longitude": -87.72489
+    },
+    {
+      "key": "red_light:2340 w peterson ave",
+      "type": "red_light",
+      "name": "2340 W Peterson Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-02-24",
+      "recent_go_live": false,
+      "latitude": 41.99064,
+      "longitude": -87.68892
+    },
+    {
+      "key": "red_light:2343 n western ave",
+      "type": "red_light",
+      "name": "2343 N Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2010-01-25",
+      "recent_go_live": false,
+      "latitude": 41.92458,
+      "longitude": -87.6875
+    },
+    {
+      "key": "red_light:2344 w diversey ave",
+      "type": "red_light",
+      "name": "2344 W Diversey Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-02-28",
+      "recent_go_live": false,
+      "latitude": 41.93226,
+      "longitude": -87.68733
+    },
+    {
+      "key": "red_light:2350 w foster ave",
+      "type": "red_light",
+      "name": "2350 W Foster Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-06-03",
+      "recent_go_live": false,
+      "latitude": 41.97598,
+      "longitude": -87.68873
+    },
+    {
+      "key": "red_light:2359 n clark st",
+      "type": "red_light",
+      "name": "2359 N Clark St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2010-02-08",
+      "recent_go_live": false,
+      "latitude": 41.9253,
+      "longitude": -87.6402
+    },
+    {
+      "key": "red_light:2360 w van buren st",
+      "type": "red_light",
+      "name": "2360 W Van Buren St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-05-27",
+      "recent_go_live": false,
+      "latitude": 41.87619,
+      "longitude": -87.6858
+    },
+    {
+      "key": "red_light:2374 s kostner ave",
+      "type": "red_light",
+      "name": "2374 S Kostner Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-05-21",
+      "recent_go_live": false,
+      "latitude": 41.84804,
+      "longitude": -87.73451
+    },
+    {
+      "key": "red_light:2377 n ashland ave",
+      "type": "red_light",
+      "name": "2377 N Ashland Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-08-28",
+      "recent_go_live": false,
+      "latitude": 41.92486,
+      "longitude": -87.66797
+    },
+    {
+      "key": "red_light:2379 n laramie ave",
+      "type": "red_light",
+      "name": "2379 N Laramie Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2010-03-09",
+      "recent_go_live": false,
+      "latitude": 41.9238,
+      "longitude": -87.75603
+    },
+    {
+      "key": "red_light:2380 w marquette rd",
+      "type": "red_light",
+      "name": "2380 W Marquette Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-05-29",
+      "recent_go_live": false,
+      "latitude": 41.77203,
+      "longitude": -87.68299
+    },
+    {
+      "key": "red_light:2380 w montrose ave",
+      "type": "red_light",
+      "name": "2380 W Montrose Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-06-19",
+      "recent_go_live": false,
+      "latitude": 41.9614,
+      "longitude": -87.68827
+    },
+    {
+      "key": "red_light:2381 n pulaski rd",
+      "type": "red_light",
+      "name": "2381 N Pulaski Rd",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-06-26",
+      "recent_go_live": false,
+      "latitude": 41.92417,
+      "longitude": -87.72665
+    },
+    {
+      "key": "red_light:2382 w madison st",
+      "type": "red_light",
+      "name": "2382 W Madison St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-05-30",
+      "recent_go_live": false,
+      "latitude": 41.88125,
+      "longitude": -87.68591
+    },
+    {
+      "key": "red_light:2388 w 79th st",
+      "type": "red_light",
+      "name": "2388 W 79th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-05-05",
+      "recent_go_live": false,
+      "latitude": 41.75022,
+      "longitude": -87.68241
+    },
+    {
+      "key": "red_light:2391 n halsted st",
+      "type": "red_light",
+      "name": "2391 N Halsted St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-05-12",
+      "recent_go_live": false,
+      "latitude": 41.9251,
+      "longitude": -87.6486
+    },
+    {
+      "key": "red_light:2404 n ashland ave",
+      "type": "red_light",
+      "name": "2404 N Ashland Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-08-29",
+      "recent_go_live": false,
+      "latitude": 41.92546,
+      "longitude": -87.66833
+    },
+    {
+      "key": "red_light:2404 n western ave",
+      "type": "red_light",
+      "name": "2404 N Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2004-04-05",
+      "recent_go_live": false,
+      "latitude": 41.92523,
+      "longitude": -87.68782
+    },
+    {
+      "key": "red_light:2406 n clark st",
+      "type": "red_light",
+      "name": "2406 N Clark St",
+      "approaches": [
+        "SEB"
+      ],
+      "go_live_date": "2006-01-29",
+      "recent_go_live": false,
+      "latitude": 41.9258,
+      "longitude": -87.6407
+    },
+    {
+      "key": "red_light:2408 n cicero ave",
+      "type": "red_light",
+      "name": "2408 N Cicero Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-06-19",
+      "recent_go_live": false,
+      "latitude": 41.92458,
+      "longitude": -87.74647
+    },
+    {
+      "key": "red_light:2409 w 55th st",
+      "type": "red_light",
+      "name": "2409 W 55th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-05-06",
+      "recent_go_live": false,
+      "latitude": 41.79378,
+      "longitude": -87.68451
+    },
+    {
+      "key": "red_light:2409 w chicago ave",
+      "type": "red_light",
+      "name": "2409 W Chicago Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-05-05",
+      "recent_go_live": false,
+      "latitude": 41.89565,
+      "longitude": -87.6873
+    },
+    {
+      "key": "red_light:2409 w lawrence ave",
+      "type": "red_light",
+      "name": "2409 W Lawrence Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-07-29",
+      "recent_go_live": false,
+      "latitude": 41.96856,
+      "longitude": -87.68937
+    },
+    {
+      "key": "red_light:2410 n central ave",
+      "type": "red_light",
+      "name": "2410 N Central Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-05-16",
+      "recent_go_live": false,
+      "latitude": 41.9243,
+      "longitude": -87.7661
+    },
+    {
+      "key": "red_light:2411 w 63rd st",
+      "type": "red_light",
+      "name": "2411 W 63rd St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-11-10",
+      "recent_go_live": false,
+      "latitude": 41.77917,
+      "longitude": -87.68406
+    },
+    {
+      "key": "red_light:2413 w north ave",
+      "type": "red_light",
+      "name": "2413 W North Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-11-24",
+      "recent_go_live": false,
+      "latitude": 41.9102,
+      "longitude": -87.68775
+    },
+    {
+      "key": "red_light:2415 w addison st",
+      "type": "red_light",
+      "name": "2415 W Addison St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-05-16",
+      "recent_go_live": false,
+      "latitude": 41.9467,
+      "longitude": -87.6886
+    },
+    {
+      "key": "red_light:2425 w cermak rd",
+      "type": "red_light",
+      "name": "2425 W Cermak Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-12-27",
+      "recent_go_live": false,
+      "latitude": 41.85195,
+      "longitude": -87.68614
+    },
+    {
+      "key": "red_light:2446 n damen ave",
+      "type": "red_light",
+      "name": "2446 N Damen Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2018-01-20",
+      "recent_go_live": false,
+      "latitude": 41.9261,
+      "longitude": -87.67801
+    },
+    {
+      "key": "red_light:25 n cicero ave",
+      "type": "red_light",
+      "name": "25 N Cicero Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-06-12",
+      "recent_go_live": false,
+      "latitude": 41.88157,
+      "longitude": -87.74521
+    },
+    {
+      "key": "red_light:2552 s kedzie ave",
+      "type": "red_light",
+      "name": "2552 S Kedzie Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2010-10-31",
+      "recent_go_live": false,
+      "latitude": 41.84479,
+      "longitude": -87.70516
+    },
+    {
+      "key": "red_light:2609 s kedzie ave",
+      "type": "red_light",
+      "name": "2609 S Kedzie Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2010-10-30",
+      "recent_go_live": false,
+      "latitude": 41.84408,
+      "longitude": -87.70494
+    },
+    {
+      "key": "red_light:269 n hamlin ave",
+      "type": "red_light",
+      "name": "269 N Hamlin Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-05-28",
+      "recent_go_live": false,
+      "latitude": 41.88494,
+      "longitude": -87.72081
+    },
+    {
+      "key": "red_light:2743 n western ave",
+      "type": "red_light",
+      "name": "2743 N Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-02-28",
+      "recent_go_live": false,
+      "latitude": 41.93181,
+      "longitude": -87.68775
+    },
+    {
+      "key": "red_light:2755 n california ave",
+      "type": "red_light",
+      "name": "2755 N California Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-07-16",
+      "recent_go_live": false,
+      "latitude": 41.93184,
+      "longitude": -87.6975
+    },
+    {
+      "key": "red_light:2782 w diversey ave",
+      "type": "red_light",
+      "name": "2782 W Diversey Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-10-03",
+      "recent_go_live": false,
+      "latitude": 41.93221,
+      "longitude": -87.69716
+    },
+    {
+      "key": "red_light:2782 w irving park rd",
+      "type": "red_light",
+      "name": "2782 W Irving Park Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-02-02",
+      "recent_go_live": false,
+      "latitude": 41.9541,
+      "longitude": -87.69782
+    },
+    {
+      "key": "red_light:2783 n kimball ave",
+      "type": "red_light",
+      "name": "2783 N Kimball Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-06-26",
+      "recent_go_live": false,
+      "latitude": 41.9317,
+      "longitude": -87.7122
+    },
+    {
+      "key": "red_light:2785 n cicero ave",
+      "type": "red_light",
+      "name": "2785 N Cicero Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-12-26",
+      "recent_go_live": false,
+      "latitude": 41.93125,
+      "longitude": -87.74643
+    },
+    {
+      "key": "red_light:2801 w peterson ave",
+      "type": "red_light",
+      "name": "2801 W Peterson Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-08-24",
+      "recent_go_live": false,
+      "latitude": 41.99032,
+      "longitude": -87.6998
+    },
+    {
+      "key": "red_light:2805 w devon ave",
+      "type": "red_light",
+      "name": "2805 W Devon Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-08-23",
+      "recent_go_live": false,
+      "latitude": 41.99746,
+      "longitude": -87.7
+    },
+    {
+      "key": "red_light:2806 n central ave",
+      "type": "red_light",
+      "name": "2806 N Central Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2010-02-09",
+      "recent_go_live": false,
+      "latitude": 41.93157,
+      "longitude": -87.76637
+    },
+    {
+      "key": "red_light:2807 w irving park rd",
+      "type": "red_light",
+      "name": "2807 W Irving Park Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-02-02",
+      "recent_go_live": false,
+      "latitude": 41.95388,
+      "longitude": -87.69863
+    },
+    {
+      "key": "red_light:2810 n pulaski rd",
+      "type": "red_light",
+      "name": "2810 N Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-06-27",
+      "recent_go_live": false,
+      "latitude": 41.9321,
+      "longitude": -87.7271
+    },
+    {
+      "key": "red_light:2811 w diversey ave",
+      "type": "red_light",
+      "name": "2811 W Diversey Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-10-02",
+      "recent_go_live": false,
+      "latitude": 41.93203,
+      "longitude": -87.69798
+    },
+    {
+      "key": "red_light:2816 n damen ave",
+      "type": "red_light",
+      "name": "2816 N Damen Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-10-16",
+      "recent_go_live": false,
+      "latitude": 41.93269,
+      "longitude": -87.6782
+    },
+    {
+      "key": "red_light:2980 w chicago ave",
+      "type": "red_light",
+      "name": "2980 W Chicago Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-10-18",
+      "recent_go_live": false,
+      "latitude": 41.8957,
+      "longitude": -87.7018
+    },
+    {
+      "key": "red_light:3 s halsted st",
+      "type": "red_light",
+      "name": "3 S Halsted St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-06-11",
+      "recent_go_live": false,
+      "latitude": 41.8815,
+      "longitude": -87.64725
+    },
+    {
+      "key": "red_light:300 n hamlin ave",
+      "type": "red_light",
+      "name": "300 N Hamlin Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-05-29",
+      "recent_go_live": false,
+      "latitude": 41.8855,
+      "longitude": -87.72105
+    },
+    {
+      "key": "red_light:3084 s kedzie ave",
+      "type": "red_light",
+      "name": "3084 S Kedzie Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-05-20",
+      "recent_go_live": false,
+      "latitude": 41.83753,
+      "longitude": -87.70493
+    },
+    {
+      "key": "red_light:31 w 87th st",
+      "type": "red_light",
+      "name": "31 W 87th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-08-29",
+      "recent_go_live": false,
+      "latitude": 41.73613,
+      "longitude": -87.62585
+    },
+    {
+      "key": "red_light:3103 s martin luther king dr",
+      "type": "red_light",
+      "name": "3103 S Martin Luther King Dr",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-06-19",
+      "recent_go_live": false,
+      "latitude": 41.83813,
+      "longitude": -87.61723
+    },
+    {
+      "key": "red_light:311 s michigan ave",
+      "type": "red_light",
+      "name": "311 S Michigan Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2018-02-17",
+      "recent_go_live": false,
+      "latitude": 41.87795,
+      "longitude": -87.62412
+    },
+    {
+      "key": "red_light:3133 n harlem ave",
+      "type": "red_light",
+      "name": "3133 N Harlem Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-06-27",
+      "recent_go_live": false,
+      "latitude": 41.93764,
+      "longitude": -87.80663
+    },
+    {
+      "key": "red_light:3134 w armitage ave",
+      "type": "red_light",
+      "name": "3134 W Armitage Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-05-29",
+      "recent_go_live": false,
+      "latitude": 41.91749,
+      "longitude": -87.70657
+    },
+    {
+      "key": "red_light:3141 n kedzie ave",
+      "type": "red_light",
+      "name": "3141 N Kedzie Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-02-25",
+      "recent_go_live": false,
+      "latitude": 41.9389,
+      "longitude": -87.70738
+    },
+    {
+      "key": "red_light:3152 w 47th st",
+      "type": "red_light",
+      "name": "3152 W 47th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-03-28",
+      "recent_go_live": false,
+      "latitude": 41.80821,
+      "longitude": -87.70362
+    },
+    {
+      "key": "red_light:3154 w 63rd st",
+      "type": "red_light",
+      "name": "3154 W 63rd St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-11-24",
+      "recent_go_live": false,
+      "latitude": 41.77907,
+      "longitude": -87.70275
+    },
+    {
+      "key": "red_light:3182 w 71st st",
+      "type": "red_light",
+      "name": "3182 W 71st St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-09-15",
+      "recent_go_live": false,
+      "latitude": 41.76449,
+      "longitude": -87.70238
+    },
+    {
+      "key": "red_light:3190 w 31st st",
+      "type": "red_light",
+      "name": "3190 W 31st St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-05-21",
+      "recent_go_live": false,
+      "latitude": 41.83732,
+      "longitude": -87.70445
+    },
+    {
+      "key": "red_light:3201 w belmont",
+      "type": "red_light",
+      "name": "3201 W Belmont",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-06-05",
+      "recent_go_live": false,
+      "latitude": 41.93924,
+      "longitude": -87.70795
+    },
+    {
+      "key": "red_light:3202 n kedzie ave",
+      "type": "red_light",
+      "name": "3202 N Kedzie Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-02-26",
+      "recent_go_live": false,
+      "latitude": 41.93968,
+      "longitude": -87.70779
+    },
+    {
+      "key": "red_light:3204 n pulaski rd",
+      "type": "red_light",
+      "name": "3204 N Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-06-06",
+      "recent_go_live": false,
+      "latitude": 41.93929,
+      "longitude": -87.7273
+    },
+    {
+      "key": "red_light:3206 n central ave",
+      "type": "red_light",
+      "name": "3206 N Central Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2006-01-29",
+      "recent_go_live": false,
+      "latitude": 41.93886,
+      "longitude": -87.76663
+    },
+    {
+      "key": "red_light:3209 w 55th st",
+      "type": "red_light",
+      "name": "3209 W 55th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-05-20",
+      "recent_go_live": false,
+      "latitude": 41.79343,
+      "longitude": -87.70393
+    },
+    {
+      "key": "red_light:3210 n lake shore dr",
+      "type": "red_light",
+      "name": "3210 N Lake Shore Dr",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-10-16",
+      "recent_go_live": false,
+      "latitude": 41.9406,
+      "longitude": -87.6391
+    },
+    {
+      "key": "red_light:3215 w 79th st",
+      "type": "red_light",
+      "name": "3215 W 79th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2006-01-08",
+      "recent_go_live": false,
+      "latitude": 41.74968,
+      "longitude": -87.70272
+    },
+    {
+      "key": "red_light:3241 w addison st",
+      "type": "red_light",
+      "name": "3241 W Addison St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-10-15",
+      "recent_go_live": false,
+      "latitude": 41.94653,
+      "longitude": -87.70919
+    },
+    {
+      "key": "red_light:3401 w diversey ave",
+      "type": "red_light",
+      "name": "3401 W Diversey Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-08-09",
+      "recent_go_live": false,
+      "latitude": 41.9319,
+      "longitude": -87.71258
+    },
+    {
+      "key": "red_light:3409 w north ave",
+      "type": "red_light",
+      "name": "3409 W North Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-10-22",
+      "recent_go_live": false,
+      "latitude": 41.90994,
+      "longitude": -87.71234
+    },
+    {
+      "key": "red_light:342 s western ave",
+      "type": "red_light",
+      "name": "342 S Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-05-26",
+      "recent_go_live": false,
+      "latitude": 41.8763,
+      "longitude": -87.68649
+    },
+    {
+      "key": "red_light:3452 s western ave",
+      "type": "red_light",
+      "name": "3452 S Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2004-10-09",
+      "recent_go_live": false,
+      "latitude": 41.83056,
+      "longitude": -87.68517
+    },
+    {
+      "key": "red_light:349 n la salle dr",
+      "type": "red_light",
+      "name": "349 N La Salle Dr",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-04-27",
+      "recent_go_live": false,
+      "latitude": 41.88892,
+      "longitude": -87.63233
+    },
+    {
+      "key": "red_light:3517 s western ave",
+      "type": "red_light",
+      "name": "3517 S Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-10-08",
+      "recent_go_live": false,
+      "latitude": 41.83,
+      "longitude": -87.6849
+    },
+    {
+      "key": "red_light:3541 n cicero ave",
+      "type": "red_light",
+      "name": "3541 N Cicero Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2010-11-12",
+      "recent_go_live": false,
+      "latitude": 41.94586,
+      "longitude": -87.74691
+    },
+    {
+      "key": "red_light:3553 n harlem ave",
+      "type": "red_light",
+      "name": "3553 N Harlem Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-08-10",
+      "recent_go_live": false,
+      "latitude": 41.94499,
+      "longitude": -87.80689
+    },
+    {
+      "key": "red_light:3563 n western ave",
+      "type": "red_light",
+      "name": "3563 N Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2006-02-23",
+      "recent_go_live": false,
+      "latitude": 41.94645,
+      "longitude": -87.68811
+    },
+    {
+      "key": "red_light:3577 n austin ave",
+      "type": "red_light",
+      "name": "3577 N Austin Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-06-05",
+      "recent_go_live": false,
+      "latitude": 41.94549,
+      "longitude": -87.77639
+    },
+    {
+      "key": "red_light:3602 n central ave",
+      "type": "red_light",
+      "name": "3602 N Central Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2006-02-24",
+      "recent_go_live": false,
+      "latitude": 41.9461,
+      "longitude": -87.7669
+    },
+    {
+      "key": "red_light:3608 n cicero ave",
+      "type": "red_light",
+      "name": "3608 N Cicero Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2010-11-13",
+      "recent_go_live": false,
+      "latitude": 41.94641,
+      "longitude": -87.74721
+    },
+    {
+      "key": "red_light:3616 n elston ave",
+      "type": "red_light",
+      "name": "3616 N Elston Ave",
+      "approaches": [
+        "SEB"
+      ],
+      "go_live_date": "2008-07-29",
+      "recent_go_live": false,
+      "latitude": 41.9468,
+      "longitude": -87.7093
+    },
+    {
+      "key": "red_light:3647 w irving park rd",
+      "type": "red_light",
+      "name": "3647 W Irving Park Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-07-15",
+      "recent_go_live": false,
+      "latitude": 41.95366,
+      "longitude": -87.71969
+    },
+    {
+      "key": "red_light:371 e 31st st",
+      "type": "red_light",
+      "name": "371 E 31st St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-06-20",
+      "recent_go_live": false,
+      "latitude": 41.83834,
+      "longitude": -87.61787
+    },
+    {
+      "key": "red_light:373 w belmont ave",
+      "type": "red_light",
+      "name": "373 W Belmont Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2010-03-08",
+      "recent_go_live": false,
+      "latitude": 41.94012,
+      "longitude": -87.63902
+    },
+    {
+      "key": "red_light:380 w wacker dr",
+      "type": "red_light",
+      "name": "380 W Wacker Dr",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2018-01-20",
+      "recent_go_live": false,
+      "latitude": 41.8861,
+      "longitude": -87.6369
+    },
+    {
+      "key": "red_light:3801 w madison st",
+      "type": "red_light",
+      "name": "3801 W Madison St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-04-27",
+      "recent_go_live": false,
+      "latitude": 41.8807,
+      "longitude": -87.72119
+    },
+    {
+      "key": "red_light:3946 w 55th st",
+      "type": "red_light",
+      "name": "3946 W 55th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-11-17",
+      "recent_go_live": false,
+      "latitude": 41.79331,
+      "longitude": -87.72272
+    },
+    {
+      "key": "red_light:3946 w roosevelt rd",
+      "type": "red_light",
+      "name": "3946 W Roosevelt Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-07-15",
+      "recent_go_live": false,
+      "latitude": 41.86627,
+      "longitude": -87.72473
+    },
+    {
+      "key": "red_light:3947 n austin ave",
+      "type": "red_light",
+      "name": "3947 N Austin Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-06-27",
+      "recent_go_live": false,
+      "latitude": 41.95279,
+      "longitude": -87.77668
+    },
+    {
+      "key": "red_light:3950 w north ave",
+      "type": "red_light",
+      "name": "3950 W North Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-11-28",
+      "recent_go_live": false,
+      "latitude": 41.91002,
+      "longitude": -87.72595
+    },
+    {
+      "key": "red_light:3952 w armitage ave",
+      "type": "red_light",
+      "name": "3952 W Armitage Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-11-23",
+      "recent_go_live": false,
+      "latitude": 41.91726,
+      "longitude": -87.72621
+    },
+    {
+      "key": "red_light:3953 n ashland ave",
+      "type": "red_light",
+      "name": "3953 N Ashland Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-08-23",
+      "recent_go_live": false,
+      "latitude": 41.95401,
+      "longitude": -87.66889
+    },
+    {
+      "key": "red_light:3954 w cermak rd",
+      "type": "red_light",
+      "name": "3954 W Cermak Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-10-09",
+      "recent_go_live": false,
+      "latitude": 41.85172,
+      "longitude": -87.72434
+    },
+    {
+      "key": "red_light:3960 w 79th st",
+      "type": "red_light",
+      "name": "3960 W 79th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-09-15",
+      "recent_go_live": false,
+      "latitude": 41.74961,
+      "longitude": -87.72139
+    },
+    {
+      "key": "red_light:3960 w irving park rd",
+      "type": "red_light",
+      "name": "3960 W Irving Park Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-06-25",
+      "recent_go_live": false,
+      "latitude": 41.95379,
+      "longitude": -87.72723
+    },
+    {
+      "key": "red_light:3965 n clark st",
+      "type": "red_light",
+      "name": "3965 N Clark St",
+      "approaches": [
+        "NWB"
+      ],
+      "go_live_date": "2008-07-19",
+      "recent_go_live": false,
+      "latitude": 41.9541,
+      "longitude": -87.662
+    },
+    {
+      "key": "red_light:3970 w foster ave",
+      "type": "red_light",
+      "name": "3970 W Foster Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-10-16",
+      "recent_go_live": false,
+      "latitude": 41.97562,
+      "longitude": -87.72784
+    },
+    {
+      "key": "red_light:3970 w fullerton ave",
+      "type": "red_light",
+      "name": "3970 W Fullerton Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-06-26",
+      "recent_go_live": false,
+      "latitude": 41.92461,
+      "longitude": -87.7264
+    },
+    {
+      "key": "red_light:4 e 75th st",
+      "type": "red_light",
+      "name": "4 E 75th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-08-26",
+      "recent_go_live": false,
+      "latitude": 41.7583,
+      "longitude": -87.6243
+    },
+    {
+      "key": "red_light:4001 w belmont ave",
+      "type": "red_light",
+      "name": "4001 W Belmont Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-06-26",
+      "recent_go_live": false,
+      "latitude": 41.93901,
+      "longitude": -87.72757
+    },
+    {
+      "key": "red_light:4005 w lawrence ave",
+      "type": "red_light",
+      "name": "4005 W Lawrence Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-07-29",
+      "recent_go_live": false,
+      "latitude": 41.96819,
+      "longitude": -87.72843
+    },
+    {
+      "key": "red_light:4007 w armitage ave",
+      "type": "red_light",
+      "name": "4007 W Armitage Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-05-29",
+      "recent_go_live": false,
+      "latitude": 41.91709,
+      "longitude": -87.72694
+    },
+    {
+      "key": "red_light:4009 w 63rd st",
+      "type": "red_light",
+      "name": "4009 W 63rd St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-03-29",
+      "recent_go_live": false,
+      "latitude": 41.77858,
+      "longitude": -87.72322
+    },
+    {
+      "key": "red_light:4010 n central ave",
+      "type": "red_light",
+      "name": "4010 N Central Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-06-27",
+      "recent_go_live": false,
+      "latitude": 41.95356,
+      "longitude": -87.76712
+    },
+    {
+      "key": "red_light:4010 n pulaski rd",
+      "type": "red_light",
+      "name": "4010 N Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-05-17",
+      "recent_go_live": false,
+      "latitude": 41.95402,
+      "longitude": -87.72774
+    },
+    {
+      "key": "red_light:4011 w chicago ave",
+      "type": "red_light",
+      "name": "4011 W Chicago Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2010-02-18",
+      "recent_go_live": false,
+      "latitude": 41.89527,
+      "longitude": -87.72647
+    },
+    {
+      "key": "red_light:4011 w diversey ave",
+      "type": "red_light",
+      "name": "4011 W Diversey Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-06-28",
+      "recent_go_live": false,
+      "latitude": 41.93171,
+      "longitude": -87.7274
+    },
+    {
+      "key": "red_light:4020 n elston ave",
+      "type": "red_light",
+      "name": "4020 N Elston Ave",
+      "approaches": [
+        "SEB"
+      ],
+      "go_live_date": "2006-02-15",
+      "recent_go_live": false,
+      "latitude": 41.954,
+      "longitude": -87.7198
+    },
+    {
+      "key": "red_light:4174 s cicero ave",
+      "type": "red_light",
+      "name": "4174 S Cicero Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-04-27",
+      "recent_go_live": false,
+      "latitude": 41.81703,
+      "longitude": -87.74361
+    },
+    {
+      "key": "red_light:4213 s cicero ave",
+      "type": "red_light",
+      "name": "4213 S Cicero Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-04-26",
+      "recent_go_live": false,
+      "latitude": 41.8165,
+      "longitude": -87.7432
+    },
+    {
+      "key": "red_light:4353 n western ave",
+      "type": "red_light",
+      "name": "4353 N Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-08-24",
+      "recent_go_live": false,
+      "latitude": 41.96106,
+      "longitude": -87.68855
+    },
+    {
+      "key": "red_light:4361 n milwaukee ave",
+      "type": "red_light",
+      "name": "4361 N Milwaukee Ave",
+      "approaches": [
+        "NWB"
+      ],
+      "go_live_date": "2008-10-18",
+      "recent_go_live": false,
+      "latitude": 41.9604,
+      "longitude": -87.7542
+    },
+    {
+      "key": "red_light:4401 w ogden ave",
+      "type": "red_light",
+      "name": "4401 W Ogden Ave",
+      "approaches": [
+        "NEB"
+      ],
+      "go_live_date": "2008-05-21",
+      "recent_go_live": false,
+      "latitude": 41.84749,
+      "longitude": -87.7348
+    },
+    {
+      "key": "red_light:4401 w roosevelt rd",
+      "type": "red_light",
+      "name": "4401 W Roosevelt Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2004-03-16",
+      "recent_go_live": false,
+      "latitude": 41.86595,
+      "longitude": -87.7353
+    },
+    {
+      "key": "red_light:4410 w grand ave",
+      "type": "red_light",
+      "name": "4410 W Grand Ave",
+      "approaches": [
+        "SEB"
+      ],
+      "go_live_date": "2004-03-09",
+      "recent_go_live": false,
+      "latitude": 41.91009,
+      "longitude": -87.73655
+    },
+    {
+      "key": "red_light:4413 w north ave",
+      "type": "red_light",
+      "name": "4413 W North Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2004-03-09",
+      "recent_go_live": false,
+      "latitude": 41.90959,
+      "longitude": -87.7366
+    },
+    {
+      "key": "red_light:4440 w lawrence ave",
+      "type": "red_light",
+      "name": "4440 W Lawrence Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-07-29",
+      "recent_go_live": false,
+      "latitude": 41.96821,
+      "longitude": -87.73975
+    },
+    {
+      "key": "red_light:4644 s cicero ave",
+      "type": "red_light",
+      "name": "4644 S Cicero Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-03-28",
+      "recent_go_live": false,
+      "latitude": 41.808,
+      "longitude": -87.74334
+    },
+    {
+      "key": "red_light:4650 w irving park rd",
+      "type": "red_light",
+      "name": "4650 W Irving Park Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2017-07-08",
+      "recent_go_live": false,
+      "latitude": 41.95355,
+      "longitude": -87.74422
+    },
+    {
+      "key": "red_light:4653 w irving park rd",
+      "type": "red_light",
+      "name": "4653 W Irving Park Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2017-07-08",
+      "recent_go_live": false,
+      "latitude": 41.95336,
+      "longitude": -87.74506
+    },
+    {
+      "key": "red_light:4656 s western ave",
+      "type": "red_light",
+      "name": "4656 S Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2004-11-27",
+      "recent_go_live": false,
+      "latitude": 41.80873,
+      "longitude": -87.68457
+    },
+    {
+      "key": "red_light:466 n central ave",
+      "type": "red_light",
+      "name": "466 N Central Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-10-03",
+      "recent_go_live": false,
+      "latitude": 41.888,
+      "longitude": -87.7652
+    },
+    {
+      "key": "red_light:4701 s western ave",
+      "type": "red_light",
+      "name": "4701 S Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-11-27",
+      "recent_go_live": false,
+      "latitude": 41.80813,
+      "longitude": -87.6843
+    },
+    {
+      "key": "red_light:4707 s kedzie ave",
+      "type": "red_light",
+      "name": "4707 S Kedzie Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-03-27",
+      "recent_go_live": false,
+      "latitude": 41.80782,
+      "longitude": -87.70386
+    },
+    {
+      "key": "red_light:4750 w 47th st",
+      "type": "red_light",
+      "name": "4750 W 47th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-03-29",
+      "recent_go_live": false,
+      "latitude": 41.80774,
+      "longitude": -87.74265
+    },
+    {
+      "key": "red_light:4750 w fullerton ave",
+      "type": "red_light",
+      "name": "4750 W Fullerton Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-06-20",
+      "recent_go_live": false,
+      "latitude": 41.92438,
+      "longitude": -87.74589
+    },
+    {
+      "key": "red_light:4750 w peterson ave",
+      "type": "red_light",
+      "name": "4750 W Peterson Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-06-26",
+      "recent_go_live": false,
+      "latitude": 41.99004,
+      "longitude": -87.74786
+    },
+    {
+      "key": "red_light:4754 w north ave",
+      "type": "red_light",
+      "name": "4754 W North Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-05-29",
+      "recent_go_live": false,
+      "latitude": 41.90976,
+      "longitude": -87.74565
+    },
+    {
+      "key": "red_light:4775 n cicero ave",
+      "type": "red_light",
+      "name": "4775 N Cicero Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-10-30",
+      "recent_go_live": false,
+      "latitude": 41.96769,
+      "longitude": -87.74762
+    },
+    {
+      "key": "red_light:4776 w diversey ave",
+      "type": "red_light",
+      "name": "4776 W Diversey Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-12-27",
+      "recent_go_live": false,
+      "latitude": 41.93163,
+      "longitude": -87.74613
+    },
+    {
+      "key": "red_light:4791 n elston ave",
+      "type": "red_light",
+      "name": "4791 N Elston Ave",
+      "approaches": [
+        "NWB"
+      ],
+      "go_live_date": "2009-08-16",
+      "recent_go_live": false,
+      "latitude": 41.9679,
+      "longitude": -87.7397
+    },
+    {
+      "key": "red_light:4801 w north ave",
+      "type": "red_light",
+      "name": "4801 W North Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-05-29",
+      "recent_go_live": false,
+      "latitude": 41.90949,
+      "longitude": -87.74658
+    },
+    {
+      "key": "red_light:4804 n ashland ave",
+      "type": "red_light",
+      "name": "4804 N Ashland Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-08-24",
+      "recent_go_live": false,
+      "latitude": 41.96918,
+      "longitude": -87.66959
+    },
+    {
+      "key": "red_light:4804 n western ave",
+      "type": "red_light",
+      "name": "4804 N Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-07-28",
+      "recent_go_live": false,
+      "latitude": 41.96884,
+      "longitude": -87.68908
+    },
+    {
+      "key": "red_light:4805 w chicago ave",
+      "type": "red_light",
+      "name": "4805 W Chicago Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-07-20",
+      "recent_go_live": false,
+      "latitude": 41.89489,
+      "longitude": -87.74611
+    },
+    {
+      "key": "red_light:4807 w armitage ave",
+      "type": "red_light",
+      "name": "4807 W Armitage Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-11-12",
+      "recent_go_live": false,
+      "latitude": 41.91684,
+      "longitude": -87.74652
+    },
+    {
+      "key": "red_light:4809 w harrison st",
+      "type": "red_light",
+      "name": "4809 W Harrison St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-11-17",
+      "recent_go_live": false,
+      "latitude": 41.87304,
+      "longitude": -87.74544
+    },
+    {
+      "key": "red_light:4810 n cicero ave",
+      "type": "red_light",
+      "name": "4810 N Cicero Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2004-10-31",
+      "recent_go_live": false,
+      "latitude": 41.96834,
+      "longitude": -87.74777
+    },
+    {
+      "key": "red_light:4812 n pulaski rd",
+      "type": "red_light",
+      "name": "4812 N Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-07-28",
+      "recent_go_live": false,
+      "latitude": 41.96854,
+      "longitude": -87.72815
+    },
+    {
+      "key": "red_light:489 n columbus dr",
+      "type": "red_light",
+      "name": "489 N Columbus Dr",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2010-10-26",
+      "recent_go_live": false,
+      "latitude": 41.89078,
+      "longitude": -87.62006
+    },
+    {
+      "key": "red_light:498 n columbus dr",
+      "type": "red_light",
+      "name": "498 N Columbus Dr",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2010-10-26",
+      "recent_go_live": false,
+      "latitude": 41.89135,
+      "longitude": -87.6204
+    },
+    {
+      "key": "red_light:4989 s archer ave",
+      "type": "red_light",
+      "name": "4989 S Archer Ave",
+      "approaches": [
+        "NEB"
+      ],
+      "go_live_date": "2007-10-28",
+      "recent_go_live": false,
+      "latitude": 41.8019,
+      "longitude": -87.7238
+    },
+    {
+      "key": "red_light:4996 s archer ave",
+      "type": "red_light",
+      "name": "4996 S Archer Ave",
+      "approaches": [
+        "SWB"
+      ],
+      "go_live_date": "2007-10-29",
+      "recent_go_live": false,
+      "latitude": 41.8027,
+      "longitude": -87.723
+    },
+    {
+      "key": "red_light:5 s ashland ave",
+      "type": "red_light",
+      "name": "5 S Ashland Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-03-03",
+      "recent_go_live": false,
+      "latitude": 41.88122,
+      "longitude": -87.66663
+    },
+    {
+      "key": "red_light:5040 w montrose ave",
+      "type": "red_light",
+      "name": "5040 W Montrose Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-10-19",
+      "recent_go_live": false,
+      "latitude": 41.96072,
+      "longitude": -87.75405
+    },
+    {
+      "key": "red_light:514 s cicero ave",
+      "type": "red_light",
+      "name": "514 S Cicero Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-11-16",
+      "recent_go_live": false,
+      "latitude": 41.8735,
+      "longitude": -87.74514
+    },
+    {
+      "key": "red_light:5146 w madison st",
+      "type": "red_light",
+      "name": "5146 W Madison St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2011-05-09",
+      "recent_go_live": false,
+      "latitude": 41.88051,
+      "longitude": -87.7546
+    },
+    {
+      "key": "red_light:5147 n broadway st",
+      "type": "red_light",
+      "name": "5147 N Broadway St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2007-10-15",
+      "recent_go_live": false,
+      "latitude": 41.97603,
+      "longitude": -87.65974
+    },
+    {
+      "key": "red_light:5148 irving park rd",
+      "type": "red_light",
+      "name": "5148 Irving Park Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-06-26",
+      "recent_go_live": false,
+      "latitude": 41.95343,
+      "longitude": -87.7567
+    },
+    {
+      "key": "red_light:5152 w fullerton ave",
+      "type": "red_light",
+      "name": "5152 W Fullerton Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-02-27",
+      "recent_go_live": false,
+      "latitude": 41.92425,
+      "longitude": -87.75576
+    },
+    {
+      "key": "red_light:5155 n nagle ave",
+      "type": "red_light",
+      "name": "5155 N Nagle Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-10-11",
+      "recent_go_live": false,
+      "latitude": 41.97542,
+      "longitude": -87.78779
+    },
+    {
+      "key": "red_light:5201 w madison st",
+      "type": "red_light",
+      "name": "5201 W Madison St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2011-05-09",
+      "recent_go_live": false,
+      "latitude": 41.88025,
+      "longitude": -87.75546
+    },
+    {
+      "key": "red_light:5204 n sheridan rd",
+      "type": "red_light",
+      "name": "5204 N Sheridan Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-01-23",
+      "recent_go_live": false,
+      "latitude": 41.97667,
+      "longitude": -87.65508
+    },
+    {
+      "key": "red_light:5205 w irving park rd",
+      "type": "red_light",
+      "name": "5205 W Irving Park Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-06-25",
+      "recent_go_live": false,
+      "latitude": 41.95318,
+      "longitude": -87.75754
+    },
+    {
+      "key": "red_light:5206 n western ave",
+      "type": "red_light",
+      "name": "5206 N Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-06-02",
+      "recent_go_live": false,
+      "latitude": 41.97619,
+      "longitude": -87.68933
+    },
+    {
+      "key": "red_light:5207 s cicero ave",
+      "type": "red_light",
+      "name": "5207 S Cicero Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2007-11-10",
+      "recent_go_live": false,
+      "latitude": 41.79839,
+      "longitude": -87.74271
+    },
+    {
+      "key": "red_light:5210 n pulaski rd",
+      "type": "red_light",
+      "name": "5210 N Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-10-16",
+      "recent_go_live": false,
+      "latitude": 41.9757,
+      "longitude": -87.72835
+    },
+    {
+      "key": "red_light:5242 n northwest hwy",
+      "type": "red_light",
+      "name": "5242 N Northwest Hwy",
+      "approaches": [
+        "SEB"
+      ],
+      "go_live_date": "2018-01-23",
+      "recent_go_live": false,
+      "latitude": 41.9759,
+      "longitude": -87.7698
+    },
+    {
+      "key": "red_light:5272 n central ave",
+      "type": "red_light",
+      "name": "5272 N Central Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2018-01-21",
+      "recent_go_live": false,
+      "latitude": 41.97706,
+      "longitude": -87.7685
+    },
+    {
+      "key": "red_light:5310 n milwaukee ave",
+      "type": "red_light",
+      "name": "5310 N Milwaukee Ave",
+      "approaches": [
+        "SEB"
+      ],
+      "go_live_date": "2018-01-21",
+      "recent_go_live": false,
+      "latitude": 41.9767,
+      "longitude": -87.7688
+    },
+    {
+      "key": "red_light:5356 s archer ave",
+      "type": "red_light",
+      "name": "5356 S Archer Ave",
+      "approaches": [
+        "SWB"
+      ],
+      "go_live_date": "2007-11-11",
+      "recent_go_live": false,
+      "latitude": 41.7989,
+      "longitude": -87.7424
+    },
+    {
+      "key": "red_light:5450 s pulaski rd",
+      "type": "red_light",
+      "name": "5450 S Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2004-11-16",
+      "recent_go_live": false,
+      "latitude": 41.7937,
+      "longitude": -87.72334
+    },
+    {
+      "key": "red_light:5452 s kedzie ave",
+      "type": "red_light",
+      "name": "5452 S Kedzie Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-05-20",
+      "recent_go_live": false,
+      "latitude": 41.7938,
+      "longitude": -87.70367
+    },
+    {
+      "key": "red_light:5486 s western ave",
+      "type": "red_light",
+      "name": "5486 S Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-05-05",
+      "recent_go_live": false,
+      "latitude": 41.79419,
+      "longitude": -87.68421
+    },
+    {
+      "key": "red_light:5523 s wentworth ave",
+      "type": "red_light",
+      "name": "5523 S Wentworth Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-05-05",
+      "recent_go_live": false,
+      "latitude": 41.79383,
+      "longitude": -87.63034
+    },
+    {
+      "key": "red_light:5550 w belmont ave",
+      "type": "red_light",
+      "name": "5550 W Belmont Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-06-27",
+      "recent_go_live": false,
+      "latitude": 41.93866,
+      "longitude": -87.76606
+    },
+    {
+      "key": "red_light:5550 w fullerton ave",
+      "type": "red_light",
+      "name": "5550 W Fullerton Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-05-17",
+      "recent_go_live": false,
+      "latitude": 41.92411,
+      "longitude": -87.76558
+    },
+    {
+      "key": "red_light:5564 w diversey ave",
+      "type": "red_light",
+      "name": "5564 W Diversey Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2010-01-25",
+      "recent_go_live": false,
+      "latitude": 41.93137,
+      "longitude": -87.76588
+    },
+    {
+      "key": "red_light:5601 w irving park rd",
+      "type": "red_light",
+      "name": "5601 W Irving Park Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-06-28",
+      "recent_go_live": false,
+      "latitude": 41.95307,
+      "longitude": -87.76744
+    },
+    {
+      "key": "red_light:5607 w chicago ave",
+      "type": "red_light",
+      "name": "5607 W Chicago Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2010-05-26",
+      "recent_go_live": false,
+      "latitude": 41.89477,
+      "longitude": -87.76575
+    },
+    {
+      "key": "red_light:5615 w lake st",
+      "type": "red_light",
+      "name": "5615 W Lake St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-10-02",
+      "recent_go_live": false,
+      "latitude": 41.88765,
+      "longitude": -87.76541
+    },
+    {
+      "key": "red_light:5619 w addison st",
+      "type": "red_light",
+      "name": "5619 W Addison St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2006-02-24",
+      "recent_go_live": false,
+      "latitude": 41.9458,
+      "longitude": -87.76715
+    },
+    {
+      "key": "red_light:5665 w foster ave",
+      "type": "red_light",
+      "name": "5665 W Foster Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2018-01-23",
+      "recent_go_live": false,
+      "latitude": 41.97561,
+      "longitude": -87.76988
+    },
+    {
+      "key": "red_light:5921 n clark st",
+      "type": "red_light",
+      "name": "5921 N Clark St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-07-20",
+      "recent_go_live": false,
+      "latitude": 41.98935,
+      "longitude": -87.66978
+    },
+    {
+      "key": "red_light:5948 w diversey ave",
+      "type": "red_light",
+      "name": "5948 W Diversey Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-06-16",
+      "recent_go_live": false,
+      "latitude": 41.93123,
+      "longitude": -87.77558
+    },
+    {
+      "key": "red_light:5970 n clark st",
+      "type": "red_light",
+      "name": "5970 N Clark St",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-07-21",
+      "recent_go_live": false,
+      "latitude": 41.9902,
+      "longitude": -87.67021
+    },
+    {
+      "key": "red_light:5981 n california ave",
+      "type": "red_light",
+      "name": "5981 N California Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-08-24",
+      "recent_go_live": false,
+      "latitude": 41.99013,
+      "longitude": -87.69932
+    },
+    {
+      "key": "red_light:6001 w addison st",
+      "type": "red_light",
+      "name": "6001 W Addison St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2009-06-06",
+      "recent_go_live": false,
+      "latitude": 41.9457,
+      "longitude": -87.77687
+    },
+    {
+      "key": "red_light:6003 w diversey ave",
+      "type": "red_light",
+      "name": "6003 W Diversey Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2007-06-15",
+      "recent_go_live": false,
+      "latitude": 41.93107,
+      "longitude": -87.77635
+    },
+    {
+      "key": "red_light:6009 w irving park rd",
+      "type": "red_light",
+      "name": "6009 W Irving Park Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-06-27",
+      "recent_go_live": false,
+      "latitude": 41.95299,
+      "longitude": -87.77715
+    },
+    {
+      "key": "red_light:6016 n western ave",
+      "type": "red_light",
+      "name": "6016 N Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2004-02-23",
+      "recent_go_live": false,
+      "latitude": 41.99102,
+      "longitude": -87.68986
+    },
+    {
+      "key": "red_light:6020 n cicero ave",
+      "type": "red_light",
+      "name": "6020 N Cicero Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-08-24",
+      "recent_go_live": false,
+      "latitude": 41.99016,
+      "longitude": -87.74849
+    },
+    {
+      "key": "red_light:6250 s state st",
+      "type": "red_light",
+      "name": "6250 S State St",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-11-23",
+      "recent_go_live": false,
+      "latitude": 41.78026,
+      "longitude": -87.6254
+    },
+    {
+      "key": "red_light:6254 s pulaski rd",
+      "type": "red_light",
+      "name": "6254 S Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-03-28",
+      "recent_go_live": false,
+      "latitude": 41.77897,
+      "longitude": -87.72294
+    },
+    {
+      "key": "red_light:6274 s damen ave",
+      "type": "red_light",
+      "name": "6274 S Damen Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2006-01-16",
+      "recent_go_live": false,
+      "latitude": 41.77954,
+      "longitude": -87.67397
+    },
+    {
+      "key": "red_light:630 n michigan ave",
+      "type": "red_light",
+      "name": "630 N Michigan Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-11-27",
+      "recent_go_live": false,
+      "latitude": 41.89368,
+      "longitude": -87.62433
+    },
+    {
+      "key": "red_light:6301 s western ave",
+      "type": "red_light",
+      "name": "6301 S Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2007-11-09",
+      "recent_go_live": false,
+      "latitude": 41.77893,
+      "longitude": -87.68351
+    },
+    {
+      "key": "red_light:6309 s damen ave",
+      "type": "red_light",
+      "name": "6309 S Damen Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2006-01-15",
+      "recent_go_live": false,
+      "latitude": 41.77903,
+      "longitude": -87.67381
+    },
+    {
+      "key": "red_light:6313 s kedzie ave",
+      "type": "red_light",
+      "name": "6313 S Kedzie Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2007-11-23",
+      "recent_go_live": false,
+      "latitude": 41.77867,
+      "longitude": -87.70302
+    },
+    {
+      "key": "red_light:6350 w irving pk rd",
+      "type": "red_light",
+      "name": "6350 W Irving Pk Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-10-12",
+      "recent_go_live": false,
+      "latitude": 41.95296,
+      "longitude": -87.78619
+    },
+    {
+      "key": "red_light:6355 n western ave",
+      "type": "red_light",
+      "name": "6355 N Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-06-27",
+      "recent_go_live": false,
+      "latitude": 41.9975,
+      "longitude": -87.6897
+    },
+    {
+      "key": "red_light:6377 n california ave",
+      "type": "red_light",
+      "name": "6377 N California Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-08-24",
+      "recent_go_live": false,
+      "latitude": 41.9973,
+      "longitude": -87.69954
+    },
+    {
+      "key": "red_light:6378 w foster ave",
+      "type": "red_light",
+      "name": "6378 W Foster Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-10-12",
+      "recent_go_live": false,
+      "latitude": 41.97572,
+      "longitude": -87.78749
+    },
+    {
+      "key": "red_light:6384 w fullerton ave",
+      "type": "red_light",
+      "name": "6384 W Fullerton Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-06-27",
+      "recent_go_live": false,
+      "latitude": 41.92381,
+      "longitude": -87.78503
+    },
+    {
+      "key": "red_light:6396 w devon ave",
+      "type": "red_light",
+      "name": "6396 W Devon Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-08-16",
+      "recent_go_live": false,
+      "latitude": 41.99745,
+      "longitude": -87.78737
+    },
+    {
+      "key": "red_light:6401 w fullerton ave",
+      "type": "red_light",
+      "name": "6401 W Fullerton Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2006-02-22",
+      "recent_go_live": false,
+      "latitude": 41.92355,
+      "longitude": -87.78583
+    },
+    {
+      "key": "red_light:6401 w irving pk rd",
+      "type": "red_light",
+      "name": "6401 W Irving Pk Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2004-10-11",
+      "recent_go_live": false,
+      "latitude": 41.95289,
+      "longitude": -87.78703
+    },
+    {
+      "key": "red_light:6404 n sheridan rd",
+      "type": "red_light",
+      "name": "6404 N Sheridan Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-10-16",
+      "recent_go_live": false,
+      "latitude": 41.9985,
+      "longitude": -87.66076
+    },
+    {
+      "key": "red_light:6408 n western ave",
+      "type": "red_light",
+      "name": "6408 N Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-06-18",
+      "recent_go_live": false,
+      "latitude": 41.99806,
+      "longitude": -87.69007
+    },
+    {
+      "key": "red_light:6410 n milwaukee ave",
+      "type": "red_light",
+      "name": "6410 N Milwaukee Ave",
+      "approaches": [
+        "SEB"
+      ],
+      "go_live_date": "2007-06-25",
+      "recent_go_live": false,
+      "latitude": 41.9976,
+      "longitude": -87.7883
+    },
+    {
+      "key": "red_light:644 roosevelt rd",
+      "type": "red_light",
+      "name": "644 Roosevelt Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-11-28",
+      "recent_go_live": false,
+      "latitude": 41.86737,
+      "longitude": -87.6387
+    },
+    {
+      "key": "red_light:6678 s western ave",
+      "type": "red_light",
+      "name": "6678 S Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-05-29",
+      "recent_go_live": false,
+      "latitude": 41.77225,
+      "longitude": -87.68358
+    },
+    {
+      "key": "red_light:6715 s cornell dr",
+      "type": "red_light",
+      "name": "6715 S Cornell Dr",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-10-19",
+      "recent_go_live": false,
+      "latitude": 41.7731,
+      "longitude": -87.5859
+    },
+    {
+      "key": "red_light:6717 s stony island ave",
+      "type": "red_light",
+      "name": "6717 S Stony Island Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-10-18",
+      "recent_go_live": false,
+      "latitude": 41.773,
+      "longitude": -87.5862
+    },
+    {
+      "key": "red_light:7050 s cottage grove ave",
+      "type": "red_light",
+      "name": "7050 S Cottage Grove Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-04-28",
+      "recent_go_live": false,
+      "latitude": 41.7663,
+      "longitude": -87.6057
+    },
+    {
+      "key": "red_light:7070 s kedzie ave",
+      "type": "red_light",
+      "name": "7070 S Kedzie Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-09-15",
+      "recent_go_live": false,
+      "latitude": 41.76468,
+      "longitude": -87.70296
+    },
+    {
+      "key": "red_light:7082 s south chicago ave",
+      "type": "red_light",
+      "name": "7082 S South Chicago Ave",
+      "approaches": [
+        "SEB"
+      ],
+      "go_live_date": "2008-04-27",
+      "recent_go_live": false,
+      "latitude": 41.7662,
+      "longitude": -87.6062
+    },
+    {
+      "key": "red_light:7101 s ashland ave",
+      "type": "red_light",
+      "name": "7101 S Ashland Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2004-10-08",
+      "recent_go_live": false,
+      "latitude": 41.76458,
+      "longitude": -87.66362
+    },
+    {
+      "key": "red_light:7131 n western ave",
+      "type": "red_light",
+      "name": "7131 N Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-11-28",
+      "recent_go_live": false,
+      "latitude": 42.01197,
+      "longitude": -87.69008
+    },
+    {
+      "key": "red_light:7154 w belmont ave",
+      "type": "red_light",
+      "name": "7154 W Belmont Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-07-29",
+      "recent_go_live": false,
+      "latitude": 41.93809,
+      "longitude": -87.80632
+    },
+    {
+      "key": "red_light:7204 n western ave",
+      "type": "red_light",
+      "name": "7204 N Western Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-06-24",
+      "recent_go_live": false,
+      "latitude": 42.01258,
+      "longitude": -87.69041
+    },
+    {
+      "key": "red_light:7205 w addison st",
+      "type": "red_light",
+      "name": "7205 W Addison St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2006-01-28",
+      "recent_go_live": false,
+      "latitude": 41.94518,
+      "longitude": -87.80744
+    },
+    {
+      "key": "red_light:73 e jackson blvd",
+      "type": "red_light",
+      "name": "73 E Jackson Blvd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2018-02-17",
+      "recent_go_live": false,
+      "latitude": 41.87823,
+      "longitude": -87.62485
+    },
+    {
+      "key": "red_light:732 w roosevelt rd",
+      "type": "red_light",
+      "name": "732 W Roosevelt Rd",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-06-11",
+      "recent_go_live": false,
+      "latitude": 41.8673,
+      "longitude": -87.6464
+    },
+    {
+      "key": "red_light:740 w division st",
+      "type": "red_light",
+      "name": "740 W Division St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-06-26",
+      "recent_go_live": false,
+      "latitude": 41.90375,
+      "longitude": -87.64762
+    },
+    {
+      "key": "red_light:7408 w touhy ave",
+      "type": "red_light",
+      "name": "7408 W Touhy Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-11-27",
+      "recent_go_live": false,
+      "latitude": 42.01165,
+      "longitude": -87.81184
+    },
+    {
+      "key": "red_light:7427 w touhy ave",
+      "type": "red_light",
+      "name": "7427 W Touhy Ave",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-07-28",
+      "recent_go_live": false,
+      "latitude": 42.01149,
+      "longitude": -87.81262
+    },
+    {
+      "key": "red_light:744 w fullerton ave",
+      "type": "red_light",
+      "name": "744 W Fullerton Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2009-07-14",
+      "recent_go_live": false,
+      "latitude": 41.9255,
+      "longitude": -87.6483
+    },
+    {
+      "key": "red_light:750 w north ave",
+      "type": "red_light",
+      "name": "750 W North Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2007-10-22",
+      "recent_go_live": false,
+      "latitude": 41.91101,
+      "longitude": -87.64792
+    },
+    {
+      "key": "red_light:7501 s state st",
+      "type": "red_light",
+      "name": "7501 S State St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-08-26",
+      "recent_go_live": false,
+      "latitude": 41.7579,
+      "longitude": -87.6249
+    },
+    {
+      "key": "red_light:753 n cicero ave",
+      "type": "red_light",
+      "name": "753 N Cicero Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-07-19",
+      "recent_go_live": false,
+      "latitude": 41.89467,
+      "longitude": -87.7457
+    },
+    {
+      "key": "red_light:758 w 111th st",
+      "type": "red_light",
+      "name": "758 W 111th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2005-12-30",
+      "recent_go_live": false,
+      "latitude": 41.69244,
+      "longitude": -87.64192
+    },
+    {
+      "key": "red_light:7598 s stony island ave",
+      "type": "red_light",
+      "name": "7598 S Stony Island Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-11-28",
+      "recent_go_live": false,
+      "latitude": 41.75717,
+      "longitude": -87.58617
+    },
+    {
+      "key": "red_light:7609 s stony island ave",
+      "type": "red_light",
+      "name": "7609 S Stony Island Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-11-27",
+      "recent_go_live": false,
+      "latitude": 41.75673,
+      "longitude": -87.58556
+    },
+    {
+      "key": "red_light:768 w 119th st",
+      "type": "red_light",
+      "name": "768 W 119th St",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2004-10-31",
+      "recent_go_live": false,
+      "latitude": 41.67789,
+      "longitude": -87.64154
+    },
+    {
+      "key": "red_light:771 n sacramento blvd",
+      "type": "red_light",
+      "name": "771 N Sacramento Blvd",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-10-17",
+      "recent_go_live": false,
+      "latitude": 41.89529,
+      "longitude": -87.70209
+    },
+    {
+      "key": "red_light:7850 s stony island ave",
+      "type": "red_light",
+      "name": "7850 S Stony Island Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-05-05",
+      "recent_go_live": false,
+      "latitude": 41.75203,
+      "longitude": -87.5859
+    },
+    {
+      "key": "red_light:7854 s halsted st",
+      "type": "red_light",
+      "name": "7854 S Halsted St",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-04-27",
+      "recent_go_live": false,
+      "latitude": 41.75089,
+      "longitude": -87.64417
+    },
+    {
+      "key": "red_light:7872 s kedzie ave",
+      "type": "red_light",
+      "name": "7872 S Kedzie Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2006-01-07",
+      "recent_go_live": false,
+      "latitude": 41.75013,
+      "longitude": -87.70251
+    },
+    {
+      "key": "red_light:7890 s pulaski rd",
+      "type": "red_light",
+      "name": "7890 S Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-09-14",
+      "recent_go_live": false,
+      "latitude": 41.74985,
+      "longitude": -87.72204
+    },
+    {
+      "key": "red_light:7901 s south chicago ave",
+      "type": "red_light",
+      "name": "7901 S South Chicago Ave",
+      "approaches": [
+        "NWB"
+      ],
+      "go_live_date": "2007-05-04",
+      "recent_go_live": false,
+      "latitude": 41.7513,
+      "longitude": -87.5851
+    },
+    {
+      "key": "red_light:7901 s western ave",
+      "type": "red_light",
+      "name": "7901 S Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2007-05-05",
+      "recent_go_live": false,
+      "latitude": 41.74973,
+      "longitude": -87.6827
+    },
+    {
+      "key": "red_light:7913 s state st",
+      "type": "red_light",
+      "name": "7913 S State St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2009-06-23",
+      "recent_go_live": false,
+      "latitude": 41.75066,
+      "longitude": -87.62445
+    },
+    {
+      "key": "red_light:799 n western ave",
+      "type": "red_light",
+      "name": "799 N Western Ave",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2007-05-05",
+      "recent_go_live": false,
+      "latitude": 41.89543,
+      "longitude": -87.6867
+    },
+    {
+      "key": "red_light:804 n central ave",
+      "type": "red_light",
+      "name": "804 N Central Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2010-05-25",
+      "recent_go_live": false,
+      "latitude": 41.89513,
+      "longitude": -87.7655
+    },
+    {
+      "key": "red_light:809 w roosevelt rd",
+      "type": "red_light",
+      "name": "809 W Roosevelt Rd",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-06-12",
+      "recent_go_live": false,
+      "latitude": 41.86699,
+      "longitude": -87.6474
+    },
+    {
+      "key": "red_light:810 n pulaski rd",
+      "type": "red_light",
+      "name": "810 N Pulaski Rd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2010-02-17",
+      "recent_go_live": false,
+      "latitude": 41.89568,
+      "longitude": -87.7262
+    },
+    {
+      "key": "red_light:811 w 79th st",
+      "type": "red_light",
+      "name": "811 W 79th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2008-04-28",
+      "recent_go_live": false,
+      "latitude": 41.75059,
+      "longitude": -87.64443
+    },
+    {
+      "key": "red_light:813 w 99th st",
+      "type": "red_light",
+      "name": "813 W 99th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2005-12-30",
+      "recent_go_live": false,
+      "latitude": 41.71415,
+      "longitude": -87.6435
+    },
+    {
+      "key": "red_light:855 w 87th st",
+      "type": "red_light",
+      "name": "855 W 87th St",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2004-11-09",
+      "recent_go_live": false,
+      "latitude": 41.73594,
+      "longitude": -87.64553
+    },
+    {
+      "key": "red_light:8646 s lafayette ave",
+      "type": "red_light",
+      "name": "8646 S Lafayette Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-08-28",
+      "recent_go_live": false,
+      "latitude": 41.73666,
+      "longitude": -87.62552
+    },
+    {
+      "key": "red_light:8666 s ashland ave",
+      "type": "red_light",
+      "name": "8666 S Ashland Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-03-28",
+      "recent_go_live": false,
+      "latitude": 41.73611,
+      "longitude": -87.66325
+    },
+    {
+      "key": "red_light:8690 s vincennes ave",
+      "type": "red_light",
+      "name": "8690 S Vincennes Ave",
+      "approaches": [
+        "SWB"
+      ],
+      "go_live_date": "2004-11-08",
+      "recent_go_live": false,
+      "latitude": 41.7364,
+      "longitude": -87.64521
+    },
+    {
+      "key": "red_light:910 w hollywood ave",
+      "type": "red_light",
+      "name": "910 W Hollywood Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-10-19",
+      "recent_go_live": false,
+      "latitude": 41.9857,
+      "longitude": -87.6548
+    },
+    {
+      "key": "red_light:922 w foster ave",
+      "type": "red_light",
+      "name": "922 W Foster Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2008-01-24",
+      "recent_go_live": false,
+      "latitude": 41.97648,
+      "longitude": -87.65453
+    },
+    {
+      "key": "red_light:9450 s ashland ave",
+      "type": "red_light",
+      "name": "9450 S Ashland Ave",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2009-06-23",
+      "recent_go_live": false,
+      "latitude": 41.72157,
+      "longitude": -87.66285
+    },
+    {
+      "key": "red_light:9450 s jeffery blvd",
+      "type": "red_light",
+      "name": "9450 S Jeffery Blvd",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2007-11-24",
+      "recent_go_live": false,
+      "latitude": 41.72281,
+      "longitude": -87.57541
+    },
+    {
+      "key": "red_light:9480 s halsted st",
+      "type": "red_light",
+      "name": "9480 S Halsted St",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2008-04-28",
+      "recent_go_live": false,
+      "latitude": 41.72179,
+      "longitude": -87.64337
+    },
+    {
+      "key": "red_light:9513 s halsted st",
+      "type": "red_light",
+      "name": "9513 S Halsted St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2008-04-27",
+      "recent_go_live": false,
+      "latitude": 41.72126,
+      "longitude": -87.64299
+    },
+    {
+      "key": "red_light:98 w chicago ave",
+      "type": "red_light",
+      "name": "98 W Chicago Ave",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2010-10-20",
+      "recent_go_live": false,
+      "latitude": 41.89673,
+      "longitude": -87.63093
+    },
+    {
+      "key": "red_light:9901 s halsted st",
+      "type": "red_light",
+      "name": "9901 S Halsted St",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2005-12-29",
+      "recent_go_live": false,
+      "latitude": 41.71402,
+      "longitude": -87.6428
+    },
+    {
+      "key": "speed:chi003",
+      "type": "speed",
+      "name": "4124 W Foster Ave",
+      "location_id": "CHI003",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-08-23",
+      "recent_go_live": false,
+      "latitude": 41.9755,
+      "longitude": -87.7317
+    },
+    {
+      "key": "speed:chi004",
+      "type": "speed",
+      "name": "5120 N Pulaski Rd",
+      "location_id": "CHI004",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2013-08-26",
+      "recent_go_live": false,
+      "latitude": 41.9743,
+      "longitude": -87.7282
+    },
+    {
+      "key": "speed:chi005",
+      "type": "speed",
+      "name": "2080 W Pershing Rd",
+      "location_id": "CHI005",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-09-07",
+      "recent_go_live": false,
+      "latitude": 41.8232,
+      "longitude": -87.678
+    },
+    {
+      "key": "speed:chi008",
+      "type": "speed",
+      "name": "3655 W Jackson Blvd",
+      "location_id": "CHI008",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2013-09-10",
+      "recent_go_live": false,
+      "latitude": 41.8771,
+      "longitude": -87.7182
+    },
+    {
+      "key": "speed:chi009",
+      "type": "speed",
+      "name": "3646 W Madison St",
+      "location_id": "CHI009",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-09-10",
+      "recent_go_live": false,
+      "latitude": 41.88089,
+      "longitude": -87.7179
+    },
+    {
+      "key": "speed:chi010",
+      "type": "speed",
+      "name": "1111 N Humboldt Blvd",
+      "location_id": "CHI010",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2013-11-19",
+      "recent_go_live": false,
+      "latitude": 41.9014,
+      "longitude": -87.7021
+    },
+    {
+      "key": "speed:chi011",
+      "type": "speed",
+      "name": "3100 W Augusta Blvd",
+      "location_id": "CHI011",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-10-17",
+      "recent_go_live": false,
+      "latitude": 41.89929,
+      "longitude": -87.7045
+    },
+    {
+      "key": "speed:chi013",
+      "type": "speed",
+      "name": "5330 S Cottage Grove Ave",
+      "location_id": "CHI013",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2013-10-05",
+      "recent_go_live": false,
+      "latitude": 41.7977,
+      "longitude": -87.6064
+    },
+    {
+      "key": "speed:chi014",
+      "type": "speed",
+      "name": "6909 S Kedzie Ave",
+      "location_id": "CHI014",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2013-09-06",
+      "recent_go_live": false,
+      "latitude": 41.7677,
+      "longitude": -87.7027
+    },
+    {
+      "key": "speed:chi015",
+      "type": "speed",
+      "name": "3450 W 71st St",
+      "location_id": "CHI015",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-09-06",
+      "recent_go_live": false,
+      "latitude": 41.7644,
+      "longitude": -87.7097
+    },
+    {
+      "key": "speed:chi018",
+      "type": "speed",
+      "name": "6818 S Kedzie Ave",
+      "location_id": "CHI018",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2013-09-06",
+      "recent_go_live": false,
+      "latitude": 41.7691,
+      "longitude": -87.703
+    },
+    {
+      "key": "speed:chi019",
+      "type": "speed",
+      "name": "2917 W Roosevelt Rd",
+      "location_id": "CHI019",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2013-10-05",
+      "recent_go_live": false,
+      "latitude": 41.8664,
+      "longitude": -87.6991
+    },
+    {
+      "key": "speed:chi020",
+      "type": "speed",
+      "name": "2912 W Roosevelt Rd",
+      "location_id": "CHI020",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2013-10-05",
+      "recent_go_live": false,
+      "latitude": 41.8666,
+      "longitude": -87.699
+    },
+    {
+      "key": "speed:chi021",
+      "type": "speed",
+      "name": "2900 W Ogden  Ave",
+      "location_id": "CHI021",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-10-17",
+      "recent_go_live": false,
+      "latitude": 41.8604,
+      "longitude": -87.6987
+    },
+    {
+      "key": "speed:chi022",
+      "type": "speed",
+      "name": "11153 S Vincennes Ave",
+      "location_id": "CHI022",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2014-01-08",
+      "recent_go_live": false,
+      "latitude": 41.6907,
+      "longitude": -87.6641
+    },
+    {
+      "key": "speed:chi024",
+      "type": "speed",
+      "name": "3137 W Peterson Ave",
+      "location_id": "CHI024",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-01-03",
+      "recent_go_live": false,
+      "latitude": 41.9903,
+      "longitude": -87.7095
+    },
+    {
+      "key": "speed:chi025",
+      "type": "speed",
+      "name": "3034 W Foster Ave",
+      "location_id": "CHI025",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-10-05",
+      "recent_go_live": false,
+      "latitude": 41.9759,
+      "longitude": -87.7048
+    },
+    {
+      "key": "speed:chi026",
+      "type": "speed",
+      "name": "3521 N Western Ave",
+      "location_id": "CHI026",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-01-31",
+      "recent_go_live": false,
+      "latitude": 41.9456,
+      "longitude": -87.6881
+    },
+    {
+      "key": "speed:chi027",
+      "type": "speed",
+      "name": "3534 N Western Ave",
+      "location_id": "CHI027",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-01-31",
+      "recent_go_live": false,
+      "latitude": 41.946,
+      "longitude": -87.6884
+    },
+    {
+      "key": "speed:chi028",
+      "type": "speed",
+      "name": "2549 W Addison St",
+      "location_id": "CHI028",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-01-31",
+      "recent_go_live": false,
+      "latitude": 41.9466,
+      "longitude": -87.6905
+    },
+    {
+      "key": "speed:chi029",
+      "type": "speed",
+      "name": "536 E Morgan Dr",
+      "location_id": "CHI029",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2014-01-19",
+      "recent_go_live": false,
+      "latitude": 41.7935,
+      "longitude": -87.6119
+    },
+    {
+      "key": "speed:chi030",
+      "type": "speed",
+      "name": "4929 S Pulaski Rd",
+      "location_id": "CHI030",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-01-31",
+      "recent_go_live": false,
+      "latitude": 41.8033,
+      "longitude": -87.7233
+    },
+    {
+      "key": "speed:chi031",
+      "type": "speed",
+      "name": "5030 S Pulaski Rd",
+      "location_id": "CHI031",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-01-31",
+      "recent_go_live": false,
+      "latitude": 41.8014,
+      "longitude": -87.7235
+    },
+    {
+      "key": "speed:chi032",
+      "type": "speed",
+      "name": "4925 S Archer Ave",
+      "location_id": "CHI032",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-01-31",
+      "recent_go_live": false,
+      "latitude": 41.8036,
+      "longitude": -87.721
+    },
+    {
+      "key": "speed:chi033",
+      "type": "speed",
+      "name": "629 S State St",
+      "location_id": "CHI033",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2013-11-25",
+      "recent_go_live": false,
+      "latitude": 41.8738,
+      "longitude": -87.6274
+    },
+    {
+      "key": "speed:chi034",
+      "type": "speed",
+      "name": "630 S State St",
+      "location_id": "CHI034",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2013-11-25",
+      "recent_go_live": false,
+      "latitude": 41.8738,
+      "longitude": -87.6277
+    },
+    {
+      "key": "speed:chi035",
+      "type": "speed",
+      "name": "57 E 95th St",
+      "location_id": "CHI035",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2013-10-12",
+      "recent_go_live": false,
+      "latitude": 41.7216,
+      "longitude": -87.6215
+    },
+    {
+      "key": "speed:chi036",
+      "type": "speed",
+      "name": "62 E 95th St",
+      "location_id": "CHI036",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2013-10-12",
+      "recent_go_live": false,
+      "latitude": 41.7219,
+      "longitude": -87.6214
+    },
+    {
+      "key": "speed:chi039",
+      "type": "speed",
+      "name": "6247 W Fullerton Ave",
+      "location_id": "CHI039",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2013-12-21",
+      "recent_go_live": false,
+      "latitude": 41.9236,
+      "longitude": -87.7825
+    },
+    {
+      "key": "speed:chi040",
+      "type": "speed",
+      "name": "6250 W Fullerton Ave",
+      "location_id": "CHI040",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2013-12-21",
+      "recent_go_live": false,
+      "latitude": 41.9238,
+      "longitude": -87.7826
+    },
+    {
+      "key": "speed:chi041",
+      "type": "speed",
+      "name": "5509 W Fullerton Ave",
+      "location_id": "CHI041",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2013-12-12",
+      "recent_go_live": false,
+      "latitude": 41.9239,
+      "longitude": -87.7639
+    },
+    {
+      "key": "speed:chi042",
+      "type": "speed",
+      "name": "5446 W Fullerton Ave",
+      "location_id": "CHI042",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2013-12-12",
+      "recent_go_live": false,
+      "latitude": 41.9241,
+      "longitude": -87.763
+    },
+    {
+      "key": "speed:chi043",
+      "type": "speed",
+      "name": "5440 W Grand Ave",
+      "location_id": "CHI043",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-12-12",
+      "recent_go_live": false,
+      "latitude": 41.9182,
+      "longitude": -87.7623
+    },
+    {
+      "key": "speed:chi044",
+      "type": "speed",
+      "name": "4843 W Fullerton Ave",
+      "location_id": "CHI044",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-01-13",
+      "recent_go_live": false,
+      "latitude": 41.9241,
+      "longitude": -87.748
+    },
+    {
+      "key": "speed:chi045",
+      "type": "speed",
+      "name": "445 W 127th St",
+      "location_id": "CHI045",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2013-10-17",
+      "recent_go_live": false,
+      "latitude": 41.6632,
+      "longitude": -87.6337
+    },
+    {
+      "key": "speed:chi048",
+      "type": "speed",
+      "name": "3843 W 111th St",
+      "location_id": "CHI048",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-01-13",
+      "recent_go_live": false,
+      "latitude": 41.6912,
+      "longitude": -87.7172
+    },
+    {
+      "key": "speed:chi049",
+      "type": "speed",
+      "name": "4123 N Central Ave",
+      "location_id": "CHI049",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2014-03-31",
+      "recent_go_live": false,
+      "latitude": 41.9557,
+      "longitude": -87.7669
+    },
+    {
+      "key": "speed:chi050",
+      "type": "speed",
+      "name": "5454 W Irving Park",
+      "location_id": "CHI050",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-11-10",
+      "recent_go_live": false,
+      "latitude": 41.9533,
+      "longitude": -87.7643
+    },
+    {
+      "key": "speed:chi051",
+      "type": "speed",
+      "name": "6523 N Western Ave",
+      "location_id": "CHI051",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2013-11-10",
+      "recent_go_live": false,
+      "latitude": 42.0003,
+      "longitude": -87.6898
+    },
+    {
+      "key": "speed:chi055",
+      "type": "speed",
+      "name": "4433 N Western Ave",
+      "location_id": "CHI055",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-01-04",
+      "recent_go_live": false,
+      "latitude": 41.9623,
+      "longitude": -87.6886
+    },
+    {
+      "key": "speed:chi056",
+      "type": "speed",
+      "name": "4432 N Lincoln Ave",
+      "location_id": "CHI056",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2014-01-04",
+      "recent_go_live": false,
+      "latitude": 41.9623,
+      "longitude": -87.6846
+    },
+    {
+      "key": "speed:chi057",
+      "type": "speed",
+      "name": "515 S Central Ave",
+      "location_id": "CHI057",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2014-04-14",
+      "recent_go_live": false,
+      "latitude": 41.8733,
+      "longitude": -87.7645
+    },
+    {
+      "key": "speed:chi058",
+      "type": "speed",
+      "name": "5816 W Jackson Blvd",
+      "location_id": "CHI058",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-11-06",
+      "recent_go_live": false,
+      "latitude": 41.8772,
+      "longitude": -87.7704
+    },
+    {
+      "key": "speed:chi063",
+      "type": "speed",
+      "name": "7518 S Vincennes Ave",
+      "location_id": "CHI063",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2014-02-17",
+      "recent_go_live": false,
+      "latitude": 41.7571,
+      "longitude": -87.6318
+    },
+    {
+      "key": "speed:chi064",
+      "type": "speed",
+      "name": "7739 S Western Ave",
+      "location_id": "CHI064",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2013-12-18",
+      "recent_go_live": false,
+      "latitude": 41.7526,
+      "longitude": -87.6828
+    },
+    {
+      "key": "speed:chi067",
+      "type": "speed",
+      "name": "2550 W 79th St",
+      "location_id": "CHI067",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2013-12-18",
+      "recent_go_live": false,
+      "latitude": 41.7502,
+      "longitude": -87.6874
+    },
+    {
+      "key": "speed:chi068",
+      "type": "speed",
+      "name": "5529 S Western Ave",
+      "location_id": "CHI068",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2013-11-23",
+      "recent_go_live": false,
+      "latitude": 41.79249,
+      "longitude": -87.6839
+    },
+    {
+      "key": "speed:chi069",
+      "type": "speed",
+      "name": "5520 S Western Ave",
+      "location_id": "CHI069",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2013-11-23",
+      "recent_go_live": false,
+      "latitude": 41.7928,
+      "longitude": -87.6842
+    },
+    {
+      "key": "speed:chi070",
+      "type": "speed",
+      "name": "2513 W 55th St",
+      "location_id": "CHI070",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-01-18",
+      "recent_go_live": false,
+      "latitude": 41.7937,
+      "longitude": -87.6872
+    },
+    {
+      "key": "speed:chi071",
+      "type": "speed",
+      "name": "7833 S Pulaski Rd",
+      "location_id": "CHI071",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-02-14",
+      "recent_go_live": false,
+      "latitude": 41.7504,
+      "longitude": -87.7218
+    },
+    {
+      "key": "speed:chi072",
+      "type": "speed",
+      "name": "7826 S Pulaski Rd",
+      "location_id": "CHI072",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-02-14",
+      "recent_go_live": false,
+      "latitude": 41.7505,
+      "longitude": -87.7221
+    },
+    {
+      "key": "speed:chi073",
+      "type": "speed",
+      "name": "3851 W 79th St",
+      "location_id": "CHI073",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-02-10",
+      "recent_go_live": false,
+      "latitude": 41.7494,
+      "longitude": -87.7191
+    },
+    {
+      "key": "speed:chi074",
+      "type": "speed",
+      "name": "3832 W 79th St",
+      "location_id": "CHI074",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-02-10",
+      "recent_go_live": false,
+      "latitude": 41.74969,
+      "longitude": -87.7196
+    },
+    {
+      "key": "speed:chi077",
+      "type": "speed",
+      "name": "115 N Ogden Ave",
+      "location_id": "CHI077",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-01-25",
+      "recent_go_live": false,
+      "latitude": 41.8832,
+      "longitude": -87.6641
+    },
+    {
+      "key": "speed:chi078",
+      "type": "speed",
+      "name": "2721 W Montrose Ave",
+      "location_id": "CHI078",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2013-11-15",
+      "recent_go_live": false,
+      "latitude": 41.9611,
+      "longitude": -87.697
+    },
+    {
+      "key": "speed:chi079",
+      "type": "speed",
+      "name": "2705 W Irving Park Ave",
+      "location_id": "CHI079",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2013-11-15",
+      "recent_go_live": false,
+      "latitude": 41.9539,
+      "longitude": -87.6962
+    },
+    {
+      "key": "speed:chi080",
+      "type": "speed",
+      "name": "2712 W Irving Park Ave",
+      "location_id": "CHI080",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2013-11-15",
+      "recent_go_live": false,
+      "latitude": 41.9541,
+      "longitude": -87.6966
+    },
+    {
+      "key": "speed:chi083",
+      "type": "speed",
+      "name": "6226 W Irving Park Rd",
+      "location_id": "CHI083",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2014-04-26",
+      "recent_go_live": false,
+      "latitude": 41.9531,
+      "longitude": -87.7828
+    },
+    {
+      "key": "speed:chi086",
+      "type": "speed",
+      "name": "4620 W Belmont Ave",
+      "location_id": "CHI086",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2014-03-10",
+      "recent_go_live": false,
+      "latitude": 41.939,
+      "longitude": -87.7431
+    },
+    {
+      "key": "speed:chi087",
+      "type": "speed",
+      "name": "3230 N Milwaukee Ave",
+      "location_id": "CHI087",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2014-04-08",
+      "recent_go_live": false,
+      "latitude": 41.9397,
+      "longitude": -87.7251
+    },
+    {
+      "key": "speed:chi088",
+      "type": "speed",
+      "name": "3809 W Belmont Ave",
+      "location_id": "CHI088",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2023-07-20",
+      "recent_go_live": false,
+      "latitude": 41.939,
+      "longitude": -87.7226
+    },
+    {
+      "key": "speed:chi089",
+      "type": "speed",
+      "name": "3810 W Belmont Ave",
+      "location_id": "CHI089",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-04-08",
+      "recent_go_live": false,
+      "latitude": 41.9393,
+      "longitude": -87.7228
+    },
+    {
+      "key": "speed:chi090",
+      "type": "speed",
+      "name": "2448 Clybourn Ave",
+      "location_id": "CHI090",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2014-03-28",
+      "recent_go_live": false,
+      "latitude": 41.9262,
+      "longitude": -87.6709
+    },
+    {
+      "key": "speed:chi091",
+      "type": "speed",
+      "name": "2443 N Ashland",
+      "location_id": "CHI091",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-01-25",
+      "recent_go_live": false,
+      "latitude": 41.92642,
+      "longitude": -87.66806
+    },
+    {
+      "key": "speed:chi092",
+      "type": "speed",
+      "name": "2432 N Ashland Ave",
+      "location_id": "CHI092",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-01-25",
+      "recent_go_live": false,
+      "latitude": 41.9262,
+      "longitude": -87.6683
+    },
+    {
+      "key": "speed:chi093",
+      "type": "speed",
+      "name": "5885 N Ridge Ave",
+      "location_id": "CHI093",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2014-03-18",
+      "recent_go_live": false,
+      "latitude": 41.9889,
+      "longitude": -87.6686
+    },
+    {
+      "key": "speed:chi094",
+      "type": "speed",
+      "name": "4436 N Western Ave",
+      "location_id": "CHI094",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-01-04",
+      "recent_go_live": false,
+      "latitude": 41.9624,
+      "longitude": -87.6889
+    },
+    {
+      "key": "speed:chi095",
+      "type": "speed",
+      "name": "1142 W Irving Park Rd",
+      "location_id": "CHI095",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2013-12-06",
+      "recent_go_live": false,
+      "latitude": 41.9545,
+      "longitude": -87.6589
+    },
+    {
+      "key": "speed:chi096",
+      "type": "speed",
+      "name": "4429 N Broadway Ave",
+      "location_id": "CHI096",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2013-11-23",
+      "recent_go_live": false,
+      "latitude": 41.9626,
+      "longitude": -87.6555
+    },
+    {
+      "key": "speed:chi097",
+      "type": "speed",
+      "name": "4446 N Broadway Ave",
+      "location_id": "CHI097",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2013-11-23",
+      "recent_go_live": false,
+      "latitude": 41.9629,
+      "longitude": -87.656
+    },
+    {
+      "key": "speed:chi098",
+      "type": "speed",
+      "name": "2445 W 51st St",
+      "location_id": "CHI098",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-02-24",
+      "recent_go_live": false,
+      "latitude": 41.801,
+      "longitude": -87.6861
+    },
+    {
+      "key": "speed:chi099",
+      "type": "speed",
+      "name": "2440 W 51st St",
+      "location_id": "CHI099",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-02-24",
+      "recent_go_live": false,
+      "latitude": 41.8012,
+      "longitude": -87.6859
+    },
+    {
+      "key": "speed:chi102",
+      "type": "speed",
+      "name": "5471 W Higgins Rd",
+      "location_id": "CHI102",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-02-14",
+      "recent_go_live": false,
+      "latitude": 41.9692,
+      "longitude": -87.764
+    },
+    {
+      "key": "speed:chi103",
+      "type": "speed",
+      "name": "5432 W Lawrence Ave",
+      "location_id": "CHI103",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2014-02-14",
+      "recent_go_live": false,
+      "latitude": 41.9678,
+      "longitude": -87.7639
+    },
+    {
+      "key": "speed:chi104",
+      "type": "speed",
+      "name": "3115 N Narragansett Ave",
+      "location_id": "CHI104",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-03-10",
+      "recent_go_live": false,
+      "latitude": 41.93699,
+      "longitude": -87.7857
+    },
+    {
+      "key": "speed:chi105",
+      "type": "speed",
+      "name": "6443 W Belmont Ave",
+      "location_id": "CHI105",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-03-10",
+      "recent_go_live": false,
+      "latitude": 41.9382,
+      "longitude": -87.7877
+    },
+    {
+      "key": "speed:chi107",
+      "type": "speed",
+      "name": "4041 W Chicago Ave",
+      "location_id": "CHI107",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-03-24",
+      "recent_go_live": false,
+      "latitude": 41.8952,
+      "longitude": -87.7277
+    },
+    {
+      "key": "speed:chi108",
+      "type": "speed",
+      "name": "4040 W Chicago Ave",
+      "location_id": "CHI108",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-03-24",
+      "recent_go_live": false,
+      "latitude": 41.8954,
+      "longitude": -87.7277
+    },
+    {
+      "key": "speed:chi109",
+      "type": "speed",
+      "name": "732 N Pulaski Rd",
+      "location_id": "CHI109",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2014-03-24",
+      "recent_go_live": false,
+      "latitude": 41.8945,
+      "longitude": -87.7262
+    },
+    {
+      "key": "speed:chi112",
+      "type": "speed",
+      "name": "1635 N Ashland Ave",
+      "location_id": "CHI112",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-03-03",
+      "recent_go_live": false,
+      "latitude": 41.9117,
+      "longitude": -87.6676
+    },
+    {
+      "key": "speed:chi113",
+      "type": "speed",
+      "name": "1638 N Ashland Ave",
+      "location_id": "CHI113",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-03-03",
+      "recent_go_live": false,
+      "latitude": 41.9118,
+      "longitude": -87.6679
+    },
+    {
+      "key": "speed:chi114",
+      "type": "speed",
+      "name": "6125 N Cicero Ave",
+      "location_id": "CHI114",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2014-03-17",
+      "recent_go_live": false,
+      "latitude": 41.9921,
+      "longitude": -87.7485
+    },
+    {
+      "key": "speed:chi115",
+      "type": "speed",
+      "name": "4707 W Peterson Ave",
+      "location_id": "CHI115",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-03-17",
+      "recent_go_live": false,
+      "latitude": 41.9898,
+      "longitude": -87.7462
+    },
+    {
+      "key": "speed:chi116",
+      "type": "speed",
+      "name": "4674 W Peterson Ave",
+      "location_id": "CHI116",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-03-17",
+      "recent_go_live": false,
+      "latitude": 41.99,
+      "longitude": -87.7453
+    },
+    {
+      "key": "speed:chi117",
+      "type": "speed",
+      "name": "2928 S Halsted St",
+      "location_id": "CHI117",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2014-01-18",
+      "recent_go_live": false,
+      "latitude": 41.8408,
+      "longitude": -87.6463
+    },
+    {
+      "key": "speed:chi119",
+      "type": "speed",
+      "name": "1334 W Garfield Blvd",
+      "location_id": "CHI119",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-03-24",
+      "recent_go_live": false,
+      "latitude": 41.79419,
+      "longitude": -87.6587
+    },
+    {
+      "key": "speed:chi120",
+      "type": "speed",
+      "name": "10318 S Indianapolis Ave",
+      "location_id": "CHI120",
+      "approaches": [
+        "SEB",
+        "NWB"
+      ],
+      "go_live_date": "2013-12-24",
+      "recent_go_live": false,
+      "latitude": 41.7076,
+      "longitude": -87.5298
+    },
+    {
+      "key": "speed:chi121",
+      "type": "speed",
+      "name": "1315 W Garfield Blvd",
+      "location_id": "CHI121",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-03-24",
+      "recent_go_live": false,
+      "latitude": 41.7936,
+      "longitude": -87.6579
+    },
+    {
+      "key": "speed:chi122",
+      "type": "speed",
+      "name": "3047 W Jackson Blvd",
+      "location_id": "CHI122",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-03-17",
+      "recent_go_live": false,
+      "latitude": 41.8772,
+      "longitude": -87.7029
+    },
+    {
+      "key": "speed:chi123",
+      "type": "speed",
+      "name": "324 S Kedzie Ave",
+      "location_id": "CHI123",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2014-03-17",
+      "recent_go_live": false,
+      "latitude": 41.8766,
+      "longitude": -87.7061
+    },
+    {
+      "key": "speed:chi124",
+      "type": "speed",
+      "name": "449 N Columbus Dr",
+      "location_id": "CHI124",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-01-07",
+      "recent_go_live": false,
+      "latitude": 41.89,
+      "longitude": -87.6202
+    },
+    {
+      "key": "speed:chi125",
+      "type": "speed",
+      "name": "450 N Columbus Dr",
+      "location_id": "CHI125",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-01-07",
+      "recent_go_live": false,
+      "latitude": 41.89009,
+      "longitude": -87.6204
+    },
+    {
+      "key": "speed:chi126",
+      "type": "speed",
+      "name": "324 E Illinois St",
+      "location_id": "CHI126",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-04-14",
+      "recent_go_live": false,
+      "latitude": 41.8909,
+      "longitude": -87.6193
+    },
+    {
+      "key": "speed:chi127",
+      "type": "speed",
+      "name": "1229 N Western Ave",
+      "location_id": "CHI127",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-02-24",
+      "recent_go_live": false,
+      "latitude": 41.9039,
+      "longitude": -87.6869
+    },
+    {
+      "key": "speed:chi128",
+      "type": "speed",
+      "name": "1226 S Western Ave",
+      "location_id": "CHI128",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-02-24",
+      "recent_go_live": false,
+      "latitude": 41.90379,
+      "longitude": -87.6872
+    },
+    {
+      "key": "speed:chi129",
+      "type": "speed",
+      "name": "2329 W Division St",
+      "location_id": "CHI129",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-02-24",
+      "recent_go_live": false,
+      "latitude": 41.9029,
+      "longitude": -87.6858
+    },
+    {
+      "key": "speed:chi132",
+      "type": "speed",
+      "name": "3116 N Narragansett Ave",
+      "location_id": "CHI132",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-03-10",
+      "recent_go_live": false,
+      "latitude": 41.93699,
+      "longitude": -87.786
+    },
+    {
+      "key": "speed:chi133",
+      "type": "speed",
+      "name": "19 E Chicago Ave",
+      "location_id": "CHI133",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-04-29",
+      "recent_go_live": false,
+      "latitude": 41.8966,
+      "longitude": -87.629
+    },
+    {
+      "key": "speed:chi134",
+      "type": "speed",
+      "name": "2115 S Western Ave",
+      "location_id": "CHI134",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-04-25",
+      "recent_go_live": false,
+      "latitude": 41.8534,
+      "longitude": -87.6855
+    },
+    {
+      "key": "speed:chi135",
+      "type": "speed",
+      "name": "2108 S Western Ave",
+      "location_id": "CHI135",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-04-25",
+      "recent_go_live": false,
+      "latitude": 41.8536,
+      "longitude": -87.6858
+    },
+    {
+      "key": "speed:chi136",
+      "type": "speed",
+      "name": "346 W 76th St",
+      "location_id": "CHI136",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-04-30",
+      "recent_go_live": false,
+      "latitude": 41.7564,
+      "longitude": -87.6338
+    },
+    {
+      "key": "speed:chi137",
+      "type": "speed",
+      "name": "341 W 76th St",
+      "location_id": "CHI137",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-04-30",
+      "recent_go_live": false,
+      "latitude": 41.7561,
+      "longitude": -87.6336
+    },
+    {
+      "key": "speed:chi138",
+      "type": "speed",
+      "name": "1901 E 75th St",
+      "location_id": "CHI138",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-04-30",
+      "recent_go_live": false,
+      "latitude": 41.75869,
+      "longitude": -87.5785
+    },
+    {
+      "key": "speed:chi139",
+      "type": "speed",
+      "name": "14 W Chicago Ave",
+      "location_id": "CHI139",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-04-29",
+      "recent_go_live": false,
+      "latitude": 41.8968,
+      "longitude": -87.6288
+    },
+    {
+      "key": "speed:chi140",
+      "type": "speed",
+      "name": "3535 E 95th St",
+      "location_id": "CHI140",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2014-06-30",
+      "recent_go_live": false,
+      "latitude": 41.7228,
+      "longitude": -87.5376
+    },
+    {
+      "key": "speed:chi141",
+      "type": "speed",
+      "name": "3542 E 95th St",
+      "location_id": "CHI141",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-06-30",
+      "recent_go_live": false,
+      "latitude": 41.723,
+      "longitude": -87.537
+    },
+    {
+      "key": "speed:chi142",
+      "type": "speed",
+      "name": "9618 S. Ewing Ave",
+      "location_id": "CHI142",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2014-05-31",
+      "recent_go_live": false,
+      "latitude": 41.7207,
+      "longitude": -87.5354
+    },
+    {
+      "key": "speed:chi145",
+      "type": "speed",
+      "name": "2109 E 87th St",
+      "location_id": "CHI145",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-09-18",
+      "recent_go_live": false,
+      "latitude": 41.737,
+      "longitude": -87.5729
+    },
+    {
+      "key": "speed:chi146",
+      "type": "speed",
+      "name": "215 E 63rd St",
+      "location_id": "CHI146",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-09-24",
+      "recent_go_live": false,
+      "latitude": 41.78,
+      "longitude": -87.6198
+    },
+    {
+      "key": "speed:chi148",
+      "type": "speed",
+      "name": "6330 S Dr Martin Luther King Jr Dr",
+      "location_id": "CHI148",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2023-07-11",
+      "recent_go_live": false,
+      "latitude": 41.7793,
+      "longitude": -87.6161
+    },
+    {
+      "key": "speed:chi149",
+      "type": "speed",
+      "name": "4909 N Cicero Ave",
+      "location_id": "CHI149",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2014-09-18",
+      "recent_go_live": false,
+      "latitude": 41.9701,
+      "longitude": -87.7477
+    },
+    {
+      "key": "speed:chi157",
+      "type": "speed",
+      "name": "1754 N Pulaski Rd",
+      "location_id": "CHI157",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2015-11-09",
+      "recent_go_live": false,
+      "latitude": 41.9134,
+      "longitude": -87.7266
+    },
+    {
+      "key": "speed:chi158",
+      "type": "speed",
+      "name": "6510 W Bryn Mawr Ave",
+      "location_id": "CHI158",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2014-09-05",
+      "recent_go_live": false,
+      "latitude": 41.983,
+      "longitude": -87.7908
+    },
+    {
+      "key": "speed:chi159",
+      "type": "speed",
+      "name": "4053 W North Ave",
+      "location_id": "CHI159",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2015-11-09",
+      "recent_go_live": false,
+      "latitude": 41.9097,
+      "longitude": -87.7286
+    },
+    {
+      "key": "speed:chi161",
+      "type": "speed",
+      "name": "4042 W North Ave",
+      "location_id": "CHI161",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2015-11-09",
+      "recent_go_live": false,
+      "latitude": 41.90999,
+      "longitude": -87.7281
+    },
+    {
+      "key": "speed:chi162",
+      "type": "speed",
+      "name": "1117 S Pulaski Rd",
+      "location_id": "CHI162",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-09-05",
+      "recent_go_live": false,
+      "latitude": 41.8674,
+      "longitude": -87.7251
+    },
+    {
+      "key": "speed:chi163",
+      "type": "speed",
+      "name": "1110 S Pulaski Rd",
+      "location_id": "CHI163",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-09-05",
+      "recent_go_live": false,
+      "latitude": 41.8676,
+      "longitude": -87.7254
+    },
+    {
+      "key": "speed:chi164",
+      "type": "speed",
+      "name": "5532 S Kedzie Ave",
+      "location_id": "CHI164",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2015-01-07",
+      "recent_go_live": false,
+      "latitude": 41.79249,
+      "longitude": -87.7037
+    },
+    {
+      "key": "speed:chi166",
+      "type": "speed",
+      "name": "3217 W 55th St",
+      "location_id": "CHI166",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2015-01-07",
+      "recent_go_live": false,
+      "latitude": 41.7934,
+      "longitude": -87.7043
+    },
+    {
+      "key": "speed:chi167",
+      "type": "speed",
+      "name": "3212 W 55th St",
+      "location_id": "CHI167",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2015-01-07",
+      "recent_go_live": false,
+      "latitude": 41.7936,
+      "longitude": -87.7042
+    },
+    {
+      "key": "speed:chi168",
+      "type": "speed",
+      "name": "8345 S Ashland Ave",
+      "location_id": "CHI168",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-10-11",
+      "recent_go_live": false,
+      "latitude": 41.7417,
+      "longitude": -87.6631
+    },
+    {
+      "key": "speed:chi169",
+      "type": "speed",
+      "name": "8318 S Ashland Ave",
+      "location_id": "CHI169",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-10-11",
+      "recent_go_live": false,
+      "latitude": 41.7425,
+      "longitude": -87.6634
+    },
+    {
+      "key": "speed:chi170",
+      "type": "speed",
+      "name": "1507 W 83rd St",
+      "location_id": "CHI170",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2014-10-11",
+      "recent_go_live": false,
+      "latitude": 41.743,
+      "longitude": -87.6611
+    },
+    {
+      "key": "speed:chi171",
+      "type": "speed",
+      "name": "3111 N Ashland Ave",
+      "location_id": "CHI171",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2014-09-26",
+      "recent_go_live": false,
+      "latitude": 41.9383,
+      "longitude": -87.6685
+    },
+    {
+      "key": "speed:chi172",
+      "type": "speed",
+      "name": "3130 N Ashland Ave",
+      "location_id": "CHI172",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2014-09-26",
+      "recent_go_live": false,
+      "latitude": 41.9388,
+      "longitude": -87.6688
+    },
+    {
+      "key": "speed:chi173",
+      "type": "speed",
+      "name": "5006 S Western Blvd",
+      "location_id": "CHI173",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2018-01-08",
+      "recent_go_live": false,
+      "latitude": 41.8028,
+      "longitude": -87.6837
+    },
+    {
+      "key": "speed:chi174",
+      "type": "speed",
+      "name": "8020 W Forest Preserve Ave",
+      "location_id": "CHI174",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2018-07-16",
+      "recent_go_live": false,
+      "latitude": 41.9442,
+      "longitude": -87.8275
+    },
+    {
+      "key": "speed:chi175",
+      "type": "speed",
+      "name": "8043 W Addison St",
+      "location_id": "CHI175",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2018-07-16",
+      "recent_go_live": false,
+      "latitude": 41.945,
+      "longitude": -87.8282
+    },
+    {
+      "key": "speed:chi176",
+      "type": "speed",
+      "name": "8006 W Addison St",
+      "location_id": "CHI176",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2018-07-16",
+      "recent_go_live": false,
+      "latitude": 41.945,
+      "longitude": -87.8271
+    },
+    {
+      "key": "speed:chi177",
+      "type": "speed",
+      "name": "3911 W Diversey Ave",
+      "location_id": "CHI177",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2018-07-16",
+      "recent_go_live": false,
+      "latitude": 41.9318,
+      "longitude": -87.7254
+    },
+    {
+      "key": "speed:chi178",
+      "type": "speed",
+      "name": "4319 W 47th St",
+      "location_id": "CHI178",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2018-08-27",
+      "recent_go_live": false,
+      "latitude": 41.8076,
+      "longitude": -87.7318
+    },
+    {
+      "key": "speed:chi179",
+      "type": "speed",
+      "name": "4246 W 47th St",
+      "location_id": "CHI179",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2018-08-27",
+      "recent_go_live": false,
+      "latitude": 41.8078,
+      "longitude": -87.7301
+    },
+    {
+      "key": "speed:chi180",
+      "type": "speed",
+      "name": "7157 S South Chicago Ave",
+      "location_id": "CHI180",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2018-08-20",
+      "recent_go_live": false,
+      "latitude": 41.7647,
+      "longitude": -87.6037
+    },
+    {
+      "key": "speed:chi181",
+      "type": "speed",
+      "name": "819 E 71st St",
+      "location_id": "CHI181",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2018-08-20",
+      "recent_go_live": false,
+      "latitude": 41.7658,
+      "longitude": -87.6036
+    },
+    {
+      "key": "speed:chi182",
+      "type": "speed",
+      "name": "1455 W Division St",
+      "location_id": "CHI182",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2018-09-05",
+      "recent_go_live": false,
+      "latitude": 41.9033,
+      "longitude": -87.6649
+    },
+    {
+      "key": "speed:chi183",
+      "type": "speed",
+      "name": "1444 W Division St",
+      "location_id": "CHI183",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2018-09-05",
+      "recent_go_live": false,
+      "latitude": 41.9035,
+      "longitude": -87.6644
+    },
+    {
+      "key": "speed:chi184",
+      "type": "speed",
+      "name": "7122 S South Chicago Ave",
+      "location_id": "CHI184",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2018-08-20",
+      "recent_go_live": false,
+      "latitude": 41.7652,
+      "longitude": -87.6048
+    },
+    {
+      "key": "speed:chi185",
+      "type": "speed",
+      "name": "1306 W 76th St",
+      "location_id": "CHI185",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2021-07-09",
+      "recent_go_live": false,
+      "latitude": 41.756,
+      "longitude": -87.657
+    },
+    {
+      "key": "speed:chi186",
+      "type": "speed",
+      "name": "2638 W Fullerton Ave",
+      "location_id": "CHI186",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2023-03-10",
+      "recent_go_live": false,
+      "latitude": 41.9249,
+      "longitude": -87.6941
+    },
+    {
+      "key": "speed:chi187",
+      "type": "speed",
+      "name": "1817 N Clark St",
+      "location_id": "CHI187",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2023-04-28",
+      "recent_go_live": false,
+      "latitude": 41.9159,
+      "longitude": -87.6344
+    },
+    {
+      "key": "speed:chi188",
+      "type": "speed",
+      "name": "6935 W Addison St",
+      "location_id": "CHI188",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2023-03-15",
+      "recent_go_live": false,
+      "latitude": 41.9454,
+      "longitude": -87.8002
+    },
+    {
+      "key": "speed:chi189",
+      "type": "speed",
+      "name": "901 N Clark St",
+      "location_id": "CHI189",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2023-03-21",
+      "recent_go_live": false,
+      "latitude": 41.8988,
+      "longitude": -87.6313
+    },
+    {
+      "key": "speed:chi190",
+      "type": "speed",
+      "name": "3601 N Milwaukee Ave",
+      "location_id": "CHI190",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2023-03-30",
+      "recent_go_live": false,
+      "latitude": 41.9466,
+      "longitude": -87.736
+    },
+    {
+      "key": "speed:chi191",
+      "type": "speed",
+      "name": "4949 W Lawrence Ave",
+      "location_id": "CHI191",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2023-03-22",
+      "recent_go_live": false,
+      "latitude": 41.9679,
+      "longitude": -87.7523
+    },
+    {
+      "key": "speed:chi192",
+      "type": "speed",
+      "name": "6020 W Foster Ave",
+      "location_id": "CHI192",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2023-03-10",
+      "recent_go_live": false,
+      "latitude": 41.9758,
+      "longitude": -87.7786
+    },
+    {
+      "key": "speed:chi193",
+      "type": "speed",
+      "name": "7508 W Touhy Ave",
+      "location_id": "CHI193",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2023-03-02",
+      "recent_go_live": false,
+      "latitude": 42.0116,
+      "longitude": -87.8142
+    },
+    {
+      "key": "speed:chi194",
+      "type": "speed",
+      "name": "4516 W Marquette Rd",
+      "location_id": "CHI194",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2023-03-30",
+      "recent_go_live": false,
+      "latitude": 41.77129,
+      "longitude": -87.7358
+    },
+    {
+      "key": "speed:chi195",
+      "type": "speed",
+      "name": "3314 W 16th St",
+      "location_id": "CHI195",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2023-05-08",
+      "recent_go_live": false,
+      "latitude": 41.8591,
+      "longitude": -87.7083
+    },
+    {
+      "key": "speed:chi196",
+      "type": "speed",
+      "name": "3536 S Wallace St",
+      "location_id": "CHI196",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2023-05-08",
+      "recent_go_live": false,
+      "latitude": 41.8297,
+      "longitude": -87.6413
+    },
+    {
+      "key": "speed:chi197",
+      "type": "speed",
+      "name": "1215 E 83RD ST",
+      "location_id": "CHI197",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2023-05-05",
+      "recent_go_live": false,
+      "latitude": 41.7442,
+      "longitude": -87.5933
+    },
+    {
+      "key": "speed:chi198",
+      "type": "speed",
+      "name": "2223 N Kedzie Blvd",
+      "location_id": "CHI198",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2023-05-02",
+      "recent_go_live": false,
+      "latitude": 41.92199,
+      "longitude": -87.707
+    },
+    {
+      "key": "speed:chi199",
+      "type": "speed",
+      "name": "4350 W 79th St",
+      "location_id": "CHI199",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2023-05-19",
+      "recent_go_live": false,
+      "latitude": 41.74949,
+      "longitude": -87.7289
+    },
+    {
+      "key": "speed:chi201",
+      "type": "speed",
+      "name": "2501 W Irving Park Rd",
+      "location_id": "CHI201",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2023-05-02",
+      "recent_go_live": false,
+      "latitude": 41.9539,
+      "longitude": -87.6913
+    },
+    {
+      "key": "speed:chi202",
+      "type": "speed",
+      "name": "5433 S Pulaski Ave",
+      "location_id": "CHI202",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2023-04-18",
+      "recent_go_live": false,
+      "latitude": 41.79399,
+      "longitude": -87.723
+    },
+    {
+      "key": "speed:chi203",
+      "type": "speed",
+      "name": "5428 S Pulaski S Rd",
+      "location_id": "CHI203",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2023-03-20",
+      "recent_go_live": false,
+      "latitude": 41.79419,
+      "longitude": -87.7233
+    },
+    {
+      "key": "speed:chi204",
+      "type": "speed",
+      "name": "655 W. Root St.",
+      "location_id": "CHI204",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2023-07-28",
+      "recent_go_live": false,
+      "latitude": 41.8189,
+      "longitude": -87.6425
+    },
+    {
+      "key": "speed:chi205",
+      "type": "speed",
+      "name": "10540 S Western Ave",
+      "location_id": "CHI205",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2024-05-28",
+      "recent_go_live": false,
+      "latitude": 41.7015,
+      "longitude": -87.6816
+    },
+    {
+      "key": "speed:chi206",
+      "type": "speed",
+      "name": "1732 W 99th St",
+      "location_id": "CHI206",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2024-07-15",
+      "recent_go_live": false,
+      "latitude": 41.714,
+      "longitude": -87.6667
+    },
+    {
+      "key": "speed:chi207",
+      "type": "speed",
+      "name": "2700 W 103rd St",
+      "location_id": "CHI207",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2024-05-20",
+      "recent_go_live": false,
+      "latitude": 41.7065,
+      "longitude": -87.6892
+    },
+    {
+      "key": "speed:chi208",
+      "type": "speed",
+      "name": "1455 W Grand Ave",
+      "location_id": "CHI208",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.891,
+      "longitude": -87.6646
+    },
+    {
+      "key": "speed:chi209",
+      "type": "speed",
+      "name": "4716 N Ashland",
+      "location_id": "CHI209",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.9676,
+      "longitude": -87.6695
+    },
+    {
+      "key": "speed:chi210",
+      "type": "speed",
+      "name": "2310 E 103rd St",
+      "location_id": "CHI210",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.7081,
+      "longitude": -87.5676
+    },
+    {
+      "key": "speed:chi211",
+      "type": "speed",
+      "name": "2740 S Archer Ave",
+      "location_id": "CHI211",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.8442,
+      "longitude": -87.653
+    },
+    {
+      "key": "speed:chi212",
+      "type": "speed",
+      "name": "8740 S Vincennes St",
+      "location_id": "CHI212",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.73469,
+      "longitude": -87.6459
+    },
+    {
+      "key": "speed:chi213",
+      "type": "speed",
+      "name": "4118 N Ashland Ave",
+      "location_id": "CHI213",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.9568,
+      "longitude": -87.669
+    },
+    {
+      "key": "speed:chi214",
+      "type": "speed",
+      "name": "3510 W 55th St",
+      "location_id": "CHI214",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.7935,
+      "longitude": -87.7121
+    },
+    {
+      "key": "speed:chi215",
+      "type": "speed",
+      "name": "7115 N Sheridan Rd",
+      "location_id": "CHI215",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 42.0122,
+      "longitude": -87.663
+    },
+    {
+      "key": "speed:chi216",
+      "type": "speed",
+      "name": "2716 W Logan Blvd",
+      "location_id": "CHI216",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.9286,
+      "longitude": -87.6958
+    },
+    {
+      "key": "speed:chi217",
+      "type": "speed",
+      "name": "6151 N Sheridan Rd",
+      "location_id": "CHI217",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-06-15",
+      "recent_go_live": false,
+      "latitude": 41.9938,
+      "longitude": -87.6554
+    },
+    {
+      "key": "speed:chi218",
+      "type": "speed",
+      "name": "1341 W Jackson Blvd",
+      "location_id": "CHI218",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.8778,
+      "longitude": -87.6611
+    },
+    {
+      "key": "speed:chi219",
+      "type": "speed",
+      "name": "3665 N Austin Ave",
+      "location_id": "CHI219",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.9473,
+      "longitude": -87.7765
+    },
+    {
+      "key": "speed:chi220",
+      "type": "speed",
+      "name": "5059 N Damen Ave",
+      "location_id": "CHI220",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.974,
+      "longitude": -87.6793
+    },
+    {
+      "key": "speed:chi221",
+      "type": "speed",
+      "name": "6824 W Foster Ave",
+      "location_id": "CHI221",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.9756,
+      "longitude": -87.7986
+    },
+    {
+      "key": "speed:chi222",
+      "type": "speed",
+      "name": "220 W Fullerton Ave",
+      "location_id": "CHI222",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.9258,
+      "longitude": -87.6349
+    },
+    {
+      "key": "speed:chi223",
+      "type": "speed",
+      "name": "5432 N Central Ave",
+      "location_id": "CHI223",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.98,
+      "longitude": -87.7683
+    },
+    {
+      "key": "speed:chi224",
+      "type": "speed",
+      "name": "5857 N Broadway",
+      "location_id": "CHI224",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-06-01",
+      "recent_go_live": false,
+      "latitude": 41.9887,
+      "longitude": -87.6601
+    },
+    {
+      "key": "speed:chi225",
+      "type": "speed",
+      "name": "2650 W Peterson Ave",
+      "location_id": "CHI225",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-06-15",
+      "recent_go_live": false,
+      "latitude": 41.9906,
+      "longitude": -87.6962
+    },
+    {
+      "key": "speed:chi226",
+      "type": "speed",
+      "name": "6616 N Central Ave",
+      "location_id": "CHI226",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-06-15",
+      "recent_go_live": false,
+      "latitude": 42.0014,
+      "longitude": -87.7625
+    },
+    {
+      "key": "speed:chi227",
+      "type": "speed",
+      "name": "441 E 71st St",
+      "location_id": "CHI227",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2025-06-15",
+      "recent_go_live": false,
+      "latitude": 41.76569,
+      "longitude": -87.61362
+    },
+    {
+      "key": "speed:chi228",
+      "type": "speed",
+      "name": "8590 S Martin Luther King Dr",
+      "location_id": "CHI228",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-06-15",
+      "recent_go_live": false,
+      "latitude": 41.7386,
+      "longitude": -87.6147
+    },
+    {
+      "key": "speed:chi229",
+      "type": "speed",
+      "name": "7732 S Cottage Grove Ave",
+      "location_id": "CHI229",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-06-15",
+      "recent_go_live": false,
+      "latitude": 41.75372,
+      "longitude": -87.60533
+    },
+    {
+      "key": "speed:chi230",
+      "type": "speed",
+      "name": "3358 S Ashland Ave",
+      "location_id": "CHI230",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-06-15",
+      "recent_go_live": false,
+      "latitude": 41.8324,
+      "longitude": -87.6657
+    },
+    {
+      "key": "speed:chi231",
+      "type": "speed",
+      "name": "614 W 47th Street",
+      "location_id": "CHI231",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-07-01",
+      "recent_go_live": false,
+      "latitude": 41.80899,
+      "longitude": -87.6416
+    },
+    {
+      "key": "speed:chi232",
+      "type": "speed",
+      "name": "49 W 85th St",
+      "location_id": "CHI232",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-07-01",
+      "recent_go_live": false,
+      "latitude": 41.7399,
+      "longitude": -87.6266
+    },
+    {
+      "key": "speed:chi233",
+      "type": "speed",
+      "name": "1635 N LaSalle",
+      "location_id": "CHI233",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2025-07-01",
+      "recent_go_live": false,
+      "latitude": 41.9122,
+      "longitude": -87.633
+    },
+    {
+      "key": "speed:chi234",
+      "type": "speed",
+      "name": "5941 N Nagle",
+      "location_id": "CHI234",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-07-01",
+      "recent_go_live": false,
+      "latitude": 41.99,
+      "longitude": -87.7875
+    },
+    {
+      "key": "speed:chi236",
+      "type": "speed",
+      "name": "1477 W. Cermak Rd",
+      "location_id": "CHI236",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2025-07-15",
+      "recent_go_live": false,
+      "latitude": 41.8523,
+      "longitude": -87.6631
+    },
+    {
+      "key": "speed:chi237",
+      "type": "speed",
+      "name": "812 S Racine Ave",
+      "location_id": "CHI237",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-08-01",
+      "recent_go_live": false,
+      "latitude": 41.87141,
+      "longitude": -87.6569
+    },
+    {
+      "key": "speed:chi238",
+      "type": "speed",
+      "name": "147 S Desplaines St",
+      "location_id": "CHI238",
+      "approaches": [
+        "SB",
+        "NA"
+      ],
+      "go_live_date": "2025-07-15",
+      "recent_go_live": false,
+      "latitude": 41.8799,
+      "longitude": -87.644
+    },
+    {
+      "key": "speed:chi239",
+      "type": "speed",
+      "name": "216 S Jefferson St",
+      "location_id": "CHI239",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2025-08-01",
+      "recent_go_live": false,
+      "latitude": 41.87876,
+      "longitude": -87.64267
+    },
+    {
+      "key": "speed:chi241",
+      "type": "speed",
+      "name": "2948 W 47th St",
+      "location_id": "CHI241",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-08-01",
+      "recent_go_live": false,
+      "latitude": 41.8083,
+      "longitude": -87.6986
+    },
+    {
+      "key": "speed:chi242",
+      "type": "speed",
+      "name": "6201 S Pulaski Rd",
+      "location_id": "CHI242",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2025-08-15",
+      "recent_go_live": false,
+      "latitude": 41.78029,
+      "longitude": -87.7226
+    },
+    {
+      "key": "speed:chi243",
+      "type": "speed",
+      "name": "8550 S Lafayette Ave",
+      "location_id": "CHI243",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2025-08-01",
+      "recent_go_live": false,
+      "latitude": 41.7388,
+      "longitude": -87.6256
+    },
+    {
+      "key": "speed:chi244",
+      "type": "speed",
+      "name": "6198 S Pulaski Rd",
+      "location_id": "CHI244",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2025-08-15",
+      "recent_go_live": false,
+      "latitude": 41.78037,
+      "longitude": -87.72297
+    },
+    {
+      "key": "speed:chi245",
+      "type": "speed",
+      "name": "3624 S Western Ave",
+      "location_id": "CHI245",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-09-01",
+      "recent_go_live": false,
+      "latitude": 41.8278,
+      "longitude": -87.6851
+    },
+    {
+      "key": "speed:chi246",
+      "type": "speed",
+      "name": "2718 S Kedzie Ave",
+      "location_id": "CHI246",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-09-01",
+      "recent_go_live": false,
+      "latitude": 41.84211,
+      "longitude": -87.7051
+    },
+    {
+      "key": "speed:chi247",
+      "type": "speed",
+      "name": "4298 W 59th St",
+      "location_id": "CHI247",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-09-01",
+      "recent_go_live": false,
+      "latitude": 41.7859,
+      "longitude": -87.7301
+    },
+    {
+      "key": "speed:chi248",
+      "type": "speed",
+      "name": "385 Michigan Ave",
+      "location_id": "CHI248",
+      "approaches": [
+        "NB"
+      ],
+      "go_live_date": "2025-09-15",
+      "recent_go_live": false,
+      "latitude": 41.8774,
+      "longitude": -87.6241
+    },
+    {
+      "key": "speed:chi249",
+      "type": "speed",
+      "name": "851 W 103rd St",
+      "location_id": "CHI249",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2025-09-01",
+      "recent_go_live": false,
+      "latitude": 41.70684,
+      "longitude": -87.6448
+    },
+    {
+      "key": "speed:chi250",
+      "type": "speed",
+      "name": "200 S Michigan Ave",
+      "location_id": "CHI250",
+      "approaches": [
+        "SB"
+      ],
+      "go_live_date": "2025-09-15",
+      "recent_go_live": false,
+      "latitude": 41.87944,
+      "longitude": -87.62452
+    },
+    {
+      "key": "speed:chi251",
+      "type": "speed",
+      "name": "451 E Grand Ave",
+      "location_id": "CHI251",
+      "approaches": [
+        "WB"
+      ],
+      "go_live_date": "2025-10-01",
+      "recent_go_live": false,
+      "latitude": 41.8918,
+      "longitude": -87.616
+    },
+    {
+      "key": "speed:chi252",
+      "type": "speed",
+      "name": "2711 N Pulaski",
+      "location_id": "CHI252",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-10-15",
+      "recent_go_live": false,
+      "latitude": 41.9307,
+      "longitude": -87.7269
+    },
+    {
+      "key": "speed:chi254",
+      "type": "speed",
+      "name": "5044 W Fullerton Ave",
+      "location_id": "CHI254",
+      "approaches": [
+        "EB",
+        "WB"
+      ],
+      "go_live_date": "2025-11-01",
+      "recent_go_live": false,
+      "latitude": 41.9242,
+      "longitude": -87.7529
+    },
+    {
+      "key": "speed:chi255",
+      "type": "speed",
+      "name": "2622 N. Laramie Ave",
+      "location_id": "CHI255",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2025-11-01",
+      "recent_go_live": false,
+      "latitude": 41.92859,
+      "longitude": -87.75641
+    },
+    {
+      "key": "speed:chi256",
+      "type": "speed",
+      "name": "4424 W Diversey Ave",
+      "location_id": "CHI256",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-11-01",
+      "recent_go_live": false,
+      "latitude": 41.9317,
+      "longitude": -87.7379
+    },
+    {
+      "key": "speed:chi257",
+      "type": "speed",
+      "name": "8134 S Yates Blvd",
+      "location_id": "CHI257",
+      "approaches": [
+        "SB",
+        "NB"
+      ],
+      "go_live_date": "2025-11-01",
+      "recent_go_live": false,
+      "latitude": 41.7471,
+      "longitude": -87.5662
+    },
+    {
+      "key": "speed:chi258",
+      "type": "speed",
+      "name": "504 W 69th Ave",
+      "location_id": "CHI258",
+      "approaches": [
+        "WB",
+        "EB"
+      ],
+      "go_live_date": "2025-12-01",
+      "recent_go_live": false,
+      "latitude": 41.769,
+      "longitude": -87.6382
+    },
+    {
+      "key": "speed:chi259",
+      "type": "speed",
+      "name": "4451 W 79th St",
+      "location_id": "CHI259",
+      "approaches": [
+        "EB"
+      ],
+      "go_live_date": "2026-02-15",
+      "recent_go_live": false,
+      "latitude": 41.74931,
+      "longitude": -87.73281
+    },
+    {
+      "key": "speed:chi260",
+      "type": "speed",
+      "name": "3446 N Cicero Ave",
+      "location_id": "CHI260",
+      "approaches": [
+        "NB",
+        "SB"
+      ],
+      "go_live_date": "2026-09-01",
+      "recent_go_live": false,
+      "latitude": 41.9439,
+      "longitude": -87.7471
+    }
+  ]
+}

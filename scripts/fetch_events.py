@@ -100,6 +100,8 @@ VENUES = {
                       "longitude": -87.61682143},
     "United Center": {"latitude": 41.88124412,
                       "longitude": -87.67427375},
+    # 2301 S Martin Luther King Jr Dr (added 2026-12-15).
+    "McCormick Place": {"latitude": 41.8519, "longitude": -87.6145},
 }
 
 DURATION_BY_TYPE = {
@@ -107,13 +109,13 @@ DURATION_BY_TYPE = {
     "NCAA Basketball": 2.5, "NCAA Football": 3.5, "Concert": 3.0,
     "Comedy": 2.0, "Wrestling": 3.0, "Rodeo": 3.0, "Family": 2.0,
     "Theatre": 2.0, "Broadway": 2.5, "Parade": 3.0, "Festival": 6.0,
-    "Athletic": 4.0, "Special Event": 4.0,
+    "Athletic": 4.0, "Special Event": 4.0, "Convention": 8.0,
 }
 DEFAULT_DURATION_HOURS = 2.5
 
 # Richest-record preference when the same event arrives twice.
 SOURCE_RANK = {"seatgeek": 0, "mlb": 1, "nhl": 1, "espn": 2,
-               "city-permits": 3, "park-permits": 4}
+               "mccormick": 2, "city-permits": 3, "park-permits": 4}
 
 
 def _get_json_url(url: str, timeout: int = 60):
@@ -403,6 +405,41 @@ def fetch_park_permits(start_d: date, end_d: date) -> list[dict]:
     return parse_park_permits(rows, start_d, end_d)
 
 
+
+# ------------------------------------------------------- McCormick Place
+# Public Ungerboeck calendar API behind mccormickplace.com/events
+# (verified live 2026-12-15, no key/approval). Multi-day conventions:
+# one record per event spanning startDT..endDT; exit surge applies
+# on the final day via the loader's active-window check.
+def parse_mccormick(payload: list, start_d: date,
+                    end_d: date) -> list[dict]:
+    out = []
+    for ev in payload or []:
+        try:
+            start = datetime.fromisoformat(
+                ev["startDT"]).replace(tzinfo=CHICAGO_TZ)
+            end = datetime.fromisoformat(
+                ev["endDT"]).replace(tzinfo=CHICAGO_TZ)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if end.date() < start_d or start.date() > end_d:
+            continue
+        if end <= start:
+            end = start + timedelta(hours=8)
+        out.append(_venue_record(
+            f"mcc-{ev.get('id')}", ev.get("title") or "Convention",
+            "McCormick Place", start, "Convention", "mccormick",
+            url="https://www.mccormickplace.com/events/"))
+        out[-1]["end"] = end.isoformat()
+        out[-1]["building"] = ev.get("venue") or ""
+    return out
+
+
+def fetch_mccormick(start_d: date, end_d: date) -> list[dict]:
+    url = ("https://mpea-web.ungerboeck.com/calendarWebService/api/"
+           f"GetEvents?start={start_d}&end={end_d}")
+    return parse_mccormick(_get_json_url(url), start_d, end_d)
+
 # ------------------------------------------------------------- SeatGeek
 # Kept from the 2026-12-03 version; runs only with a client id.
 KEEP_STATUS = "normal"
@@ -549,6 +586,7 @@ SOURCES = [
     ("espn", fetch_espn),
     ("city-permits", fetch_city_permits),
     ("park-permits", fetch_park_permits),
+    ("mccormick", fetch_mccormick),
     ("seatgeek", fetch_seatgeek),
 ]
 

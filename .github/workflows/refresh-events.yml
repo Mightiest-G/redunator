@@ -48,14 +48,20 @@ jobs:
           SEATGEEK_CLIENT_ID: ${{ secrets.SEATGEEK_CLIENT_ID }}
         run: python3 scripts/fetch_events.py
 
+      - name: Fetch road closures (next 90 days, CDOT permits)
+        run: python3 scripts/fetch_closures.py
+
+      - name: Snapshot + diff camera locations (new-camera detection)
+        run: python3 scripts/fetch_cameras.py
+
       - name: Commit when the schedule changed
         run: |
-          if git diff --quiet -- data/events.json; then
-            echo "No event changes — nothing to commit."
+          if git diff --quiet -- data/events.json data/closures.json data/cameras_snapshot.json data/camera_changes.json; then
+            echo "No feed changes — nothing to commit."
             exit 0
           fi
           git config user.name "redunator-events-bot"
           git config user.email "redunator-events-bot@users.noreply.github.com"
-          git add data/events.json
-          git commit -m "Refresh events feed (weekly, next 90 days)"
+          git add data/events.json data/closures.json data/cameras_snapshot.json data/camera_changes.json
+          git commit -m "Refresh events/closures/camera feeds (weekly)"
           git push
