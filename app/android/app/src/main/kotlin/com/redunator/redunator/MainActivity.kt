@@ -15,7 +15,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
-    // Voice commands (Exclusive): tap-to-talk + "hey Reduna" wake
+    // Voice commands (Exclusive): tap-to-talk + "hey Red" wake
     // word, on-device only (see VoiceInput.kt).
     private var voiceInput: VoiceInputPlugin? = null
 

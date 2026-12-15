@@ -1107,7 +1107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'Exclusive adds hands-free voice commands: tap '
                     'the microphone and ask "nearest camera" or '
                     '"risk at State and 79th", or turn on the '
-                    '"hey Reduna" wake word. Recognition runs '
+                    '"hey Red" wake word. Recognition runs '
                     'on-device; nothing is recorded or sent anywhere.',
                   ),
                   ProUpsellCard(
@@ -1150,14 +1150,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Wake word: "hey Reduna"'),
+                  title: const Text('Wake word: "hey Red"'),
                   subtitle: const Text(
                     'Off by default. While on, Redunator listens '
                     'on-device for the wake phrase with a persistent '
                     'notification showing. It uses extra battery, '
                     'holds the microphone, and can miss or mishear '
-                    'in car noise. Transcripts without the wake '
-                    'phrase are discarded immediately.',
+                    'in car noise. "Red" is a common word, so '
+                    'ordinary talk (radio, passengers) may '
+                    'false-trigger it more than a made-up name '
+                    'would. Transcripts without the wake phrase '
+                    'are discarded immediately.',
                   ),
                   value: s.wakeWordEnabled,
                   onChanged: s.voiceCommandsEnabled

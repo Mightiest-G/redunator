@@ -70,7 +70,7 @@ void main() {
 
     // Voice commands (2026-12-15): mic permission + wake-word
     // foreground service must stay declared or tap-to-talk /
-    // "hey Reduna" silently break.
+    // "hey Red" silently break.
     test('declares voice command mic + wake service', () {
       expect(manifest, contains('android.permission.RECORD_AUDIO'));
       expect(

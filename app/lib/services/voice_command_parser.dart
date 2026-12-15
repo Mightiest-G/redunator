@@ -40,18 +40,18 @@ class VoiceCommand {
   String toString() => 'VoiceCommand($kind, cameraQuery: $cameraQuery)';
 }
 
-/// Wake phrases. Gabriel chose "hey Reduna" (2026-12-15). The
-/// variants cover what on-device recognizers commonly hear for a
-/// coined name; matching is whole-token, so ordinary speech does
-/// not trip it. The same list is mirrored in the native wake-word
-/// listener (VoiceInput.kt) — keep them in sync.
+/// Wake phrases. Gabriel chose "hey Red" (2026-12-15, replacing
+/// "hey Reduna" — easier to say). Matching is whole-token and
+/// requires the hey/okay/ok + red sequence, so near-misses like
+/// "already", "hey read that", or "red light camera" (no hey)
+/// do not wake. "red" is a common word, though, so false
+/// triggers are likelier than with the old coined name — see
+/// VOICE_COMMANDS.md. The same list is mirrored in the native
+/// wake-word listener (VoiceInput.kt) — keep them in sync.
 const List<List<String>> kWakePhrases = [
-  ['hey', 'reduna'],
-  ['hey', 'redunator'],
-  ['okay', 'reduna'],
-  ['ok', 'reduna'],
-  ['hey', 'redonna'],
-  ['hey', 'redunaa'],
+  ['hey', 'red'],
+  ['okay', 'red'],
+  ['ok', 'red'],
 ];
 
 /// Normalizes recognizer text for parsing: lowercase, punctuation
@@ -203,8 +203,6 @@ const Set<String> _filler = {
   'hey',
   'okay',
   'ok',
-  'reduna',
-  'redunator',
 };
 
 /// Parses one recognizer transcript into a command. Wake prefix is

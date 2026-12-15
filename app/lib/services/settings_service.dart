@@ -87,7 +87,7 @@ class AppSettings extends ChangeNotifier {
   /// the mic button still asks permission at first use.
   bool voiceCommandsEnabled = true;
 
-  /// Wake word "hey Reduna" (Exclusive): opt-in foreground-service
+  /// Wake word "hey Red" (Exclusive): opt-in foreground-service
   /// listening. Default OFF — it costs battery and holds the mic
   /// while on, so the driver turns it on knowingly in Settings.
   bool wakeWordEnabled = false;

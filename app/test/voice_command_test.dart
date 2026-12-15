@@ -63,17 +63,34 @@ void main() {
 
     test('wake prefix stripped', () {
       expect(
-        parseVoiceCommand('hey Reduna nearest camera').kind,
+        parseVoiceCommand('hey Red nearest camera').kind,
         VoiceCommandKind.nearestCamera,
       );
-      expect(stripWakePhrase('hey reduna'), '');
+      expect(stripWakePhrase('hey red'), '');
       expect(
-        stripWakePhrase('hey reduna risk at state and 79th'),
+        stripWakePhrase('hey red risk at state and 79th'),
         'risk at state and 79th',
       );
+      expect(stripWakePhrase('okay red nearest camera'),
+          'nearest camera');
       expect(stripWakePhrase('nearest camera'), isNull);
-      expect(containsWakePhrase('um hey reduna stop'), isTrue);
-      expect(containsWakePhrase('reduna'), isFalse);
+      expect(containsWakePhrase('um hey red stop'), isTrue);
+      expect(containsWakePhrase('red'), isFalse);
+      // Old phrase replaced cleanly (2026-12-15).
+      expect(containsWakePhrase('hey reduna'), isFalse);
+    });
+
+    test('wake near-misses do not wake', () {
+      // "red" is a common word: whole-token hey+red sequence is
+      // required, so ordinary speech must not trip it.
+      expect(containsWakePhrase('already'), isFalse);
+      expect(containsWakePhrase('i already told you'), isFalse);
+      expect(containsWakePhrase('hey read that'), isFalse);
+      expect(containsWakePhrase('red light camera'), isFalse);
+      expect(containsWakePhrase('the light is red'), isFalse);
+      expect(containsWakePhrase('hey there red'), isFalse);
+      expect(stripWakePhrase('hey read that'), isNull);
+      expect(stripWakePhrase('red light camera risk'), isNull);
     });
 
     test('unknown rejected, yes/no only when confirming', () {

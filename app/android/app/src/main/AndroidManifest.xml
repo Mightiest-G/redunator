@@ -25,7 +25,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Voice commands (Exclusive): tap-to-talk + opt-in "hey
-         Reduna" wake word, on-device recognition only, nothing
+         Red" wake word, on-device recognition only, nothing
          recorded. RECORD_AUDIO is asked at first use, never at
          install. The wake-word foreground service is microphone
          type with a persistent notification; it runs only while

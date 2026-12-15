@@ -26,7 +26,7 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 // Hands-free voice commands (Exclusive, 2026-12-15): tap-to-talk +
-// wake word "hey Reduna", ON-DEVICE ONLY. No Fish Audio, no cloud
+// wake word "hey Red", ON-DEVICE ONLY. No Fish Audio, no cloud
 // speech service of ours, no paid APIs. Recognition is Android's
 // SpeechRecognizer, on-device where the phone supports it
 // (createOnDeviceSpeechRecognizer, API 31+) and offline-preferred
@@ -50,13 +50,14 @@ const val EXTRA_VOICE_TRAILING = "redunator_voice_trailing"
 
 // Wake phrases, mirrored from Dart kWakePhrases
 // (voice_command_parser.dart) — keep in sync.
+// Whole-token hey/okay/ok + red only: "already", "hey read
+// that", and "red light camera" must not wake. "red" is a
+// common word, so false triggers are likelier than with the
+// old coined name — documented in Settings/VOICE_COMMANDS.md.
 private val WAKE_PHRASES = listOf(
-    listOf("hey", "reduna"),
-    listOf("hey", "redunator"),
-    listOf("okay", "reduna"),
-    listOf("ok", "reduna"),
-    listOf("hey", "redonna"),
-    listOf("hey", "redunaa"),
+    listOf("hey", "red"),
+    listOf("okay", "red"),
+    listOf("ok", "red"),
 )
 
 private fun normalize(text: String): List<String> =
@@ -352,7 +353,7 @@ private fun errorMessage(error: Int): String = when (error) {
 
 /**
  * Opt-in wake-word foreground service. Loops short on-device
- * recognizer sessions; every transcript without "hey Reduna" is
+ * recognizer sessions; every transcript without "hey Red" is
  * discarded immediately. Persistent notification while running —
  * the battery/mic cost is visible, never hidden.
  */
@@ -403,7 +404,7 @@ class WakeWordService : Service() {
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
                     description =
-                        "Shown while Redunator listens for \"hey Reduna\"."
+                        "Shown while Redunator listens for \"hey Red\"."
                 },
             )
         }
@@ -421,7 +422,7 @@ class WakeWordService : Service() {
         )
         return NotificationCompat.Builder(this, WAKE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Listening for \"hey Reduna\"")
+            .setContentTitle("Listening for \"hey Red\"")
             .setContentText(
                 "On-device only. Nothing is recorded. " +
                     "Turn off in Redunator Settings.",
@@ -486,7 +487,7 @@ class WakeWordService : Service() {
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
-                // Early wake on partials makes "hey Reduna, nearest
+                // Early wake on partials makes "hey Red, nearest
                 // camera" feel responsive; require a trailing word
                 // or a full phrase so fragments do not trip it.
                 val text = bestText(partialResults)
