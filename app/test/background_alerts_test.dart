@@ -161,6 +161,7 @@ class _FakeGateway implements NotificationGateway {
     required String title,
     required String body,
     required int hour,
+    int minute = 0,
     bool hasSpike = false,
   }) async {
     scheduledDigests.add({
@@ -191,6 +192,7 @@ class _FakeGateway implements NotificationGateway {
     required String body,
     required int weekday,
     required int hour,
+    int minute = 0,
   }) async {
     scheduledDigests.add({
       'title': title,

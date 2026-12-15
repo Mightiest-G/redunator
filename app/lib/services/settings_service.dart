@@ -23,6 +23,9 @@ class AppSettings extends ChangeNotifier {
   static const String _kMorningDigestEnabled = 'morning_digest_enabled';
   static const String _kSpokenAlertsEnabled = 'spoken_alerts_enabled';
   static const String _kWeeklyDigestEnabled = 'weekly_digest_enabled';
+  // Same keys morning_digest.dart reads from the background isolate.
+  static const String _kDigestHour = 'morning_digest_hour';
+  static const String _kDigestMinute = 'morning_digest_minute';
 
   /// Default alert distance: 300 m.
   static const double defaultAlertDistanceM = 300;
@@ -71,6 +74,17 @@ class AppSettings extends ChangeNotifier {
   /// same key from the background isolate.
   bool weeklyDigestEnabled = true;
 
+  /// User-chosen digest time (device-local), default 07:00. Applies
+  /// to the daily digest AND the Sunday weekly digest (Sunday keeps
+  /// its double digest, both at this time). The digest service reads
+  /// the same prefs keys directly, including from WorkManager.
+  int digestHour = 7;
+  int digestMinute = 0;
+
+  String get digestTimeLabel =>
+      '${digestHour.toString().padLeft(2, '0')}:'
+      '${digestMinute.toString().padLeft(2, '0')}';
+
   bool _loaded = false;
   bool get loaded => _loaded;
 
@@ -98,6 +112,10 @@ class AppSettings extends ChangeNotifier {
         prefs.getBool(_kSpokenAlertsEnabled) ?? true;
     s.weeklyDigestEnabled =
         prefs.getBool(_kWeeklyDigestEnabled) ?? true;
+    final dh = prefs.getInt(_kDigestHour);
+    final dm = prefs.getInt(_kDigestMinute);
+    s.digestHour = (dh != null && dh >= 0 && dh <= 23) ? dh : 7;
+    s.digestMinute = (dm != null && dm >= 0 && dm <= 59) ? dm : 0;
     s._loaded = true;
     return s;
   }
@@ -115,6 +133,8 @@ class AppSettings extends ChangeNotifier {
     bool morningDigestEnabled = true,
     bool spokenAlertsEnabled = true,
     bool weeklyDigestEnabled = true,
+    int digestHour = 7,
+    int digestMinute = 0,
   }) {
     final s = AppSettings._()
       ..alertDistanceM = alertDistanceM
@@ -128,6 +148,8 @@ class AppSettings extends ChangeNotifier {
       ..morningDigestEnabled = morningDigestEnabled
       ..spokenAlertsEnabled = spokenAlertsEnabled
       ..weeklyDigestEnabled = weeklyDigestEnabled
+      ..digestHour = digestHour
+      ..digestMinute = digestMinute
       .._loaded = true;
     return s;
   }
@@ -168,6 +190,8 @@ class AppSettings extends ChangeNotifier {
     await prefs.setBool(_kMorningDigestEnabled, morningDigestEnabled);
     await prefs.setBool(_kSpokenAlertsEnabled, spokenAlertsEnabled);
     await prefs.setBool(_kWeeklyDigestEnabled, weeklyDigestEnabled);
+    await prefs.setInt(_kDigestHour, digestHour);
+    await prefs.setInt(_kDigestMinute, digestMinute);
   }
 
   Future<void> setAlertDistanceM(double v) async {
@@ -252,6 +276,17 @@ class AppSettings extends ChangeNotifier {
   /// by the caller after this saves.
   Future<void> setWeeklyDigestEnabled(bool v) async {
     weeklyDigestEnabled = v;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Digest time. Out-of-range values are ignored (the stored time
+  /// never becomes invalid). The caller re-schedules both digests
+  /// after this saves.
+  Future<void> setDigestTime(int hour, int minute) async {
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return;
+    digestHour = hour;
+    digestMinute = minute;
     await _save();
     notifyListeners();
   }

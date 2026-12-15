@@ -120,6 +120,7 @@ class _FakeNotifications implements NotificationGateway {
     required String title,
     required String body,
     required int hour,
+    int minute = 0,
     bool hasSpike = false,
   }) async {}
 
@@ -139,6 +140,7 @@ class _FakeNotifications implements NotificationGateway {
     required String body,
     required int weekday,
     required int hour,
+    int minute = 0,
   }) async {}
 
   @override

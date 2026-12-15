@@ -679,8 +679,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Morning digest'),
-                  subtitle: const Text(
-                    'Daily at 07:00: today’s predicted risk for your '
+                  subtitle: Text(
+                    'Daily at ${s.digestTimeLabel}: today’s predicted risk for your '
                     'saved intersections, plus the safest time to '
                     'leave (estimates).',
                   ),
@@ -700,6 +700,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       // the next app start retries.
                     }
                     setState(() {});
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.schedule),
+                  title: const Text('Digest time'),
+                  subtitle: Text(
+                    'Currently ${s.digestTimeLabel}. The Sunday weekly '
+                    'digest uses the same time.',
+                  ),
+                  trailing: const Icon(Icons.edit),
+                  onTap: () async {
+                    unawaited(widget.sound.playTap());
+                    final picked = await showTimePicker(
+                      context: context,
+                      initialTime: TimeOfDay(
+                        hour: s.digestHour,
+                        minute: s.digestMinute,
+                      ),
+                    );
+                    if (picked == null) return;
+                    await s.setDigestTime(picked.hour, picked.minute);
+                    // Replace both alarms at the new time now; the
+                    // backup window follows the chosen time too.
+                    try {
+                      await widget.digest.ensureScheduled(
+                        client: widget.client,
+                        isPro: widget.subscription.isPro,
+                        enabled: s.morningDigestEnabled,
+                        force: true,
+                      );
+                      await widget.digest.ensureWeeklyScheduled(
+                        client: widget.client,
+                        isExclusive: widget.subscription.isExclusive,
+                        enabled: s.weeklyDigestEnabled,
+                        force: true,
+                      );
+                    } catch (_) {}
+                    if (mounted) setState(() {});
+                    unawaited(_refreshDigestDiagnostics());
                   },
                 ),
                 const Text(
@@ -734,7 +774,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'If the 07:00 digest misses, this shows whether '
+                  'If the digest misses, this shows whether '
                   'the alarm is actually scheduled and what the last '
                   'scheduling attempt did.',
                 ),
@@ -952,9 +992,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Weekly digest'),
-                  subtitle: const Text(
-                    'Sundays at 07:00: one week in review for your '
-                    'saved intersections.',
+                  subtitle: Text(
+                    'Sundays at ${s.digestTimeLabel} (your digest time): '
+                    'one week in review for your saved intersections.',
                   ),
                   value: s.weeklyDigestEnabled,
                   onChanged: (v) async {
