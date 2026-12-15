@@ -16,6 +16,7 @@ import 'screens/query_screen.dart';
 import 'screens/route_screen.dart';
 import 'screens/saved_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/ticket_feedback_screen.dart';
 import 'services/area_watch_service.dart';
 import 'services/auth_service.dart';
 import 'services/background_alerts.dart';
@@ -391,6 +392,20 @@ class _HomePageState extends State<_HomePage> {
       appBar: AppBar(
         title: const Text('Redunator'),
         actions: [
+          // "I got a ticket" report (2026-12-15): camera/date/time/
+          // type only, for model calibration. One entry point here
+          // so no tab/settings layout changes were needed.
+          IconButton(
+            icon: const Icon(Icons.receipt_long),
+            tooltip: 'I got a ticket',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => TicketFeedbackScreen(client: client),
+                ),
+              );
+            },
+          ),
           if (!hasMapsApiKey)
             const Padding(
               padding: EdgeInsets.only(right: 12),
