@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redunator Privacy Policy</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         line-height: 1.6; max-width: 44rem; margin: 0 auto;
+         padding: 1.5rem 1rem 3rem; color: #1a1a1a; background: #fff; }
+  h1 { font-size: 1.8rem; } h2 { font-size: 1.3rem; margin-top: 2rem; }
+  @media (prefers-color-scheme: dark) {
+    body { color: #e8e8e8; background: #121212; }
+    a { color: #8ab4f8; }
+  }
+</style>
+</head>
+<body>
+<main>
+<h1>Redunator Privacy Policy</h1>
+<p><strong>Effective date:</strong> December 15, 2026<br>
+<strong>Contact:</strong> [CONTACT EMAIL — to be filled in before publishing]</p>
+
+<p>Redunator shows estimated red-light-camera ticket risk for Chicago
+intersections. This policy explains, in plain language, what
+information the app and its server handle, what they do not handle,
+and where the honest limits are today. If anything here ever stops
+matching how the app actually works, the policy will be updated and
+the effective date above will change.</p>
+
+<h2>The short version</h2>
+<ul>
+<li>There are <strong>no user accounts</strong>: no name, no email, no
+password, no phone number is ever asked for.</li>
+<li>There is <strong>no analytics, no advertising, and no
+tracking</strong> in the app. No Firebase, no crash-reporting SDK, no
+ad SDK.</li>
+<li>Your <strong>location</strong> is used to find cameras near you
+and, if you turn them on, for proximity alerts and the morning
+digest. Coordinates are sent to the Redunator server when you ask for
+risk near you.</li>
+<li><strong>&ldquo;I got a ticket&rdquo; reports</strong> contain only
+the camera, the date and time, and the ticket type. Nothing that
+identifies you or your phone is sent or stored with a report.</li>
+<li>Data is <strong>never sold</strong> and never shared for
+advertising.</li>
+</ul>
+
+<h2>No accounts: the device ID and token</h2>
+<p>When the app first runs, it creates a random ID for your phone
+(a UUID) and stores it on the phone. The app exchanges that ID with
+the server for a signed token (valid 30 days, renewed automatically)
+and sends the token with requests that need to know &ldquo;which
+phone is this&rdquo; — for example your alert settings. The server
+knows the random device ID, not who you are. Uninstalling the app
+deletes the ID and token from the phone; a reinstall creates a fresh,
+unrelated ID.</p>
+
+<h2>Location</h2>
+<p>The app asks for location permission (including background
+location, only used if you enable alerts that need it):</p>
+<ul>
+<li><strong>On the phone:</strong> your position is used to show where
+you are on the map, warn you near high-risk cameras
+(proximity/geofence alerts), and pick the cameras for your morning
+digest. These checks run on the phone; there is no server push and no
+continuous location upload.</li>
+<li><strong>Sent to the Redunator server:</strong> when you ask for
+risk near you (for example the live-risk or nearest-camera lookup),
+the app sends the latitude/longitude for that lookup so the server
+can find the nearest camera. If you save a proximity alert or file a
+spike report with a location, those coordinates are stored on the
+server under your random device ID (see &ldquo;What the server
+stores&rdquo; below).</li>
+<li><strong>Routes:</strong> if you ask for route risk, the start and
+end points are sent to a routing service to draw the route — the
+public OSRM demo server first, or Google Directions as a fallback.
+Those services have their own privacy policies.</li>
+<li><strong>Map display:</strong> the map itself is Google Maps, which
+handles map data under Google&rsquo;s privacy policy.</li>
+</ul>
+<p>You can deny or revoke location permission in Android settings;
+the map and camera search still work, but near-you features will
+not.</p>
+
+<h2>&ldquo;I got a ticket&rdquo; reports</h2>
+<p>If you use the ticket-report feature, exactly three things are sent
+and stored: <strong>which camera, the date and time on the ticket,
+and the ticket type</strong> (red-light, speed, or other). The server
+rejects any extra field, so a name, license plate, or location cannot
+be attached to a report even by accident. Reports are used in
+aggregate — counts by camera and hour — to check the risk model
+against real tickets. Because a report carries no identity, there is
+no way to look up or delete &ldquo;your&rdquo; report afterwards; that
+is the trade-off that keeps it anonymous. To stop spam, the server
+counts reports per internet address for one hour in memory only; that
+address is never stored with the report.</p>
+
+<h2>What the server stores</h2>
+<p>Under your random device ID, only if you use the features:</p>
+<ul>
+<li>proximity-alert settings (coordinates, radius, threshold, and a
+name if you give one),</li>
+<li>spike reports (camera and/or coordinates, time, and a note if you
+write one — please do not put personal details in notes),</li>
+<li>feedback you send (text, optional rating/category),</li>
+<li>app settings you sync.</li>
+</ul>
+<p>Ticket reports are stored separately with no device ID (above).
+Saved intersections and most settings also live on your phone.</p>
+<p><strong>Honest limit — storage today:</strong> the server currently
+runs on temporary (ephemeral) storage. Server-side records above can
+be wiped when the server is redeployed, until permanent database
+storage is provisioned. Do not rely on the server as the only copy of
+anything.</p>
+<p><strong>Honest limit — server access today:</strong> the prediction
+endpoints (risk lookups, camera list, live risk) currently answer
+anyone who knows the server address, with or without a token; they
+are rate-limited per internet address. The device-specific endpoints
+above always require your phone&rsquo;s token. A planned update will
+require a token for the prediction endpoints too; this policy will be
+updated when that switch is flipped.</p>
+<p><strong>Server logs:</strong> like most servers, ours logs each
+request&rsquo;s time, path, result, and internet (IP) address, for
+operations and abuse prevention. Logs are not used to track people
+and are not shared for advertising. Log retention follows the hosting
+provider&rsquo;s defaults.</p>
+
+<h2>Other services the server talks to</h2>
+<p>To add live context (weather, traffic flow, bus activity, bike
+share, nearby events), the server queries public/data services —
+Open-Meteo, TomTom, HERE, the CTA BusTime feed, Divvy&rsquo;s public
+feed, and Chicago open data. These lookups are about the
+camera&rsquo;s area, made by the server with its own API keys; your
+device ID and token are not sent to them. The app also asks the
+server whether a newer app version exists; the server checks
+GitHub&rsquo;s release list for that. The server itself is hosted on
+Google Cloud Run.</p>
+<p>Subscriptions are not currently sold in the app. If paid tiers
+launch later, purchase verification would involve Google Play, and
+this policy will be updated before that happens.</p>
+
+<h2>What we never do</h2>
+<ul>
+<li>No selling or renting personal information.</li>
+<li>No advertising profiles, no cross-app tracking, no data
+brokers.</li>
+<li>No asking for your name, email, phone number, plate, or payment
+details in the app.</li>
+<li>No reading your contacts, photos, messages, or files.</li>
+</ul>
+
+<h2>Your choices</h2>
+<ul>
+<li><strong>Location:</strong> grant, deny, or revoke in Android
+settings at any time.</li>
+<li><strong>Alerts/digest:</strong> turn them off in the app&rsquo;s
+Settings.</li>
+<li><strong>Delete on-phone data:</strong> uninstall the app, or
+clear its storage in Android settings. This removes the device ID,
+token, saved places, and settings from the phone.</li>
+<li><strong>Delete server data:</strong> there is no in-app delete
+button yet. Contact us at the address at the top and we will delete
+records tied to a device ID you provide from the app. Anonymous
+ticket reports cannot be singled out for deletion (see above).</li>
+</ul>
+
+<h2>Children</h2>
+<p>Redunator is a driving-information tool for adults. It is not
+directed at children, and it collects no account information from
+anyone.</p>
+
+<h2>Security</h2>
+<p>Traffic between the app and the server uses HTTPS. Device tokens
+are signed with a server secret that is never published. No system is
+perfectly secure; the main protection here is how little personal
+information exists to steal in the first place.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be posted at the same
+place with a new effective date. Material changes (for example
+turning on token enforcement for prediction endpoints, adding
+permanent storage, or launching paid tiers) will be called out in the
+app or release notes.</p>
+</main>
+</body>
+</html>

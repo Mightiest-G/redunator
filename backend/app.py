@@ -26,7 +26,7 @@ import requests
 from fastapi import Body, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import config
@@ -41,8 +41,8 @@ if str(PROJECT_ROOT) not in sys.path:
 log = logging.getLogger("redunator.backend")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-RATE_LIMIT_EXEMPT = {"/health", "/app/latest", "/docs", "/openapi.json",
-                     "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
+RATE_LIMIT_EXEMPT = {"/health", "/app/latest", "/privacy", "/docs",
+                     "/openapi.json", "/redoc", "/docs/oauth2-redirect"}
 
 
 def _release_build(tag: str | None) -> int | None:
@@ -330,6 +330,20 @@ def create_app() -> FastAPI:
             "notes": (data.get("body") or "")[:500],
             "reason": None,
         }
+
+    # -- privacy policy (public, never auth-gated) -------------------------
+    @app.get("/privacy", summary="Privacy policy (HTML)",
+             response_class=HTMLResponse)
+    def privacy_policy():
+        """Serve docs/privacy.html so the policy is hostable at a
+        stable URL on the existing backend (source of truth:
+        docs/privacy-policy.md — keep the two in sync)."""
+        page = PROJECT_ROOT / "docs" / "privacy.html"
+        try:
+            return HTMLResponse(page.read_text(encoding="utf-8"))
+        except OSError:
+            return _error_body(404, "not_found",
+                               "Privacy policy page is not available.")
 
     # -- device auth (no user accounts; see backend/auth.py) ----------------
     @app.post("/auth/device", summary="Mint a device JWT")
