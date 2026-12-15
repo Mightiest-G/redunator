@@ -70,6 +70,27 @@ You can deny or revoke location permission in Android settings;
 the map and camera search still work, but near-you features will
 not.
 
+## Microphone and voice commands
+
+Voice commands are an Exclusive feature, off until you use them:
+
+- **Tap-to-talk:** tapping the microphone button starts one short
+  listening session. Recognition runs **on your phone** (Android's
+  on-device speech recognizer where available, offline-preferred
+  otherwise). Redunator has no speech server and sends no audio
+  anywhere.
+- **Wake word ("hey Reduna"):** off by default. If you turn it on
+  in Settings, Redunator listens on-device for that phrase with a
+  persistent notification showing the whole time. Everything it
+  hears that is not the wake phrase is discarded immediately.
+- **Nothing is recorded or stored.** Audio is never saved, and the
+  text of a command exists only long enough to act on it. It is
+  not sent to the Redunator server (the server only sees the same
+  camera/risk lookups the touch interface makes).
+- Microphone permission is asked at first use, never at install.
+  Deny or revoke it in Android settings and everything else in
+  the app still works by touch.
+
 ## "I got a ticket" reports
 
 If you use the ticket-report feature, exactly three things are
