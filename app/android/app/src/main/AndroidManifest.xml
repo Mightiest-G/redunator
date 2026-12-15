@@ -24,6 +24,14 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Voice commands (Exclusive): tap-to-talk + opt-in "hey
+         Reduna" wake word, on-device recognition only, nothing
+         recorded. RECORD_AUDIO is asked at first use, never at
+         install. The wake-word foreground service is microphone
+         type with a persistent notification; it runs only while
+         the Settings toggle is on (default off). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <application
         android:label="redunator"
         android:name="${applicationName}"
@@ -95,6 +103,14 @@
         <receiver
             android:name=".GeofenceBroadcastReceiver"
             android:exported="false" />
+        <!-- Wake-word listener (opt-in, default off): foreground
+             service, microphone type, persistent notification.
+             Loops on-device recognizer sessions and discards every
+             transcript without the wake phrase. -->
+        <service
+            android:name=".WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -132,6 +148,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- On-device speech recognition service lookup. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
         </intent>
     </queries>
 </manifest>

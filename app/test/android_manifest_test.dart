@@ -67,5 +67,21 @@ void main() {
       );
       expect(manifest, contains('android.permission.POST_NOTIFICATIONS'));
     });
+
+    // Voice commands (2026-12-15): mic permission + wake-word
+    // foreground service must stay declared or tap-to-talk /
+    // "hey Reduna" silently break.
+    test('declares voice command mic + wake service', () {
+      expect(manifest, contains('android.permission.RECORD_AUDIO'));
+      expect(
+        manifest,
+        contains('android.permission.FOREGROUND_SERVICE_MICROPHONE'),
+      );
+      expect(manifest, contains('.WakeWordService'));
+      expect(
+        manifest,
+        contains('android:foregroundServiceType="microphone"'),
+      );
+    });
   });
 }

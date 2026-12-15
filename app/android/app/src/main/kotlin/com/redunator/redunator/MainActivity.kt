@@ -15,9 +15,17 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    // Voice commands (Exclusive): tap-to-talk + "hey Reduna" wake
+    // word, on-device only (see VoiceInput.kt).
+    private var voiceInput: VoiceInputPlugin? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         logNotificationSoundIds()
+        voiceInput = VoiceInputPlugin(this).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+        }
+        handleVoiceWakeIntent(intent)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "redunator/install",
@@ -78,6 +86,32 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleVoiceWakeIntent(intent)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        voiceInput?.onPermissionResult(requestCode, grantResults)
+    }
+
+    // Wake-word notification/activity launch: forward the trailing
+    // command (possibly empty) to Dart.
+    private fun handleVoiceWakeIntent(intent: android.content.Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_VOICE_WAKE, false) == true) {
+            voiceInput?.onWakeIntent(
+                intent.getStringExtra(EXTRA_VOICE_TRAILING) ?: "",
+            )
+            intent.removeExtra(EXTRA_VOICE_WAKE)
         }
     }
 
