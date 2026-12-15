@@ -110,6 +110,7 @@ abstract class NotificationGateway {
     required String title,
     required String body,
     required int hour,
+    int minute = 0,
     bool hasSpike = false,
   });
 
@@ -131,6 +132,7 @@ abstract class NotificationGateway {
     required String body,
     required int weekday,
     required int hour,
+    int minute = 0,
   });
 
   Future<void> cancelWeeklyDigest();
@@ -239,14 +241,14 @@ class LocalNotifications implements NotificationGateway {
       (
         kDailyDigestChannelId,
         'Redunator morning digest',
-        'Daily 07:00 risk summary for saved intersections',
+        'Daily risk summary for saved intersections',
         Importance.defaultImportance,
         'digest_morning',
       ),
       (
         kWeeklyDigestChannelId,
         'Redunator weekly digest',
-        'Sunday 07:00 review of the saved intersections’ week',
+        'Sunday review of the saved intersections’ week',
         Importance.defaultImportance,
         'digest_weekly',
       ),
@@ -320,14 +322,14 @@ class LocalNotifications implements NotificationGateway {
     var channelId = kDailyDigestChannelId;
     var channelName = 'Redunator morning digest';
     var channelDescription =
-        'Daily 07:00 risk summary for saved intersections';
+        'Daily risk summary for saved intersections';
     var sound = 'digest_morning';
     var importance = Importance.defaultImportance;
     if (weekly) {
       channelId = kWeeklyDigestChannelId;
       channelName = 'Redunator weekly digest';
       channelDescription =
-          'Sunday 07:00 review of the saved intersections’ week';
+          'Sunday review of the saved intersections’ week';
       sound = 'digest_weekly';
     } else if (hasSpike) {
       channelId = kSpikeChannelId;
@@ -373,7 +375,7 @@ class LocalNotifications implements NotificationGateway {
           kWeeklyDigestChannelId,
           'Redunator weekly digest',
           channelDescription:
-              'Sunday 07:00 review of the saved intersections’ week',
+              'Sunday review of the saved intersections’ week',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
           sound: const RawResourceAndroidNotificationSound('digest_weekly'),
@@ -388,6 +390,7 @@ class LocalNotifications implements NotificationGateway {
     required String title,
     required String body,
     required int hour,
+    int minute = 0,
     bool hasSpike = false,
   }) async {
     await ensureTimeZone();
@@ -398,6 +401,7 @@ class LocalNotifications implements NotificationGateway {
       now.month,
       now.day,
       hour,
+      minute,
     );
     if (!scheduled.isAfter(now)) {
       scheduled = scheduled.add(const Duration(days: 1));
@@ -409,7 +413,7 @@ class LocalNotifications implements NotificationGateway {
         : 'Redunator morning digest';
     final channelDescription = hasSpike
         ? 'A saved camera is spiking above its 7-day mean'
-        : 'Daily 07:00 risk summary for saved intersections';
+        : 'Daily risk summary for saved intersections';
     final sound = hasSpike ? 'spike_alert' : 'digest_morning';
     await _plugin.zonedSchedule(
       id: kDigestNotificationId,
@@ -472,6 +476,7 @@ class LocalNotifications implements NotificationGateway {
     required String body,
     required int weekday,
     required int hour,
+    int minute = 0,
   }) async {
     await ensureTimeZone();
     final now = tz.TZDateTime.now(tz.local);
@@ -481,6 +486,7 @@ class LocalNotifications implements NotificationGateway {
       now.month,
       now.day,
       hour,
+      minute,
     );
     // Advance to the next occurrence of the requested weekday.
     var daysAhead = (weekday - scheduled.weekday) % 7;
@@ -499,7 +505,7 @@ class LocalNotifications implements NotificationGateway {
           kWeeklyDigestChannelId,
           'Redunator weekly digest',
           channelDescription:
-              'Sunday 07:00 review of the saved intersections’ week',
+              'Sunday review of the saved intersections’ week',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
           sound: const RawResourceAndroidNotificationSound(

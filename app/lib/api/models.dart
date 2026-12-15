@@ -198,6 +198,10 @@ class Intersection {
     required this.typicalWeekendScore,
     required this.actualTestMean,
     required this.camMeanPreTest,
+    this.cameraType = 'red_light',
+    this.typicalSchoolDay,
+    this.typicalNonSchoolDay,
+    this.dataWindowEnd,
   });
   final String cameraId;
   final String intersection;
@@ -211,6 +215,19 @@ class Intersection {
   final double typicalWeekendScore;
   final double? actualTestMean;
   final double? camMeanPreTest;
+
+  /// 'red_light' (model predictions, bands LOW <4 / HIGH >=10/day) or
+  /// 'speed' (OBSERVED historical averages from /speed_cameras, bands
+  /// LOW <10 / HIGH >=50/day — NOT comparable to red-light bands).
+  final String cameraType;
+
+  /// Speed cameras only: observed avg violations on CPS school days /
+  /// non-school days, and the end of the data window they came from.
+  final double? typicalSchoolDay;
+  final double? typicalNonSchoolDay;
+  final String? dataWindowEnd;
+
+  bool get isSpeed => cameraType == 'speed';
 
   factory Intersection.fromJson(Map<String, dynamic> json) => Intersection(
         cameraId: (json['camera_id'] ?? '').toString(),
@@ -229,6 +246,11 @@ class Intersection {
             (json['typical_weekend_score'] as num? ?? 0).toDouble(),
         actualTestMean: (json['actual_test_mean'] as num?)?.toDouble(),
         camMeanPreTest: (json['cam_mean_pre_test'] as num?)?.toDouble(),
+        cameraType: (json['camera_type'] ?? 'red_light').toString(),
+        typicalSchoolDay: (json['typical_school_day'] as num?)?.toDouble(),
+        typicalNonSchoolDay:
+            (json['typical_non_school_day'] as num?)?.toDouble(),
+        dataWindowEnd: json['window_end']?.toString(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -244,6 +266,10 @@ class Intersection {
         'typical_weekend_score': typicalWeekendScore,
         'actual_test_mean': actualTestMean,
         'cam_mean_pre_test': camMeanPreTest,
+        'camera_type': cameraType,
+        'typical_school_day': typicalSchoolDay,
+        'typical_non_school_day': typicalNonSchoolDay,
+        'window_end': dataWindowEnd,
       };
 }
 

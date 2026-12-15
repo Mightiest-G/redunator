@@ -60,6 +60,7 @@ class _FakeGateway implements NotificationGateway {
     required String title,
     required String body,
     required int hour,
+    int minute = 0,
     bool hasSpike = false,
   }) async {
     if (throwOnSchedule) throw StateError('schedule boom');
@@ -67,6 +68,7 @@ class _FakeGateway implements NotificationGateway {
       'title': title,
       'body': body,
       'hour': hour,
+      'minute': minute,
       'hasSpike': hasSpike,
     });
   }
@@ -83,13 +85,23 @@ class _FakeGateway implements NotificationGateway {
     required String body,
   }) async {}
 
+  final List<Map<String, Object?>> scheduledWeeklyDigests = [];
+
   @override
   Future<void> scheduleWeeklyDigest({
     required String title,
     required String body,
     required int weekday,
     required int hour,
-  }) async {}
+    int minute = 0,
+  }) async {
+    scheduledWeeklyDigests.add({
+      'title': title,
+      'weekday': weekday,
+      'hour': hour,
+      'minute': minute,
+    });
+  }
 
   @override
   Future<void> cancelWeeklyDigest() async {}
@@ -1031,4 +1043,129 @@ void main() {
       );
     });
   });
+  group('digest time personalization', () {
+    test('pure helpers: next time and backup window follow the choice', () {
+      expect(
+        nextDigestTime(DateTime(2026, 11, 19, 8, 0), 6, 30),
+        DateTime(2026, 11, 20, 6, 30),
+      );
+      expect(
+        nextDigestTime(DateTime(2026, 11, 19, 6, 0), 6, 30),
+        DateTime(2026, 11, 19, 6, 30),
+      );
+      // Default 07:00 keeps the proven 07:05-09:00 backup window.
+      expect(backupDigestDate(DateTime(2026, 11, 19, 7, 4), 7, 0), isNull);
+      expect(
+        backupDigestDate(DateTime(2026, 11, 19, 7, 5), 7, 0),
+        DateTime(2026, 11, 19, 7, 0),
+      );
+      expect(backupDigestDate(DateTime(2026, 11, 19, 9, 0), 7, 0), isNull);
+      // Late-night digest: window crosses midnight, keyed to digest date.
+      expect(
+        backupDigestDate(DateTime(2026, 11, 20, 0, 30), 23, 30),
+        DateTime(2026, 11, 19, 23, 30),
+      );
+      expect(
+        nextWeekday(DateTime(2026, 11, 19, 8, 0), DateTime.sunday, 6, 30),
+        DateTime(2026, 11, 22, 6, 30),
+      );
+    });
+
+    test('chosen time drives daily + Sunday weekly scheduling', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+        kDigestHourKey: 6,
+        kDigestMinuteKey: 30,
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      final now = DateTime(2026, 11, 19, 8, 0); // Thursday
+      await svc.ensureScheduled(
+        client: _digestClient(),
+        isPro: true,
+        enabled: true,
+        now: now,
+      );
+      expect(gateway.scheduledDigests.single['hour'], 6);
+      expect(gateway.scheduledDigests.single['minute'], 30);
+      final attempt = await svc.lastScheduleAttempt();
+      expect(attempt?.scheduledFor, DateTime(2026, 11, 20, 6, 30));
+      await svc.ensureWeeklyScheduled(
+        client: _digestClient(),
+        isExclusive: true,
+        enabled: true,
+        now: now,
+      );
+      expect(gateway.scheduledWeeklyDigests.single['weekday'], DateTime.sunday);
+      expect(gateway.scheduledWeeklyDigests.single['hour'], 6);
+      expect(gateway.scheduledWeeklyDigests.single['minute'], 30);
+    });
+
+    test('time change reschedules same day without force', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      final now = DateTime(2026, 11, 19, 8, 0);
+      await svc.ensureScheduled(
+        client: _digestClient(),
+        isPro: true,
+        enabled: true,
+        now: now,
+      );
+      expect(gateway.scheduledDigests.length, 1);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(kDigestHourKey, 18);
+      await prefs.setInt(kDigestMinuteKey, 45);
+      await svc.ensureScheduled(
+        client: _digestClient(),
+        isPro: true,
+        enabled: true,
+        now: now,
+      );
+      expect(gateway.scheduledDigests.length, 2);
+      expect(gateway.scheduledDigests.last['hour'], 18);
+      expect(gateway.scheduledDigests.last['minute'], 45);
+    });
+
+    test('backup window follows chosen time, not 07:00', () async {
+      SharedPreferences.setMockInitialValues({
+        'saved_intersections': _savedJson(),
+        kDigestHourKey: 18,
+        kDigestMinuteKey: 45,
+      });
+      final gateway = _FakeGateway();
+      final svc = MorningDigestService(notifications: gateway);
+      // Old 07:30 slot: no backup under the new time.
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: true,
+          now: DateTime(2026, 11, 19, 7, 30),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.deliverBackupIfMissed(
+          client: _digestClient(),
+          enabled: true,
+          now: DateTime(2026, 11, 19, 19, 0),
+        ),
+        isTrue,
+      );
+    });
+
+    test('invalid stored time falls back to 07:00', () async {
+      SharedPreferences.setMockInitialValues({
+        kDigestHourKey: 99,
+        kDigestMinuteKey: -5,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final t = digestTimeFromPrefs(prefs);
+      expect(t.hour, 7);
+      expect(t.minute, 0);
+    });
+  });
+
 }

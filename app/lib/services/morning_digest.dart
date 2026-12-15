@@ -24,10 +24,58 @@ import 'saved_service.dart';
 import 'trend_analysis.dart';
 import 'weekly_report.dart';
 
-/// Digest time, device-local.
+/// Default digest time, device-local. The user can change it in
+/// Settings (AppSettings.digestHour/digestMinute, same prefs keys);
+/// every scheduling path reads the chosen time from prefs so the
+/// background isolate honours it too.
 const int kDigestHour = 7;
+const int kDigestMinute = 0;
 
-/// Weekly digest: Sunday at 07:00 device-local.
+/// SharedPreferences keys for the user-chosen digest time.
+/// AppSettings mirrors these keys.
+const String kDigestHourKey = 'morning_digest_hour';
+const String kDigestMinuteKey = 'morning_digest_minute';
+
+/// The user-chosen digest time from prefs, validated; 07:00 default
+/// when unset or out of range (a corrupt value must never break
+/// scheduling — the v43-proven 07:00 path is the fallback).
+({int hour, int minute}) digestTimeFromPrefs(SharedPreferences prefs) {
+  final hour = prefs.getInt(kDigestHourKey);
+  final minute = prefs.getInt(kDigestMinuteKey);
+  return (
+    hour: (hour != null && hour >= 0 && hour <= 23) ? hour : kDigestHour,
+    minute: (minute != null && minute >= 0 && minute <= 59)
+        ? minute
+        : kDigestMinute,
+  );
+}
+
+/// Next occurrence of [hour]:[minute] strictly after [now].
+DateTime nextDigestTime(DateTime now, int hour, int minute) {
+  var d = DateTime(now.year, now.month, now.day, hour, minute);
+  if (!d.isAfter(now)) d = d.add(const Duration(days: 1));
+  return d;
+}
+
+/// Backup-delivery window for a digest at [hour]:[minute]: the
+/// WorkManager run may post the digest itself from 5 minutes after
+/// the digest time until 2 hours after it (the old fixed 07:05-09:00
+/// window, generalised). Returns the digest's own date when [at] is
+/// inside the window — which may be yesterday for a late-night digest
+/// time — else null. The date keys the one-backup-per-digest dedupe.
+DateTime? backupDigestDate(DateTime at, int hour, int minute) {
+  var digest = DateTime(at.year, at.month, at.day, hour, minute);
+  if (at.isBefore(digest)) digest = digest.subtract(const Duration(days: 1));
+  final since = at.difference(digest);
+  if (since >= const Duration(minutes: kDigestBackupWindowStartMinutes) &&
+      since < const Duration(hours: 2)) {
+    return digest;
+  }
+  return null;
+}
+
+/// Weekly digest: Sunday at the user-chosen digest time (default
+/// 07:00), so Sunday keeps its double digest (daily + weekly).
 const int kWeeklyDigestWeekday = DateTime.sunday;
 const int kWeeklyDigestHour = 7;
 
@@ -44,8 +92,8 @@ const String kWeeklyDigestEnabledKey = 'weekly_digest_enabled';
 
 /// Date of the next [weekday] at [hour] (device-local), strictly
 /// after [now].
-DateTime nextWeekday(DateTime now, int weekday, int hour) {
-  var d = DateTime(now.year, now.month, now.day, hour);
+DateTime nextWeekday(DateTime now, int weekday, int hour, [int minute = 0]) {
+  var d = DateTime(now.year, now.month, now.day, hour, minute);
   final daysAhead = (weekday - d.weekday) % 7;
   d = d.add(Duration(days: daysAhead));
   if (!d.isAfter(now)) d = d.add(const Duration(days: 7));
@@ -61,6 +109,11 @@ const int kDigestMaxRows = 3;
 /// the stored date is today, so app starts and background runs do
 /// not re-fetch every time.
 const String kDigestScheduledDateKey = 'morning_digest_scheduled_date';
+
+/// The "hour:minute" today's digest was scheduled for, so a digest
+/// time change is noticed by the next ensureScheduled even without
+/// force.
+const String kDigestScheduledTimeKey = 'morning_digest_scheduled_time';
 
 /// SharedPreferences key for the digest toggle (AppSettings mirrors
 /// this key; the background isolate reads it directly).
@@ -95,7 +148,6 @@ const String kWeeklyDigestBackupDeliveredDateKey =
 /// close to 07:00; ends at 09:00 — a digest after that is stale,
 /// not morning.
 const int kDigestBackupWindowStartMinutes = 5;
-const int kDigestBackupWindowEndHour = 9;
 
 /// One recorded digest-schedule attempt. [outcome] is 'scheduled',
 /// 'skipped' (already scheduled today), 'cancelled' (not Pro or the
@@ -259,7 +311,14 @@ class MorningDigestService {
       );
       return;
     }
-    if (!force && prefs.getString(kDigestScheduledDateKey) == today) {
+    final time = digestTimeFromPrefs(prefs);
+    // Skip only when today's digest was scheduled for the CURRENT
+    // chosen time — after a time change the old alarm must be
+    // replaced even without force.
+    if (!force &&
+        prefs.getString(kDigestScheduledDateKey) == today &&
+        prefs.getString(kDigestScheduledTimeKey) ==
+            '${time.hour}:${time.minute}') {
       await _recordAttempt(
         prefs,
         DigestScheduleAttempt(
@@ -289,10 +348,7 @@ class MorningDigestService {
     // The next 07:00 device-local — what scheduleDailyDigest aims
     // at — so the attempt record carries the scheduled-for time the
     // plugin itself does not report back.
-    var scheduledFor = DateTime(at.year, at.month, at.day, kDigestHour);
-    if (!scheduledFor.isAfter(at)) {
-      scheduledFor = scheduledFor.add(const Duration(days: 1));
-    }
+    final scheduledFor = nextDigestTime(at, time.hour, time.minute);
     bool? exact;
     try {
       exact = await _notifications.canScheduleExactAlarms();
@@ -303,12 +359,17 @@ class MorningDigestService {
       await _notifications.scheduleDailyDigest(
         title: 'Redunator morning digest',
         body: built?.body ?? fallbackDigestText(),
-        hour: kDigestHour,
+        hour: time.hour,
+        minute: time.minute,
         // A digest containing a spike sounds the spike alert
         // instead of the gentle morning one.
         hasSpike: built?.hasSpike ?? false,
       );
       await prefs.setString(kDigestScheduledDateKey, today);
+      await prefs.setString(
+        kDigestScheduledTimeKey,
+        '${time.hour}:${time.minute}',
+      );
       await _recordAttempt(
         prefs,
         DigestScheduleAttempt(
@@ -405,21 +466,10 @@ class MorningDigestService {
     final prefs = await SharedPreferences.getInstance();
     final at = now ?? DateTime.now();
     if (!enabled) return false;
-    final today = dateKey(at);
-    final windowStart = DateTime(
-      at.year,
-      at.month,
-      at.day,
-      kDigestHour,
-      kDigestBackupWindowStartMinutes,
-    );
-    final windowEnd = DateTime(
-      at.year,
-      at.month,
-      at.day,
-      kDigestBackupWindowEndHour,
-    );
-    if (at.isBefore(windowStart) || !at.isBefore(windowEnd)) return false;
+    final time = digestTimeFromPrefs(prefs);
+    final digestDate = backupDigestDate(at, time.hour, time.minute);
+    if (digestDate == null) return false;
+    final today = dateKey(digestDate);
     if (prefs.getString(kDigestBackupDeliveredDateKey) == today) {
       return false;
     }
@@ -485,22 +535,12 @@ class MorningDigestService {
     final prefs = await SharedPreferences.getInstance();
     final at = now ?? DateTime.now();
     if (!isExclusive || !enabled) return false;
-    if (at.weekday != DateTime.sunday) return false;
-    final today = dateKey(at);
-    final windowStart = DateTime(
-      at.year,
-      at.month,
-      at.day,
-      kDigestHour,
-      kDigestBackupWindowStartMinutes,
-    );
-    final windowEnd = DateTime(
-      at.year,
-      at.month,
-      at.day,
-      kDigestBackupWindowEndHour,
-    );
-    if (at.isBefore(windowStart) || !at.isBefore(windowEnd)) return false;
+    final time = digestTimeFromPrefs(prefs);
+    final digestDate = backupDigestDate(at, time.hour, time.minute);
+    if (digestDate == null || digestDate.weekday != DateTime.sunday) {
+      return false;
+    }
+    final today = dateKey(digestDate);
     if (prefs.getString(kWeeklyDigestBackupDeliveredDateKey) == today) {
       return false;
     }
@@ -587,8 +627,14 @@ class MorningDigestService {
       await _cancelWeekly(prefs);
       return;
     }
-    final nextSunday = nextWeekday(at, kWeeklyDigestWeekday, kWeeklyDigestHour);
-    final key = dateKey(nextSunday);
+    final time = digestTimeFromPrefs(prefs);
+    final nextSunday = nextWeekday(
+      at,
+      kWeeklyDigestWeekday,
+      time.hour,
+      time.minute,
+    );
+    final key = '${dateKey(nextSunday)} ${time.hour}:${time.minute}';
     if (!force && prefs.getString(kWeeklyDigestScheduledDateKey) == key) {
       return;
     }
@@ -609,7 +655,8 @@ class MorningDigestService {
         title: 'Redunator weekly digest',
         body: body ?? 'Couldn’t fetch this week’s review — open the app to check your saved cameras.',
         weekday: kWeeklyDigestWeekday,
-        hour: kWeeklyDigestHour,
+        hour: time.hour,
+        minute: time.minute,
       );
       await prefs.setString(kWeeklyDigestScheduledDateKey, key);
     } catch (_) {
@@ -735,10 +782,11 @@ class MorningDigestService {
         ),
       );
     }
+    final prefs = await SharedPreferences.getInstance();
     final safest = safestDepartureHour(
       predictions: preds,
       cameraIds: saved.map((s) => s.cameraId).toList(),
-      currentHour: kDigestHour,
+      currentHour: digestTimeFromPrefs(prefs).hour,
     );
     return (
       body: buildDigestText(rows: rows, safest: safest),

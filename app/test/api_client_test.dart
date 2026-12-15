@@ -148,6 +148,44 @@ void main() {
       expect(list.first.typicalWeekdayPred, 60.54);
     });
 
+    test('getSpeedCameras maps observed averages, type speed', () async {
+      final client = RedunatorApiClient(
+        baseUrl: 'http://10.0.2.2:8000',
+        httpClient: MockClient((req) async {
+          expect(req.url.path, '/speed_cameras');
+          return http.Response(
+            jsonEncode([
+              {
+                'camera_id': 'CHI230',
+                'camera_type': 'speed',
+                'address': '3358 S ASHLAND AVE',
+                'latitude': 41.832385,
+                'longitude': -87.665752,
+                'typical_daily': 371.17,
+                'typical_weekday': 316.2,
+                'typical_weekend': 506.5,
+                'typical_school_day': 299.71,
+                'typical_non_school_day': 415.59,
+                'band': 'HIGH',
+                'weekday_band': 'HIGH',
+                'weekend_band': 'HIGH',
+                'risk_score': 1.0,
+                'window_end': '2026-10-07',
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+      final list = await client.getSpeedCameras();
+      expect(list.length, 1);
+      expect(list.first.isSpeed, isTrue);
+      expect(list.first.intersection, '3358 S ASHLAND AVE');
+      expect(list.first.actualTestMean, 371.17);
+      expect(list.first.typicalSchoolDay, 299.71);
+      expect(list.first.dataWindowEnd, '2026-10-07');
+    });
+
     test('getViolationTrends parses daily trends', () async {
       final client = RedunatorApiClient(
         baseUrl: 'http://10.0.2.2:8000',

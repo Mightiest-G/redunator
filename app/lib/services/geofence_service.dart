@@ -232,6 +232,63 @@ abstract class GeofenceGateway {
 
   /// Removes every geofence registered under our PendingIntent.
   Future<void> removeAllGeofences();
+
+  /// Raw on-device trigger log (native prefs, written by the
+  /// receiver — see GeofenceTriggerLog.kt). One entry per line:
+  /// `epochMillis|kind|id1,id2`. Empty when nothing triggered.
+  Future<String> triggerLog();
+
+  /// Clears the on-device trigger log.
+  Future<void> clearTriggerLog();
+}
+
+/// One parsed trigger-log entry.
+class GeofenceTriggerEntry {
+  const GeofenceTriggerEntry({
+    required this.at,
+    required this.kind,
+    required this.ids,
+  });
+
+  final DateTime at;
+
+  /// 'enter' or 'error'.
+  final String kind;
+  final List<String> ids;
+
+  String get label {
+    final t =
+        '${at.year}-${at.month.toString().padLeft(2, '0')}-'
+        '${at.day.toString().padLeft(2, '0')} '
+        '${at.hour.toString().padLeft(2, '0')}:'
+        '${at.minute.toString().padLeft(2, '0')}:'
+        '${at.second.toString().padLeft(2, '0')}';
+    return kind == 'enter'
+        ? '$t — entered: ${ids.join(', ')}'
+        : '$t — error: ${ids.join(', ')}';
+  }
+}
+
+/// Pure: parse the raw native trigger log, newest first. Malformed
+/// lines are skipped — a corrupt log must never break Settings.
+List<GeofenceTriggerEntry> parseGeofenceTriggerLog(String raw) {
+  final out = <GeofenceTriggerEntry>[];
+  for (final line in raw.split('\n')) {
+    final parts = line.trim().split('|');
+    if (parts.length < 2) continue;
+    final millis = int.tryParse(parts[0]);
+    if (millis == null) continue;
+    out.add(
+      GeofenceTriggerEntry(
+        at: DateTime.fromMillisecondsSinceEpoch(millis),
+        kind: parts[1],
+        ids: parts.length > 2 && parts[2].isNotEmpty
+            ? parts[2].split(',')
+            : const [],
+      ),
+    );
+  }
+  return out.reversed.toList();
 }
 
 /// MethodChannel implementation. Talks to the "redunator/geofence"
@@ -261,6 +318,15 @@ class MethodChannelGeofenceGateway implements GeofenceGateway {
   @override
   Future<void> removeAllGeofences() async {
     await _channel.invokeMethod('removeAllGeofences');
+  }
+
+  @override
+  Future<String> triggerLog() async =>
+      await _channel.invokeMethod<String>('getGeofenceTriggerLog') ?? '';
+
+  @override
+  Future<void> clearTriggerLog() async {
+    await _channel.invokeMethod('clearGeofenceTriggerLog');
   }
 }
 
@@ -370,6 +436,60 @@ class GeofenceService {
         availability: availability,
         regionCount: 0,
       );
+    }
+  }
+
+  /// Ids of the geofences last synced with the OS (Settings test
+  /// surface). Empty when nothing is registered.
+  Future<List<String>> syncedIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return _readSyncedIds(prefs);
+  }
+
+  /// Parsed on-device trigger log, newest first. Empty on any
+  /// failure (e.g. an older native build without the log).
+  Future<List<GeofenceTriggerEntry>> triggerLog() async {
+    try {
+      return parseGeofenceTriggerLog(await _gateway.triggerLog());
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> clearTriggerLog() async {
+    try {
+      await _gateway.clearTriggerLog();
+    } catch (_) {}
+  }
+
+  /// Registers a one-off test geofence at the current spot (Settings
+  /// "Register test geofence here"). Because registration uses
+  /// INITIAL_TRIGGER_ENTER, standing inside it fires an ENTER within
+  /// moments — that entry in the trigger log proves the whole chain
+  /// (registration -> OS -> receiver -> log) on this phone. The next
+  /// regular sync removes it as stale. Returns false when geofencing
+  /// is unavailable or registration fails.
+  Future<bool> registerTestGeofence({
+    required double latitude,
+    required double longitude,
+  }) async {
+    if (await checkAvailability() != GeofenceAvailability.available) {
+      return false;
+    }
+    try {
+      await _gateway.registerGeofences([
+        GeofenceRegion(
+          id: 'test:here',
+          latitude: latitude,
+          longitude: longitude,
+          radiusM: 150,
+          kind: GeofenceRegionKind.savedCamera,
+          label: 'Test geofence (Settings)',
+        ),
+      ]);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
