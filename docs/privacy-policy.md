@@ -93,7 +93,7 @@ Voice commands are an Exclusive feature, off until you use them:
   Deny or revoke it in Android settings and everything else in
   the app still works by touch.
 
-## Optional AI brain (your own provider key)
+## Optional AI brain (your own provider key, or on-device)
 
 Exclusive users can optionally set up an "AI brain" for planning
 and explaining by voice ("plan my morning", "why is State and
@@ -146,6 +146,17 @@ risk at, digest) never use the brain and stay on-device.
   same as if you used their app or website directly. If you never
   set up a brain, none of this applies and nothing in this
   section ever leaves your phone.
+- **On-device brain alternative:** instead of a provider, you can
+  download a small open model (about 0.64–1.12 GB, size shown
+  before you tap, from the model maker's official page, checksum
+  verified) that runs entirely on your phone. With that option,
+  your request, saved-camera names, and watch-area names are
+  processed on the phone and **sent nowhere** — no provider, no
+  key, works offline. The model file stays in the app's private
+  storage until you delete it in Settings or remove the app.
+  Departure planning still asks the Redunator server about the
+  destination camera's public coordinates for closures, events,
+  and weather, exactly as described above.
 
 ## "I got a ticket" reports
 

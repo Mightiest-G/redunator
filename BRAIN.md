@@ -1,9 +1,10 @@
-# Redunator AI brain — Phase 1 (vocabulary/validator/confirm/undo) + Phase 2 (departure planning)
+# Redunator AI brain — Phase 1 (vocabulary/validator/confirm/undo) + Phase 2 (departure planning) + Phase 3 (on-device model)
 
 Built 2026-12-15, Exclusive tier (same gate as voice commands and
 spoken alerts). Gabriel approved all three phases. Phase 1 is the
 safety core; Phase 2 (same day) adds departure/route-approach
-planning on top of it. Phase 3 (on-device brain) follows.
+planning on top of it; Phase 3 (same day) adds the on-device
+model option behind the same interface.
 
 ## The rule
 
@@ -87,8 +88,7 @@ completed.
 ## Settings (`brain_client.dart`, Settings → Brain)
 
 Provider picker: **None** (default, brain off) / **API** (your own
-key) / **On-device model (coming soon)** — disabled placeholder so
-the picker shape is stable for a later phase. API presets follow
+key) / **On-device model** (Phase 3, below). API presets follow
 the Cocoonance list (OpenAI, Gemini, Grok/xAI, DeepSeek, OpenRouter,
 Groq, Ollama, LM Studio, Custom); picking one fills the
 OpenAI-compatible base URL. Model name is the user's. The key field
@@ -181,7 +181,119 @@ deterministically on the phone (`brain_planner.dart`, pure Dart):
   destination/time dropped + one repair; multi-stop cap;
   past-time rejection; sample spoken plans printed by the tests.
 
-## Interface for Phase 3
+## Phase 3 — on-device brain
+
+Settings → Brain → **On-device model (private, offline)**. The
+model runs on the phone with llama.cpp (the `fllama_cpp` Flutter
+package, MIT; native library bundled by its build hook, loaded
+only when the on-device brain is used). Same system prompt, same
+user prompt (shared `brainUserPrompt`), same JSON plan shape
+(grammar-constrained to an actions list), same validator,
+confirm, log, and undo — `BrainService` branches only on where
+the raw plan text comes from. Candidate cameras in the prompt
+drop from 40 to 24 on-device (prefill is paid token by token on
+the phone CPU); validation still uses the full camera list.
+Timeout is 90 s with a plain spoken failure; barge-in cancels
+the request. **Nothing about a brain request leaves the phone**
+— no provider, no key, no bill, works offline. The only network
+use is the model download itself (plus the Phase 2 camera-factor
+fetch, unchanged).
+
+### Model evaluation (2026-12-15, mid-range phone assumed: 6–8 GB RAM)
+
+| Candidate | Download (Q4/Q8 GGUF) | RAM while thinking* | License | Verdict |
+|---|---|---|---|---|
+| **Qwen2.5-1.5B-Instruct Q4_K_M** | ~1.12 GB | ~1.5 GB | **Apache-2.0** | **Shipped, recommended** |
+| **Qwen3-0.6B Q8_0** | 0.64 GB | ~1.0 GB | **Apache-2.0** | **Shipped, small/fast** |
+| Qwen3-1.7B Q4_K_M | ~1.0–1.2 GB | ~1.6 GB | Apache-2.0 | Viable later; official GGUF is Q8_0 only (~1.8 GB), Q4 is community-quantized |
+| Qwen2.5-3B-Instruct Q4 | ~1.9 GB | ~2.4 GB | **Qwen Research License — non-commercial only** | **Rejected on license** (Cocoonance used it for research; a paid tier cannot) |
+| Gemma-3-1B-it int4 | ~0.6–0.9 GB | ~1.0 GB | **Gemma Terms of Use** (custom; prohibited-use policy incorporated, restrictions must pass downstream, Google may restrict use) | Rejected: not Apache/MIT, downstream obligations |
+| Llama-3.2-1B/3B-Instruct Q4 | ~0.8 / ~2.0 GB | ~1.1 / ~2.5 GB | **Llama Community License** (custom; acceptable-use policy, attribution notice, separate license above 700M MAU) | Rejected: not Apache/MIT |
+| SmolLM2-1.7B-Instruct Q4_K_M | ~1.06 GB | ~1.6 GB | Apache-2.0 | Viable; weaker instruction-following than Qwen at this size, 8K context |
+| Gemma 4 E2B int4 | 2.59 GB | ~3 GB+ | Apache-2.0 | Too big/slow for the assumed phone class |
+
+*RAM = weights + KV cache at 3072 context + runtime, estimated.
+Latency (estimated, **not measured on Gabriel's phone**): the
+brain prompt is ~1–1.5k tokens in, ≤~100 out. On a mid-range
+Android CPU, 1.5B Q4 decodes roughly 10–18 tok/s with prefill
+~80–200 tok/s → about **10–25 s** per ask including model load;
+0.6B Q8 roughly **4–10 s**. Battery: a few watts while thinking,
+~0.02–0.05 Wh per ask — negligible per request, noticeable heat
+if asked repeatedly. Cocoonance context: Qwen3-0.6B scored 12/18
+on its command set (grammar-constrained), Qwen2.5-3B 13/18,
+Qwen2-VL-2B 16/18 — small models propose imperfect plans, which
+is exactly what the validator + one repair re-ask + spoken
+readback are for.
+
+Runtimes evaluated: **llama.cpp via `fllama_cpp`** (chosen:
+actively maintained, MIT, GGUF = widest model choice, JSON-schema
+grammar, cancel support, CPU path predictable on every phone;
+GPU offload deliberately off). `llama_cpp_dart` 0.9 is a
+pre-1.0 rewrite with a breaking pass promised. MediaPipe LLM
+Inference is maintenance-only (Google points new work at
+LiteRT-LM, whose model catalogue is Gemma-first). ExecuTorch's
+Flutter LLM path is experimental and export-recipe-bound.
+ONNX Runtime GenAI's Flutter plugin is self-described
+unstable/experimental. LiteRT-LM via `flutter_gemma`/
+`flutter_edge_ai` is the strongest alternative if a future
+Gemma-4-class Apache model fits the phone.
+
+### Download discipline
+
+- **Never bundled, never silent.** The model downloads only
+  after an explicit tap, behind a dialog stating the size
+  (~1.12 GB recommended / 0.64 GB small), Wi-Fi advice, and
+  storage cost. Progress bar + cancel in Settings.
+- Source: the Qwen team's official Hugging Face repos
+  (`Qwen/Qwen2.5-1.5B-Instruct-GGUF`,
+  `Qwen/Qwen3-0.6B-GGUF`). Before downloading, the app reads
+  the source's published exact size + SHA-256; a size >10% off
+  the catalog expectation refuses to start. After download:
+  exact size, GGUF magic, and SHA-256 are verified; any
+  mismatch deletes the file and fails plainly.
+- Storage: app-private (`brain_models/` under application
+  support), **Delete model** button in Settings, removed with
+  the app. A truncated/replaced file fails the size check and
+  is treated as not downloaded, never run.
+- Graceful failure: not downloaded → spoken guidance to
+  Settings; engine failure (e.g. not enough free RAM) → plain
+  spoken error with API/direct-command fallback; timeout →
+  stopped and said plainly. Deterministic commands never touch
+  any of this.
+
+### Quality measurement
+
+**Unmeasured in the build VM** — no llama.cpp runtime was
+available there (the Cocoonance/editoritten venv is gone) and
+installing a heavy stack to fake a number was not done. The
+harness ships in the repo instead: `brain_local_eval.dart`
+holds 20 fixtures (14 planning asks + 6 invalid-bait: invented
+camera, pay/send/share/delete verbs, impossible time), scored
+through the real validator with the same one-repair rule.
+Settings → **Test on-device brain** runs it on the phone after
+download and reports first-try / after-repair / bait-refused /
+dropped-steps / total seconds. Unit tests prove the scorer
+(perfect fake = 20/20, reckless fake = bait still refused by
+the validator). First real numbers come from Gabriel's phone.
+
+### Honest limits (Phase 3)
+
+- **Inference is not device-verified.** The Dart side is
+  analyze-clean and unit-tested with a fake engine; the native
+  llama.cpp build could not be compile-checked in the VM
+  (Gradle distribution download is blocked by the VM proxy and
+  the daemon cannot dispatch), so the first native compile is
+  CI's normal-tier APK build, and the first real inference is
+  Gabriel's phone test. The native library loads only when the
+  on-device brain is actually used, so a native failure cannot
+  take down the rest of the app — it surfaces as the plain
+  spoken error above.
+- Latency/RAM/battery figures are estimates for the assumed
+  phone class, labelled as such everywhere they appear.
+- A 0.6–1.5B model will drop more steps than an API brain.
+  The readback says what was dropped; nothing invalid runs.
+
+## Interface for future work
 
 - Add an action: one `BrainActionSpec` in `kBrainActionSpecs`
   (prompt + validator derive from it), one executor case in
@@ -191,13 +303,15 @@ deterministically on the phone (`brain_planner.dart`, pure Dart):
   extend it deliberately, never around it.
 - `BrainService.propose()` → `BrainProposal` (actions, dropped,
   readback, needsConfirmation); `execute()` / `undoLast()`.
-- Provider seam: `BrainTransport` (HTTP) + `BrainConfig` presets;
-  an on-device provider slots in behind `BrainProvider.onDevice`
-  and the same propose/validate path.
+- Provider seam: `BrainTransport` (HTTP) + `BrainConfig` presets
+  for the API brain; `LocalInferenceEngine` + the model catalog
+  in `brain_local.dart` for on-device. Both feed the same
+  propose/validate path; adding a model is one catalog entry
+  (Apache/MIT weights, official repo) plus a size sanity check.
 - The action log format (`BrainLogEntry`) is persisted; keep new
   undo ops additive.
 
-## Honest limits (Phases 1–2)
+## Honest limits (Phases 1–2; Phase 3 limits above)
 
 - No free-text brain answers: questions map to read-only actions
   with deterministic spoken answers.

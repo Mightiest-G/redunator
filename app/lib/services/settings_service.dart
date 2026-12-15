@@ -29,6 +29,7 @@ class AppSettings extends ChangeNotifier {
   static const String _kBrainPreset = 'brain_preset';
   static const String _kBrainBaseUrl = 'brain_base_url';
   static const String _kBrainModel = 'brain_model';
+  static const String _kBrainLocalModel = 'brain_local_model';
   // Same keys morning_digest.dart reads from the background isolate.
   static const String _kDigestHour = 'morning_digest_hour';
   static const String _kDigestMinute = 'morning_digest_minute';
@@ -108,11 +109,16 @@ class AppSettings extends ChangeNotifier {
   String brainBaseUrl = '';
   String brainModel = '';
 
+  /// Phase 3: selected on-device model catalog id (empty =
+  /// the recommended model in brain_local.dart).
+  String brainLocalModelId = '';
+
   BrainConfig get brainConfig => BrainConfig(
     provider: brainProvider,
     presetId: brainPresetId,
     baseUrl: brainBaseUrl,
     model: brainModel,
+    localModelId: brainLocalModelId,
   );
 
   String get digestTimeLabel =>
@@ -149,6 +155,7 @@ class AppSettings extends ChangeNotifier {
     s.brainPresetId = prefs.getString(_kBrainPreset) ?? 'openai';
     s.brainBaseUrl = prefs.getString(_kBrainBaseUrl) ?? '';
     s.brainModel = prefs.getString(_kBrainModel) ?? '';
+    s.brainLocalModelId = prefs.getString(_kBrainLocalModel) ?? '';
     final dh = prefs.getInt(_kDigestHour);
     final dm = prefs.getInt(_kDigestMinute);
     s.digestHour = (dh != null && dh >= 0 && dh <= 23) ? dh : 7;
@@ -178,6 +185,7 @@ class AppSettings extends ChangeNotifier {
     String brainPresetId = 'openai',
     String brainBaseUrl = '',
     String brainModel = '',
+    String brainLocalModelId = '',
   }) {
     final s = AppSettings._()
       ..alertDistanceM = alertDistanceM
@@ -199,6 +207,7 @@ class AppSettings extends ChangeNotifier {
       ..brainPresetId = brainPresetId
       ..brainBaseUrl = brainBaseUrl
       ..brainModel = brainModel
+      ..brainLocalModelId = brainLocalModelId
       .._loaded = true;
     return s;
   }
@@ -247,6 +256,7 @@ class AppSettings extends ChangeNotifier {
     await prefs.setString(_kBrainPreset, brainPresetId);
     await prefs.setString(_kBrainBaseUrl, brainBaseUrl);
     await prefs.setString(_kBrainModel, brainModel);
+    await prefs.setString(_kBrainLocalModel, brainLocalModelId);
   }
 
   Future<void> setAlertDistanceM(double v) async {
@@ -361,8 +371,8 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Brain provider: none / api / on-device (placeholder,
-  /// disabled in the UI until a later phase ships it).
+  /// Brain provider: none / api (your key) / on-device
+  /// (downloaded model, Phase 3).
   Future<void> setBrainProvider(BrainProvider v) async {
     brainProvider = v;
     await _save();
@@ -386,6 +396,12 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> setBrainModel(String v) async {
     brainModel = v.trim();
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> setBrainLocalModelId(String v) async {
+    brainLocalModelId = v;
     await _save();
     notifyListeners();
   }

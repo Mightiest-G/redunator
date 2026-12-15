@@ -106,7 +106,7 @@ Deny or revoke it in Android settings and everything else still
 works by touch.</li>
 </ul>
 
-<h2>Optional AI brain (your own provider key)</h2>
+<h2>Optional AI brain (your own provider key, or on-device)</h2>
 <p>Exclusive users can optionally set up an &ldquo;AI brain&rdquo; for
 planning and explaining by voice (&ldquo;plan my morning&rdquo;,
 &ldquo;why is State and 79th high&rdquo;, &ldquo;watch Columbus and
@@ -159,6 +159,17 @@ location, or delete your account or data.</li>
 send them, the same as if you used their app or website directly. If
 you never set up a brain, none of this applies and nothing in this
 section ever leaves your phone.</li>
+<li><strong>On-device brain alternative:</strong> instead of a
+provider, you can download a small open model (about 0.64&ndash;1.12
+GB, size shown before you tap, from the model maker&rsquo;s official
+page, checksum verified) that runs entirely on your phone. With that
+option, your request, saved-camera names, and watch-area names are
+processed on the phone and <strong>sent nowhere</strong> &mdash; no
+provider, no key, works offline. The model file stays in the
+app&rsquo;s private storage until you delete it in Settings or remove
+the app. Departure planning still asks the Redunator server about the
+destination camera&rsquo;s public coordinates for closures, events,
+and weather, exactly as described above.</li>
 </ul>
 
 <h2>&ldquo;I got a ticket&rdquo; reports</h2>

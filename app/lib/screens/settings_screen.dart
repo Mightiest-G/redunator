@@ -14,6 +14,8 @@ import '../config.dart';
 import '../services/area_watch_service.dart';
 import '../services/background_alerts.dart';
 import '../services/brain_client.dart';
+import '../services/brain_local.dart';
+import '../services/brain_local_eval.dart';
 import '../services/cache_service.dart';
 import '../services/geofence_service.dart';
 import '../services/morning_digest.dart';
@@ -43,6 +45,9 @@ class SettingsScreen extends StatefulWidget {
     required this.spoken,
     required this.voice,
     this.brainKeyStore,
+    this.localModelStore,
+    this.localModelDownloader,
+    this.localEngine,
     required this.widgetService,
     required this.onSettingsChanged,
   });
@@ -62,6 +67,12 @@ class SettingsScreen extends StatefulWidget {
   /// widget tests can build Settings without it; production
   /// always passes it. The key itself is never displayed.
   final BrainKeyStore? brainKeyStore;
+
+  /// Phase 3 on-device brain pieces. Optional so widget tests
+  /// can build Settings without them; production passes all.
+  final LocalModelStore? localModelStore;
+  final LocalModelDownloader? localModelDownloader;
+  final LocalInferenceEngine? localEngine;
   final WidgetService widgetService;
   final VoidCallback onSettingsChanged;
 
@@ -77,6 +88,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _brainHasKey = false;
   bool _brainKeyVisible = false;
   String? _brainKeyResult;
+  // Phase 3 on-device model download state.
+  LocalModelState _localState = LocalModelState.notDownloaded;
+  double? _localProgress;
+  String? _localResult;
+  bool _localEvalRunning = false;
+  String? _localEvalResult;
   final _feedbackController = TextEditingController();
   int _feedbackRating = 5;
   String? _healthText;
@@ -112,9 +129,145 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _brainBaseUrlController.text = widget.settings.brainBaseUrl;
     _brainModelController.text = widget.settings.brainModel;
     unawaited(_loadBrainKeyState());
+    unawaited(_refreshLocalModelState());
     _loadVersionLabel();
     _refreshBackgroundStatus();
     unawaited(_refreshDigestDiagnostics());
+  }
+
+  Future<void> _refreshLocalModelState() async {
+    final store = widget.localModelStore;
+    if (store == null) return;
+    final model = localBrainModelById(widget.settings.brainLocalModelId);
+    final ready = await store.isReady(model);
+    if (mounted && _localState != LocalModelState.downloading) {
+      setState(
+        () => _localState = ready
+            ? LocalModelState.ready
+            : LocalModelState.notDownloaded,
+      );
+    }
+  }
+
+  /// Download is explicit and size-first: the dialog states
+  /// the size and storage cost before anything is fetched.
+  /// Nothing downloads silently, ever.
+  Future<void> _downloadLocalModel() async {
+    final downloader = widget.localModelDownloader;
+    if (downloader == null) return;
+    final model = localBrainModelById(widget.settings.brainLocalModelId);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Download on-device brain?'),
+        content: Text(
+          '${model.label} is about ${model.approxSizeLabel} to '
+          'download and stays on this phone until you delete it. '
+          'Wi-Fi is strongly recommended. After the download, '
+          'brain requests run on the phone and nothing about '
+          'them leaves it. ${model.blurb}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('Download ${model.approxSizeLabel}'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _localState = LocalModelState.downloading;
+      _localProgress = 0;
+      _localResult = null;
+    });
+    try {
+      await downloader.download(
+        model,
+        onProgress: (state, fraction) {
+          if (mounted) {
+            setState(() {
+              _localState = state;
+              _localProgress = fraction;
+            });
+          }
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _localState = LocalModelState.ready;
+          _localResult =
+              'Model downloaded and verified. Try: '
+              '"Hey Freda, plan my morning." It thinks on the '
+              'phone, so give it a few seconds.';
+        });
+      }
+    } on LocalModelException catch (e) {
+      if (mounted) {
+        setState(() {
+          _localState = LocalModelState.failed;
+          _localResult = e.message;
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteLocalModel() async {
+    final store = widget.localModelStore;
+    if (store == null) return;
+    final model = localBrainModelById(widget.settings.brainLocalModelId);
+    await store.delete(model);
+    if (mounted) {
+      setState(() {
+        _localState = LocalModelState.notDownloaded;
+        _localResult = 'Model deleted from this phone.';
+        _localEvalResult = null;
+      });
+    }
+  }
+
+  /// Runs the fixed fixture set through the downloaded model
+  /// and the real validator. Nothing executes; it only scores.
+  Future<void> _runLocalEval() async {
+    final store = widget.localModelStore;
+    final engine = widget.localEngine;
+    if (store == null || engine == null) return;
+    final model = localBrainModelById(widget.settings.brainLocalModelId);
+    final client = LocalBrainClient(model: model, store: store, engine: engine);
+    setState(() {
+      _localEvalRunning = true;
+      _localEvalResult =
+          'Testing on this phone — 20 requests, this can take '
+          'a few minutes on the bigger model.';
+    });
+    try {
+      final result = await runBrainEval(
+        propose: (request, context, problems) => client.propose(
+          request: request,
+          context: context,
+          repairProblems: problems,
+        ),
+      );
+      if (mounted) {
+        setState(
+          () => _localEvalResult = 'On-device brain test: ${result.summary}',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _localEvalResult =
+              'The test could not run. The model may need more '
+              'free memory; nothing was changed.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _localEvalRunning = false);
+    }
   }
 
   Future<void> _loadBrainKeyState() async {
@@ -1300,17 +1453,150 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     DropdownMenuItem(
                       value: BrainProvider.onDevice,
-                      enabled: false,
-                      child: Text('On-device model (coming soon)'),
+                      child: Text('On-device model (private, offline)'),
                     ),
                   ],
                   onChanged: (v) async {
-                    if (v == null || v == BrainProvider.onDevice) return;
+                    if (v == null) return;
                     unawaited(widget.sound.playTap());
                     await s.setBrainProvider(v);
                     setState(() {});
+                    unawaited(_refreshLocalModelState());
                   },
                 ),
+                if (s.brainProvider == BrainProvider.onDevice) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'The brain runs on this phone. Nothing about a '
+                    'brain request leaves the phone — no provider, '
+                    'no key, no bill, works offline. The trade: it '
+                    'thinks slower than an API brain (seconds to '
+                    'tens of seconds), uses battery and memory '
+                    'while it thinks, and a small model makes more '
+                    'mistakes — invalid steps are dropped and '
+                    'reported, same as the API brain, and changes '
+                    'still need your spoken yes.',
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: localBrainModelById(s.brainLocalModelId).id,
+                    decoration: const InputDecoration(
+                      labelText: 'On-device model',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final m in kLocalBrainModels)
+                        DropdownMenuItem(
+                          value: m.id,
+                          child: Text('${m.label} — ${m.approxSizeLabel}'),
+                        ),
+                    ],
+                    onChanged: _localState == LocalModelState.downloading
+                        ? null
+                        : (v) async {
+                            if (v == null) return;
+                            unawaited(widget.sound.playTap());
+                            await s.setBrainLocalModelId(v);
+                            setState(() => _localResult = null);
+                            unawaited(_refreshLocalModelState());
+                          },
+                  ),
+                  const SizedBox(height: 8),
+                  Text(localBrainModelById(s.brainLocalModelId).blurb),
+                  const SizedBox(height: 8),
+                  Text(switch (_localState) {
+                    LocalModelState.ready =>
+                      'Status: downloaded and ready on this phone.',
+                    LocalModelState.downloading =>
+                      'Status: downloading… keep the app open.',
+                    LocalModelState.verifying =>
+                      'Status: verifying the download…',
+                    LocalModelState.failed =>
+                      'Status: not downloaded (last attempt failed).',
+                    LocalModelState.notDownloaded =>
+                      'Status: not downloaded yet. The brain '
+                          'cannot run until you download it.',
+                  }),
+                  if (_localState == LocalModelState.downloading ||
+                      _localState == LocalModelState.verifying) ...[
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(value: _localProgress),
+                  ],
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (_localState != LocalModelState.ready &&
+                          _localState != LocalModelState.downloading &&
+                          _localState != LocalModelState.verifying)
+                        FilledButton.icon(
+                          onPressed: () {
+                            unawaited(widget.sound.playTap());
+                            unawaited(_downloadLocalModel());
+                          },
+                          icon: const Icon(Icons.download),
+                          label: Text(
+                            'Download model '
+                            '(${localBrainModelById(s.brainLocalModelId).approxSizeLabel})',
+                          ),
+                        ),
+                      if (_localState == LocalModelState.downloading)
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            widget.localModelDownloader?.cancel();
+                          },
+                          icon: const Icon(Icons.cancel),
+                          label: const Text('Cancel download'),
+                        ),
+                      if (_localState == LocalModelState.ready) ...[
+                        OutlinedButton.icon(
+                          onPressed: _localEvalRunning
+                              ? null
+                              : () {
+                                  unawaited(widget.sound.playTap());
+                                  unawaited(_runLocalEval());
+                                },
+                          icon: const Icon(Icons.fact_check),
+                          label: const Text('Test on-device brain'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            unawaited(widget.sound.playTap());
+                            unawaited(_deleteLocalModel());
+                          },
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Delete model'),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (_localResult != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(_localResult!),
+                    ),
+                  if (_localEvalResult != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(_localEvalResult!),
+                    ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Privacy: with the on-device brain, your '
+                    'request, saved cameras, and watch areas are '
+                    'processed on the phone and sent nowhere. The '
+                    'only download is the model file itself, from '
+                    'the Qwen team\'s official page, verified '
+                    'against its published checksum. Departure '
+                    'plans still check closures, events, and '
+                    'weather by asking the Redunator server about '
+                    'the destination camera (its public '
+                    'coordinates, not your GPS). If the phone '
+                    'cannot run the model, Freda says so plainly '
+                    'and direct commands keep working.',
+                  ),
+                ],
                 if (s.brainProvider == BrainProvider.api) ...[
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(

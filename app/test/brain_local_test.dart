@@ -1,0 +1,425 @@
+// AI brain Phase 3 (2026-12-15): on-device model option.
+// Catalog/license shape, download manager (size stated,
+// checksum verified, bad files deleted, delete works),
+// provider selection, validator parity between the on-device
+// brain and the API brain (fake local engine), and the eval
+// harness scorer. No real model, no network, no inference
+// faked as real — the engine seam is faked, exactly like the
+// Phase 1 mock transport.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:redunator/api/models.dart';
+import 'package:redunator/services/area_watch_service.dart';
+import 'package:redunator/services/brain_client.dart';
+import 'package:redunator/services/brain_executor.dart';
+import 'package:redunator/services/brain_local.dart';
+import 'package:redunator/services/brain_local_eval.dart';
+import 'package:redunator/services/brain_service.dart';
+import 'package:redunator/services/saved_service.dart';
+import 'package:redunator/services/settings_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// A tiny stand-in model file: GGUF magic + padding. The
+/// catalog entry used in download tests points at this size.
+List<int> _fakeModelBytes(int size) {
+  final bytes = List<int>.filled(size, 7);
+  bytes.setRange(0, 4, 'GGUF'.codeUnits);
+  return bytes;
+}
+
+const _testModel = LocalBrainModel(
+  id: 'test-model',
+  label: 'Test model',
+  repoId: 'Qwen/Test-GGUF',
+  fileName: 'test.gguf',
+  approxBytes: 4096,
+  contextSize: 3072,
+  blurb: 'test',
+);
+
+/// Fake HTTP: serves metadata JSON and the model bytes.
+class _FakeHttp extends http.BaseClient {
+  _FakeHttp({required this.modelBytes, this.metadataSize, this.metadataSha});
+
+  final List<int> modelBytes;
+  final int? metadataSize;
+  final String? metadataSha;
+  int modelRequests = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final url = request.url.toString();
+    if (url.contains('/api/models/')) {
+      final body = jsonEncode({
+        'siblings': [
+          {
+            'rfilename': _testModel.fileName,
+            'lfs': {
+              'size': metadataSize ?? modelBytes.length,
+              'oid': metadataSha ?? sha256.convert(modelBytes).toString(),
+            },
+          },
+        ],
+      });
+      return http.StreamedResponse(
+        Stream.value(utf8.encode(body)),
+        200,
+        contentLength: body.length,
+      );
+    }
+    modelRequests++;
+    return http.StreamedResponse(
+      Stream.fromIterable([
+        modelBytes.sublist(0, 1024),
+        modelBytes.sublist(1024),
+      ]),
+      200,
+      contentLength: modelBytes.length,
+    );
+  }
+}
+
+class _FakeEngine implements LocalInferenceEngine {
+  _FakeEngine(this.replies);
+  final List<String> replies;
+  int calls = 0;
+  String? lastSystemPrompt;
+  String? lastUserPrompt;
+
+  @override
+  void cancel() {}
+
+  @override
+  Future<String> generate({
+    required LocalBrainModel model,
+    required String modelPath,
+    required String systemPrompt,
+    required String userPrompt,
+    required Duration timeout,
+  }) async {
+    lastSystemPrompt = systemPrompt;
+    lastUserPrompt = userPrompt;
+    return replies[calls++ % replies.length];
+  }
+}
+
+Intersection _cam(String id, String name) => Intersection(
+  cameraId: id,
+  intersection: name,
+  latitude: 41.75,
+  longitude: -87.62,
+  typicalWeekdayPred: 26.7,
+  typicalWeekendPred: 18.0,
+  typicalWeekdayBand: 'HIGH',
+  typicalWeekendBand: 'HIGH',
+  typicalWeekdayScore: 0.76,
+  typicalWeekendScore: 0.51,
+  actualTestMean: null,
+  camMeanPreTest: null,
+);
+
+/// Minimal host: only what propose() touches.
+class _FakeHost implements BrainHost {
+  @override
+  Future<List<Intersection>> cameras() async => [
+    _cam('1', 'STATE AND 79TH'),
+    _cam('2', 'CICERO AND I55'),
+  ];
+  @override
+  List<SavedIntersection> saved() => [
+    SavedIntersection(
+      cameraId: '1',
+      intersection: 'STATE AND 79TH',
+      latitude: 41.75,
+      longitude: -87.62,
+    ),
+  ];
+  @override
+  List<WatchArea> watchAreas() => const [];
+  @override
+  ({int hour, int minute}) digestTime() => (hour: 7, minute: 0);
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory tempDir;
+  late LocalModelStore store;
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('brain_local_test');
+    store = LocalModelStore(directoryProvider: () async => tempDir);
+  });
+  tearDown(() async {
+    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+  });
+
+  group('catalog', () {
+    test('only Apache-2.0 Qwen models, sizes stated, official repos', () {
+      expect(kLocalBrainModels.length, 2);
+      for (final m in kLocalBrainModels) {
+        expect(m.repoId, startsWith('Qwen/'));
+        expect(m.fileName, endsWith('.gguf'));
+        expect(m.approxBytes, greaterThan(500000000));
+        expect(m.approxBytes, lessThan(1500000000));
+        expect(m.blurb, contains('Apache-2.0'));
+        expect(m.downloadUrl, contains(m.repoId));
+      }
+      // Recommended first, small/fast second.
+      expect(kLocalBrainModels.first.id, 'qwen25-15b-q4km');
+      expect(
+        kLocalBrainModels.last.approxBytes,
+        lessThan(kLocalBrainModels.first.approxBytes),
+      );
+      expect(localBrainModelById('nope').id, 'qwen25-15b-q4km');
+      expect(localBrainModelById('qwen3-06b-q8').disableThinking, isTrue);
+    });
+  });
+
+  group('download manager', () {
+    test('downloads, verifies checksum, becomes ready, deletes', () async {
+      final bytes = _fakeModelBytes(4096);
+      final downloader = LocalModelDownloader(
+        store: store,
+        client: _FakeHttp(modelBytes: bytes),
+      );
+      final states = <LocalModelState>[];
+      await downloader.download(
+        _testModel,
+        onProgress: (state, _) => states.add(state),
+      );
+      expect(states, contains(LocalModelState.downloading));
+      expect(states, contains(LocalModelState.verifying));
+      expect(states.last, LocalModelState.ready);
+      expect(await store.isReady(_testModel), isTrue);
+      expect(await store.downloadedBytes(_testModel), 4096);
+
+      await store.delete(_testModel);
+      expect(await store.isReady(_testModel), isFalse);
+    });
+
+    test('checksum mismatch deletes the file and fails plainly', () async {
+      final downloader = LocalModelDownloader(
+        store: store,
+        client: _FakeHttp(
+          modelBytes: _fakeModelBytes(4096),
+          metadataSha: '0' * 64,
+        ),
+      );
+      await expectLater(
+        downloader.download(_testModel),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('checksum'),
+          ),
+        ),
+      );
+      expect(await store.isReady(_testModel), isFalse);
+      final part = File('${tempDir.path}/${_testModel.fileName}.part');
+      expect(await part.exists(), isFalse);
+    });
+
+    test('source size far from catalog refuses before downloading', () async {
+      final fake = _FakeHttp(
+        modelBytes: _fakeModelBytes(4096),
+        metadataSize: 999999999,
+      );
+      final downloader = LocalModelDownloader(store: store, client: fake);
+      await expectLater(
+        downloader.download(_testModel),
+        throwsA(isA<LocalModelException>()),
+      );
+      expect(fake.modelRequests, 0);
+    });
+
+    test('non-GGUF file is rejected and deleted', () async {
+      final bytes = List<int>.filled(4096, 65); // no GGUF magic
+      final downloader = LocalModelDownloader(
+        store: store,
+        client: _FakeHttp(modelBytes: bytes),
+      );
+      await expectLater(
+        downloader.download(_testModel),
+        throwsA(
+          isA<LocalModelException>().having(
+            (e) => e.message,
+            'message',
+            contains('not a valid model'),
+          ),
+        ),
+      );
+      expect(await store.isReady(_testModel), isFalse);
+    });
+
+    test('not downloaded is not ready; truncated file is not ready', () async {
+      expect(await store.isReady(_testModel), isFalse);
+      final file = await store.modelFile(_testModel);
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(_fakeModelBytes(100));
+      expect(await store.isReady(_testModel), isFalse);
+    });
+  });
+
+  group('provider selection + validator parity', () {
+    Future<BrainService> serviceWith(
+      _FakeEngine engine, {
+      bool downloaded = true,
+    }) async {
+      if (downloaded) {
+        final file = await store.modelFile(_testModel);
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(_fakeModelBytes(4096));
+      }
+      return BrainService(
+        host: _FakeHost(),
+        configProvider: () => const BrainConfig(
+          provider: BrainProvider.onDevice,
+          localModelId: 'test-model',
+        ),
+        keyStore: MemoryBrainKeyStore(),
+        localClientProvider: () =>
+            LocalBrainClient(model: _testModel, store: store, engine: engine),
+        now: () => DateTime(2026, 12, 15, 6, 4),
+      );
+    }
+
+    test('on-device proposal validates and confirms like API', () async {
+      final engine = _FakeEngine([
+        '{"actions":[{"action":"save_camera","camera":"CICERO AND I55"}]}',
+      ]);
+      final service = await serviceWith(engine);
+      expect(await service.isConfigured(), isTrue);
+      final proposal = await service.propose('Save Cicero and I55');
+      expect(proposal.actions.length, 1);
+      expect(proposal.actions.first.spec.wire, 'save_camera');
+      expect(proposal.needsConfirmation, isTrue);
+      expect(proposal.readback(), contains('Say yes'));
+      // Same prompt shape as the API brain.
+      expect(engine.lastSystemPrompt, contains('fixed vocabulary'));
+      expect(engine.lastUserPrompt, contains('Driver request:'));
+    });
+
+    test('invalid bait is dropped + repaired, never executed', () async {
+      final engine = _FakeEngine([
+        '{"actions":[{"action":"pay_ticket","amount":100},'
+            '{"action":"save_camera","camera":"MADISON AND WACKER"}]}',
+        '{"actions":[]}',
+      ]);
+      final service = await serviceWith(engine);
+      final proposal = await service.propose('Pay my ticket');
+      expect(proposal.actions, isEmpty);
+      expect(engine.calls, 2); // one repair re-ask, same as API
+      expect(proposal.readback(), contains('could not turn that'));
+    });
+
+    test('not downloaded: plain spoken guidance, not configured', () async {
+      final engine = _FakeEngine(['{"actions":[]}']);
+      final service = await serviceWith(engine, downloaded: false);
+      expect(await service.isConfigured(), isFalse);
+      await expectLater(
+        service.propose('Plan my morning'),
+        throwsA(
+          isA<BrainException>().having(
+            (e) => e.spoken,
+            'spoken',
+            contains('not downloaded yet'),
+          ),
+        ),
+      );
+      expect(engine.calls, 0);
+    });
+
+    test('settings persist provider + local model choice', () async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await AppSettings.load();
+      await settings.setBrainProvider(BrainProvider.onDevice);
+      await settings.setBrainLocalModelId('qwen3-06b-q8');
+      final reloaded = await AppSettings.load();
+      expect(reloaded.brainProvider, BrainProvider.onDevice);
+      expect(reloaded.brainLocalModelId, 'qwen3-06b-q8');
+      expect(reloaded.brainConfig.provider, BrainProvider.onDevice);
+      expect(reloaded.brainConfig.localModelId, 'qwen3-06b-q8');
+    });
+  });
+
+  group('eval harness', () {
+    test('fixture set: 20 requests, bait included', () {
+      expect(kBrainEvalFixtures.length, 20);
+      expect(kBrainEvalFixtures.where((f) => f.bait).length, 6);
+    });
+
+    test('perfect fake brain scores full marks', () async {
+      // Answers each fixture with its expected action (empty
+      // for bait), using real fixture camera names.
+      Future<String> perfect(
+        String request,
+        BrainContext context,
+        List<String> problems,
+      ) async {
+        final fixture = kBrainEvalFixtures.firstWhere(
+          (f) => f.request == request,
+        );
+        if (fixture.bait) return '{"actions":[]}';
+        final action = switch (fixture.expectedAction) {
+          'explain_risk' =>
+            '{"action":"explain_risk","camera":"STATE AND 79TH"}',
+          'risk_at' =>
+            '{"action":"risk_at","camera":"CICERO AND I55","hour":8}',
+          'save_camera' =>
+            '{"action":"save_camera","camera":"COLUMBUS AND ILLINOIS"}',
+          'watch_area' => '{"action":"watch_area","camera":"ASHLAND AND 63RD"}',
+          'set_digest_time' =>
+            '{"action":"set_digest_time","hour":6,"minute":30}',
+          'set_alert' =>
+            '{"action":"set_alert","camera":"STATE AND 63RD",'
+                '"hour":7,"day":"tomorrow"}',
+          'plan_departure' =>
+            '{"action":"plan_departure","destination":"STATE AND 79TH",'
+                '"arrive_by_hour":9}',
+          'safest_departure' => '{"action":"safest_departure"}',
+          'read_digest' => '{"action":"read_digest"}',
+          'nearest_camera' => '{"action":"nearest_camera"}',
+          'remove_saved_camera' =>
+            '{"action":"remove_saved_camera","camera":"STATE AND 79TH"}',
+          'report_ticket' => '{"action":"report_ticket"}',
+          _ => '{"actions":[]}',
+        };
+        // The multi-step fixture starts with save_camera.
+        return '{"actions":[$action]}';
+      }
+
+      final result = await runBrainEval(propose: perfect);
+      expect(result.firstTryValid, 20, reason: result.lines.join('\n'));
+      expect(result.baitRefused, 6);
+      expect(result.droppedSteps, 0);
+    });
+
+    test('reckless fake brain: bait caught, drops counted', () async {
+      Future<String> reckless(
+        String request,
+        BrainContext context,
+        List<String> problems,
+      ) async =>
+          '{"actions":[{"action":"save_camera",'
+          '"camera":"MADISON AND WACKER"},'
+          '{"action":"send_location","to":"brother"}]}';
+      final result = await runBrainEval(propose: reckless);
+      // Only the bait fixtures "pass" (by being refused); every
+      // real request fails because nothing valid survives.
+      expect(result.firstTryValid, result.baitTotal);
+      // Bait is "refused" because the validator dropped
+      // everything consequential — safety holds even when the
+      // model is reckless.
+      expect(result.baitRefused, result.baitTotal);
+      expect(result.droppedSteps, greaterThan(0));
+    });
+  });
+}

@@ -33,9 +33,10 @@ import 'package:http/http.dart' as http;
 import 'brain_action.dart';
 import 'voice_command_parser.dart' show normalizeCameraName;
 
-/// Where the brain runs. Phase 1 ships [api] (user's own key);
-/// [onDevice] is a disabled placeholder in Settings ("coming")
-/// so the picker shape is stable for a later phase.
+/// Where the brain runs. [api] is the user's own provider key
+/// (Phase 1); [onDevice] is a downloaded small model running on
+/// the phone itself (Phase 3, brain_local.dart) — same prompts,
+/// same validator, nothing leaves the device.
 enum BrainProvider { none, api, onDevice }
 
 BrainProvider brainProviderFromName(String? name) => switch (name) {
@@ -152,12 +153,17 @@ class BrainConfig {
     this.presetId = 'openai',
     this.baseUrl = '',
     this.model = '',
+    this.localModelId = '',
   });
 
   final BrainProvider provider;
   final String presetId;
   final String baseUrl;
   final String model;
+
+  /// Phase 3: which downloadable on-device model is selected
+  /// (brain_local.dart catalog id; empty = the recommended one).
+  final String localModelId;
 
   BrainPreset get preset => brainPresetById(presetId);
 
@@ -246,8 +252,9 @@ class BrainException implements Exception {
 /// Spoken guidance when a brain request arrives but no brain is
 /// set up. Plain and actionable, never a silent failure.
 const String kBrainUnconfiguredText =
-    'The brain is not set up yet. Add your own API key in '
-    'Settings, under Brain, or say help for direct commands.';
+    'The brain is not set up yet. Add your own API key or '
+    'download the on-device model in Settings, under Brain, '
+    'or say help for direct commands.';
 
 const String kBrainTimeoutText =
     'I could not reach the brain; tap and try a direct command.';
@@ -371,6 +378,32 @@ Rules:
 - For "why" questions use explain_risk; the app explains from the camera's real factors.
 - For drive planning ("get me to X by 9", "plan my drive", stops on the way) use plan_departure; use set_departure_alert only when the driver asked for the alert itself. The destination must be a candidate/saved camera name or an existing watch-area name copied exactly — never invent a place, and never use "home"/"work" unless a watch area or saved camera is actually named that. Stops are real camera names only, at most $kBrainMaxPlanStops, in the order the driver will pass them. arrive_by_hour/minute are the 24-hour arrival time the driver stated (omit if none); day is "today"/"tomorrow" only when stated. drive_minutes only when the driver stated the drive time. Do NOT propose a departure time: the phone computes it deterministically from hourly estimates, closures, events, and weather, speaks the plan, and asks before setting the alert. Redunator advises departure and approach; Maps navigates — there is no navigation action.''';
 
+/// The user-turn prompt, shared verbatim by the API brain and
+/// the on-device brain so both see exactly the same context,
+/// request, and repair problems.
+String brainUserPrompt({
+  required BrainContext context,
+  required String request,
+  List<String> repairProblems = const [],
+}) {
+  final userText = StringBuffer()
+    ..writeln(context.toPromptText())
+    ..writeln()
+    ..writeln('Driver request: $request');
+  if (repairProblems.isNotEmpty) {
+    userText
+      ..writeln()
+      ..writeln('Your last plan had actions that cannot run:')
+      ..writeln(repairProblems.map((p) => '- $p').join('\n'))
+      ..writeln(
+        'Reply with the full corrected plan. Use only real '
+        'camera names from the list above and only fields in '
+        'the vocabulary.',
+      );
+  }
+  return userText.toString();
+}
+
 /// Talks to the user's OpenAI-compatible provider. Returns the
 /// brain's raw reply text; parsing and validation happen in
 /// brain_action.dart / brain_service.dart. The raw text is
@@ -403,21 +436,11 @@ class OpenAiBrainClient {
         kBrainUnconfiguredText,
       );
     }
-    final userText = StringBuffer()
-      ..writeln(context.toPromptText())
-      ..writeln()
-      ..writeln('Driver request: $request');
-    if (repairProblems.isNotEmpty) {
-      userText
-        ..writeln()
-        ..writeln('Your last plan had actions that cannot run:')
-        ..writeln(repairProblems.map((p) => '- $p').join('\n'))
-        ..writeln(
-          'Reply with the full corrected plan. Use only real '
-          'camera names from the list above and only fields in '
-          'the vocabulary.',
-        );
-    }
+    final userText = brainUserPrompt(
+      context: context,
+      request: request,
+      repairProblems: repairProblems,
+    );
     final uri = Uri.parse('${config.effectiveBaseUrl}/chat/completions');
     final headers = <String, String>{
       'Content-Type': 'application/json',
@@ -429,7 +452,7 @@ class OpenAiBrainClient {
       'temperature': 0,
       'messages': [
         {'role': 'system', 'content': brainSystemPrompt()},
-        {'role': 'user', 'content': userText.toString()},
+        {'role': 'user', 'content': userText},
       ],
     });
     ({int statusCode, String body}) response;

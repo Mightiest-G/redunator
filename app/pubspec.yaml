@@ -28,6 +28,8 @@ dependencies:
   flutter_tts: ^4.2.5
   home_widget: ^0.10.0
   flutter_secure_storage: ^10.3.4
+  fllama_cpp: ^1.5.1
+  crypto: ^3.0.8
 dev_dependencies:
   flutter_test:
     sdk: flutter

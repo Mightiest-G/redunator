@@ -20,6 +20,7 @@
 import 'brain_action.dart';
 import 'brain_client.dart';
 import 'brain_executor.dart';
+import 'brain_local.dart';
 import 'brain_planner.dart';
 
 /// A validated plan ready for readback/confirmation.
@@ -122,6 +123,7 @@ class BrainService {
     required this.configProvider,
     required this.keyStore,
     this._transport,
+    this.localClientProvider,
     BrainExecutor? executor,
     DateTime Function()? now,
     this.timeout = const Duration(seconds: 20),
@@ -135,6 +137,12 @@ class BrainService {
   final BrainConfig Function() configProvider;
   final BrainKeyStore keyStore;
   final BrainTransport? _transport;
+
+  /// Phase 3: builds the on-device client for the currently
+  /// selected local model (null in tests that never select the
+  /// on-device provider). Same propose/validate path as the
+  /// API brain — only the source of the raw plan differs.
+  final LocalBrainClient? Function()? localClientProvider;
   final BrainExecutor executor;
   final DateTime Function() _now;
   final Duration timeout;
@@ -143,9 +151,15 @@ class BrainService {
   /// same as voice commands).
   bool enabled = false;
 
-  /// True when a provider, model, and (if needed) key are set.
+  /// True when the selected provider can actually run: API
+  /// needs a model and (usually) a key; on-device needs the
+  /// model file downloaded.
   Future<bool> isConfigured() async {
     final config = configProvider();
+    if (config.provider == BrainProvider.onDevice) {
+      final local = localClientProvider?.call();
+      return local != null && await local.isReady();
+    }
     if (!config.isUsable) return false;
     if (!config.needsKey) return true;
     return keyStore.hasKey();
@@ -158,13 +172,36 @@ class BrainService {
   /// report the drops plainly.
   Future<BrainProposal> propose(String request) async {
     final config = configProvider();
-    final key = await keyStore.readKey();
-    final client = OpenAiBrainClient(
-      config: config,
-      apiKey: key,
-      transport: _transport,
-      timeout: timeout,
-    );
+    // One propose function, two sources: the user's API
+    // provider or the on-device model. Everything after this
+    // point — context, validation, repair, readback, confirm,
+    // undo — is identical, so the safety story cannot drift
+    // between providers.
+    final Future<String> Function({
+      required String request,
+      required BrainContext context,
+      List<String> repairProblems,
+    })
+    askBrain;
+    if (config.provider == BrainProvider.onDevice) {
+      final local = localClientProvider?.call();
+      if (local == null) {
+        throw const BrainException(
+          BrainErrorKind.unconfigured,
+          kLocalBrainNotDownloadedText,
+        );
+      }
+      askBrain = local.propose;
+    } else {
+      final key = await keyStore.readKey();
+      final client = OpenAiBrainClient(
+        config: config,
+        apiKey: key,
+        transport: _transport,
+        timeout: timeout,
+      );
+      askBrain = client.propose;
+    }
     final cameras = await host.cameras();
     final saved = host.saved();
     final context = BrainContext(
@@ -186,6 +223,10 @@ class BrainService {
             )
             .toList(),
         savedCameraIds: saved.map((s) => s.cameraId).toSet(),
+        // The on-device prompt is prefilled token by token on
+        // the phone CPU; fewer candidates = a faster think.
+        // The validator still checks against the full list.
+        limit: config.provider == BrainProvider.onDevice ? 24 : 40,
       ),
     );
     final validationContext = BrainValidationContext(
@@ -198,7 +239,7 @@ class BrainService {
     );
 
     final first = await _askAndValidate(
-      client,
+      askBrain,
       request,
       context,
       validationContext,
@@ -217,7 +258,7 @@ class BrainService {
         : first.dropped.map((d) => d.spoken).toList();
     try {
       final repaired = await _askAndValidate(
-        client,
+        askBrain,
         request,
         context,
         validationContext,
@@ -277,13 +318,18 @@ class BrainService {
   }
 
   Future<BrainValidation> _askAndValidate(
-    OpenAiBrainClient client,
+    Future<String> Function({
+      required String request,
+      required BrainContext context,
+      List<String> repairProblems,
+    })
+    askBrain,
     String request,
     BrainContext context,
     BrainValidationContext validationContext, {
     List<String> repairProblems = const [],
   }) async {
-    final raw = await client.propose(
+    final raw = await askBrain(
       request: request,
       context: context,
       repairProblems: repairProblems,

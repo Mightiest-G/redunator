@@ -21,6 +21,7 @@ import 'screens/ticket_feedback_screen.dart';
 import 'services/area_watch_service.dart';
 import 'services/brain_client.dart';
 import 'services/brain_executor.dart';
+import 'services/brain_local.dart';
 import 'services/brain_planner.dart';
 import 'services/brain_service.dart';
 import 'services/auth_service.dart';
@@ -114,6 +115,13 @@ class _HomePageState extends State<_HomePage> {
   late final VoiceCommandService _voice;
   late final BrainService _brain;
   final BrainKeyStore _brainKeyStore = SecureBrainKeyStore();
+  // Phase 3 on-device brain: model files in app-private
+  // storage, downloaded only from Settings, run locally.
+  final LocalModelStore _localModelStore = LocalModelStore();
+  late final LocalModelDownloader _localModelDownloader = LocalModelDownloader(
+    store: _localModelStore,
+  );
+  final LocalInferenceEngine _localEngine = FllamaLocalEngine();
   late final WidgetService _widgetService;
   SubscriptionService? _subscription;
   SavedService? _saved;
@@ -177,6 +185,11 @@ class _HomePageState extends State<_HomePage> {
       ),
       configProvider: () => widget.settings.brainConfig,
       keyStore: _brainKeyStore,
+      localClientProvider: () => LocalBrainClient(
+        model: localBrainModelById(widget.settings.brainLocalModelId),
+        store: _localModelStore,
+        engine: _localEngine,
+      ),
     );
     // Voice commands (Exclusive): tap-to-talk + "hey Freda" wake
     // word, on-device only. Tier + toggles synced in build/_syncVoice.
@@ -481,6 +494,9 @@ class _HomePageState extends State<_HomePage> {
         spoken: _spoken,
         voice: _voice,
         brainKeyStore: _brainKeyStore,
+        localModelStore: _localModelStore,
+        localModelDownloader: _localModelDownloader,
+        localEngine: _localEngine,
         widgetService: _widgetService,
         onSettingsChanged: _onSettingsChanged,
       ),

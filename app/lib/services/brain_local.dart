@@ -1,0 +1,517 @@
+// Redunator AI brain, Phase 3: on-device model option.
+//
+// The same brain, running on the phone: a small open-weight model
+// (Apache-2.0 Qwen weights, GGUF format) downloaded ONLY when the
+// user taps Download in Settings — never bundled with the app,
+// never downloaded silently — and run locally with llama.cpp
+// (fllama_cpp). Nothing about a brain request leaves the phone:
+// no provider, no key, no bill. The one network use is the model
+// download itself, from the model's official Hugging Face repo,
+// with the size shown before the tap and the file verified
+// against the size + SHA-256 the source publishes.
+//
+// Safety is identical to the API brain: the local model only
+// PROPOSES actions as JSON (grammar-constrained to an actions
+// list), and every proposal goes through the same deterministic
+// validator, spoken confirmation, log, and undo. There is no
+// second door.
+//
+// Honest limits: on-device inference is slower than an API brain
+// (seconds to tens of seconds on a mid-range phone, estimated —
+// see BRAIN.md), uses battery and RAM while it thinks, and a
+// 0.6–1.5B model proposes worse plans than a frontier API model.
+// The validator drops what it gets wrong and says so.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:fllama_cpp/fllama_cpp.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+import 'brain_client.dart';
+
+/// One downloadable on-device model. The catalog is deliberately
+/// tiny and license-clean: Apache-2.0 weights only, from the
+/// model maker's own Hugging Face repo. (Gemma 3 and Llama 3.2
+/// were evaluated and rejected on license terms, Qwen2.5-3B on
+/// its non-commercial research license — see BRAIN.md.)
+class LocalBrainModel {
+  const LocalBrainModel({
+    required this.id,
+    required this.label,
+    required this.repoId,
+    required this.fileName,
+    required this.approxBytes,
+    required this.contextSize,
+    required this.blurb,
+    this.disableThinking = false,
+  });
+
+  final String id;
+  final String label;
+
+  /// Official Hugging Face repo the file is downloaded from.
+  final String repoId;
+  final String fileName;
+
+  /// Expected download size. The exact size + SHA-256 are read
+  /// from the source before downloading and must land within
+  /// 10% of this, or the download refuses to start — a changed
+  /// or wrong file is never silently accepted.
+  final int approxBytes;
+
+  /// llama.cpp context window. The brain prompt (vocabulary +
+  /// candidate cameras + request) is ~1–1.5k tokens; 3072 leaves
+  /// room for the repair re-ask without a huge KV cache.
+  final int contextSize;
+
+  final String blurb;
+
+  /// Qwen3 models can emit a thinking block; the brain wants
+  /// only the JSON plan, so thinking is switched off.
+  final bool disableThinking;
+
+  String get downloadUrl =>
+      'https://huggingface.co/$repoId/resolve/main/$fileName';
+
+  /// Hugging Face API metadata for the repo, including each
+  /// file's exact size and LFS SHA-256.
+  String get metadataUrl =>
+      'https://huggingface.co/api/models/$repoId?blobs=true';
+
+  String get approxSizeLabel => formatModelBytes(approxBytes);
+}
+
+const List<LocalBrainModel> kLocalBrainModels = [
+  LocalBrainModel(
+    id: 'qwen25-15b-q4km',
+    label: 'Qwen2.5 1.5B (recommended)',
+    repoId: 'Qwen/Qwen2.5-1.5B-Instruct-GGUF',
+    fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+    approxBytes: 1120000000,
+    contextSize: 3072,
+    blurb:
+        'Better plans, slower. About 1.1 GB download, needs '
+        'roughly 1.5 GB of free RAM while it thinks. '
+        'Apache-2.0 weights by the Qwen team.',
+  ),
+  LocalBrainModel(
+    id: 'qwen3-06b-q8',
+    label: 'Qwen3 0.6B (small and fast)',
+    repoId: 'Qwen/Qwen3-0.6B-GGUF',
+    fileName: 'Qwen3-0.6B-Q8_0.gguf',
+    approxBytes: 639446688,
+    contextSize: 3072,
+    disableThinking: true,
+    blurb:
+        'Faster and lighter, weaker plans (more dropped steps). '
+        'About 0.64 GB download, needs roughly 1 GB of free RAM '
+        'while it thinks. Apache-2.0 weights by the Qwen team.',
+  ),
+];
+
+LocalBrainModel localBrainModelById(String? id) => kLocalBrainModels.firstWhere(
+  (m) => m.id == id,
+  orElse: () => kLocalBrainModels.first,
+);
+
+String formatModelBytes(int bytes) {
+  if (bytes >= 1000000000) {
+    return '${(bytes / 1000000000).toStringAsFixed(2)} GB';
+  }
+  return '${(bytes / 1000000).round()} MB';
+}
+
+enum LocalModelState { notDownloaded, downloading, verifying, ready, failed }
+
+/// Where model files live: app-private storage (not shared
+/// storage, not visible to other apps), removed with the app or
+/// via the Delete button in Settings.
+class LocalModelStore {
+  LocalModelStore({Future<Directory> Function()? directoryProvider})
+    : _directoryProvider = directoryProvider ?? _defaultDirectory;
+
+  final Future<Directory> Function() _directoryProvider;
+
+  static Future<Directory> _defaultDirectory() async {
+    final base = await getApplicationSupportDirectory();
+    return Directory('${base.path}/brain_models');
+  }
+
+  Future<File> modelFile(LocalBrainModel model) async {
+    final dir = await _directoryProvider();
+    return File('${dir.path}/${model.fileName}');
+  }
+
+  /// Ready = the file is on disk at a plausible size. (The
+  /// checksum was verified at download time; a truncated or
+  /// replaced file fails the size check and is treated as not
+  /// downloaded, never run.)
+  Future<bool> isReady(LocalBrainModel model) async {
+    try {
+      final file = await modelFile(model);
+      if (!await file.exists()) return false;
+      final size = await file.length();
+      return (size - model.approxBytes).abs() <= model.approxBytes ~/ 10;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<int?> downloadedBytes(LocalBrainModel model) async {
+    try {
+      final file = await modelFile(model);
+      return await file.exists() ? await file.length() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> delete(LocalBrainModel model) async {
+    final file = await modelFile(model);
+    if (await file.exists()) await file.delete();
+    final part = File('${file.path}.part');
+    if (await part.exists()) await part.delete();
+  }
+}
+
+/// Plain failure for the download path; [message] is safe to
+/// show in Settings verbatim.
+class LocalModelException implements Exception {
+  const LocalModelException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Downloads a model file with progress, then verifies it
+/// against the exact size + SHA-256 published by the source
+/// (Hugging Face LFS metadata) and the GGUF magic bytes. Any
+/// mismatch deletes the partial file — a bad model is never
+/// left where the engine could load it.
+class LocalModelDownloader {
+  LocalModelDownloader({required this.store, http.Client? client})
+    : _client = client ?? http.Client();
+
+  final LocalModelStore store;
+  final http.Client _client;
+  bool _cancelled = false;
+
+  void cancel() => _cancelled = true;
+
+  /// Reads the source's published size + SHA-256 for [model].
+  /// Returns nulls when the source does not publish them (the
+  /// download then verifies size plausibility + GGUF magic
+  /// only, and Settings says so).
+  Future<({int? size, String? sha256})> fetchSourceMetadata(
+    LocalBrainModel model,
+  ) async {
+    try {
+      final response = await _client
+          .get(Uri.parse(model.metadataUrl))
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) return (size: null, sha256: null);
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      final siblings = decoded['siblings'] as List? ?? const [];
+      for (final entry in siblings) {
+        if (entry is! Map) continue;
+        if (entry['rfilename'] != model.fileName) continue;
+        final lfs = entry['lfs'];
+        if (lfs is Map) {
+          return (
+            size: (lfs['size'] as num?)?.toInt(),
+            sha256: lfs['oid'] as String?,
+          );
+        }
+        return (size: (entry['size'] as num?)?.toInt(), sha256: null);
+      }
+    } catch (_) {
+      // Metadata is best-effort; the size sanity check below
+      // still guards the download.
+    }
+    return (size: null, sha256: null);
+  }
+
+  /// Downloads [model], reporting (state, fraction) as it goes.
+  /// Throws [LocalModelException] with a plain message on any
+  /// failure, including cancellation and insufficient storage
+  /// surfaced by the filesystem.
+  Future<void> download(
+    LocalBrainModel model, {
+    void Function(LocalModelState state, double? fraction)? onProgress,
+  }) async {
+    _cancelled = false;
+    final meta = await fetchSourceMetadata(model);
+    final expectedSize = meta.size;
+    if (expectedSize != null &&
+        (expectedSize - model.approxBytes).abs() > model.approxBytes ~/ 10) {
+      throw const LocalModelException(
+        'The model file on the server is a different size than '
+        'expected, so the download was not started. Nothing was '
+        'changed; try again later or use the API brain.',
+      );
+    }
+    final file = await store.modelFile(model);
+    await file.parent.create(recursive: true);
+    final part = File('${file.path}.part');
+    onProgress?.call(LocalModelState.downloading, 0);
+    try {
+      final request = http.Request('GET', Uri.parse(model.downloadUrl));
+      final response = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 60));
+      if (response.statusCode != 200) {
+        throw LocalModelException(
+          'The download server answered with an error '
+          '(${response.statusCode}). Nothing was downloaded.',
+        );
+      }
+      final total = expectedSize ?? response.contentLength;
+      final sink = part.openWrite();
+      var received = 0;
+      try {
+        await for (final chunk in response.stream) {
+          if (_cancelled) {
+            throw const LocalModelException('Download cancelled.');
+          }
+          sink.add(chunk);
+          received += chunk.length;
+          onProgress?.call(
+            LocalModelState.downloading,
+            (total != null && total > 0) ? received / total : null,
+          );
+        }
+      } finally {
+        await sink.close();
+      }
+      onProgress?.call(LocalModelState.verifying, null);
+      await _verify(part, model, expectedSize, meta.sha256);
+      if (await file.exists()) await file.delete();
+      await part.rename(file.path);
+      onProgress?.call(LocalModelState.ready, 1);
+    } on LocalModelException {
+      if (await part.exists()) await part.delete();
+      rethrow;
+    } on FileSystemException {
+      if (await part.exists()) await part.delete();
+      throw const LocalModelException(
+        'The model could not be saved — the phone may be out of '
+        'storage. Free up space and try again, or use the API '
+        'brain or direct commands.',
+      );
+    } catch (_) {
+      if (await part.exists()) await part.delete();
+      throw const LocalModelException(
+        'The download did not finish. Check the connection '
+        '(Wi-Fi is best for a file this size) and try again.',
+      );
+    }
+  }
+
+  Future<void> _verify(
+    File part,
+    LocalBrainModel model,
+    int? expectedSize,
+    String? expectedSha256,
+  ) async {
+    final size = await part.length();
+    if (expectedSize != null && size != expectedSize) {
+      throw const LocalModelException(
+        'The downloaded file is incomplete, so it was deleted. '
+        'Try the download again on Wi-Fi.',
+      );
+    }
+    if ((size - model.approxBytes).abs() > model.approxBytes ~/ 10) {
+      throw const LocalModelException(
+        'The downloaded file is not the expected size, so it '
+        'was deleted. Nothing was changed.',
+      );
+    }
+    final raf = await part.open();
+    try {
+      final magic = await raf.read(4);
+      if (String.fromCharCodes(magic) != 'GGUF') {
+        throw const LocalModelException(
+          'The downloaded file is not a valid model file, so it '
+          'was deleted. Nothing was changed.',
+        );
+      }
+    } finally {
+      await raf.close();
+    }
+    if (expectedSha256 != null && expectedSha256.isNotEmpty) {
+      final digest = await sha256.bind(part.openRead()).first;
+      if (digest.toString().toLowerCase() != expectedSha256.toLowerCase()) {
+        throw const LocalModelException(
+          'The downloaded file failed its checksum check, so it '
+          'was deleted. Try the download again on Wi-Fi.',
+        );
+      }
+    }
+  }
+}
+
+/// The inference seam. Production is [FllamaLocalEngine]
+/// (llama.cpp via fllama_cpp); tests use a fake. Implementations
+/// return the model's raw reply text — never trusted, always
+/// parsed + validated by the same path as the API brain.
+abstract class LocalInferenceEngine {
+  Future<String> generate({
+    required LocalBrainModel model,
+    required String modelPath,
+    required String systemPrompt,
+    required String userPrompt,
+    required Duration timeout,
+  });
+
+  /// Best-effort cancellation of an in-flight generation
+  /// (barge-in). A late reply is dropped by the caller either
+  /// way.
+  void cancel();
+}
+
+/// JSON schema the reply is grammar-constrained to: an object
+/// with an actions array of objects. Deliberately loose about
+/// fields — the deterministic validator is the gate, exactly as
+/// for the API brain; the grammar only stops prose/markdown
+/// rambling that small models are prone to.
+const String kBrainPlanJsonSchema =
+    '{"type":"object","properties":{"actions":{"type":"array",'
+    '"items":{"type":"object"}}},"required":["actions"],'
+    '"additionalProperties":false}';
+
+class FllamaLocalEngine implements LocalInferenceEngine {
+  int? _requestId;
+
+  @override
+  void cancel() {
+    final id = _requestId;
+    if (id != null) {
+      // Fire-and-forget: barge-in must never block on the engine.
+      try {
+        fllamaCancelInference(id);
+      } catch (_) {}
+    }
+  }
+
+  @override
+  Future<String> generate({
+    required LocalBrainModel model,
+    required String modelPath,
+    required String systemPrompt,
+    required String userPrompt,
+    required Duration timeout,
+  }) async {
+    final completer = Completer<String>();
+    final request = OpenAiRequest(
+      maxTokens: 384,
+      temperature: 0,
+      contextSize: model.contextSize,
+      // CPU only: predictable on every phone. GPU offload on
+      // Android (Vulkan) varies too much by device to default
+      // on for a driving feature.
+      numGpuLayers: 0,
+      modelPath: modelPath,
+      enableThinking: model.disableThinking ? false : null,
+      jsonSchema: kBrainPlanJsonSchema,
+      messages: [
+        Message(Role.system, systemPrompt),
+        Message(Role.user, userPrompt),
+      ],
+    );
+    try {
+      _requestId = await fllamaChat(request, (response, json, done, error) {
+        if (!done || completer.isCompleted) return;
+        if (error != null) {
+          completer.completeError(
+            const BrainException(
+              BrainErrorKind.unreachable,
+              'The on-device brain could not run on this phone. '
+              'It may need more free memory. Nothing was done; '
+              'try a direct command, or switch the brain to API '
+              'in Settings.',
+            ),
+          );
+        } else {
+          completer.complete(response);
+        }
+      });
+    } catch (_) {
+      throw const BrainException(
+        BrainErrorKind.unreachable,
+        'The on-device brain could not start on this phone. '
+        'Nothing was done; try a direct command, or switch the '
+        'brain to API in Settings.',
+      );
+    }
+    try {
+      return await completer.future.timeout(timeout);
+    } on TimeoutException {
+      cancel();
+      throw const BrainException(
+        BrainErrorKind.timeout,
+        'The on-device brain took too long, so I stopped it. '
+        'Nothing was done; try a direct command, or the smaller '
+        'model in Settings.',
+      );
+    } finally {
+      _requestId = null;
+    }
+  }
+}
+
+/// Spoken guidance when the on-device provider is selected but
+/// no model is downloaded yet.
+const String kLocalBrainNotDownloadedText =
+    'The on-device brain model is not downloaded yet. Open '
+    'Settings, under Brain, to download it, or say help for '
+    'direct commands.';
+
+/// The on-device brain client: same prompts, same raw-text
+/// contract as [OpenAiBrainClient], no network at all.
+class LocalBrainClient {
+  LocalBrainClient({
+    required this.model,
+    required this.store,
+    required this.engine,
+    this.timeout = const Duration(seconds: 90),
+  });
+
+  final LocalBrainModel model;
+  final LocalModelStore store;
+  final LocalInferenceEngine engine;
+
+  /// On-device thinking is slower than an API call; the driver
+  /// already heard "Let me think about that." 90 s is the plain
+  /// failure bound, and barge-in cancels sooner.
+  final Duration timeout;
+
+  Future<bool> isReady() => store.isReady(model);
+
+  Future<String> propose({
+    required String request,
+    required BrainContext context,
+    List<String> repairProblems = const [],
+  }) async {
+    if (!await store.isReady(model)) {
+      throw const BrainException(
+        BrainErrorKind.unconfigured,
+        kLocalBrainNotDownloadedText,
+      );
+    }
+    final file = await store.modelFile(model);
+    return engine.generate(
+      model: model,
+      modelPath: file.path,
+      systemPrompt: brainSystemPrompt(),
+      userPrompt: brainUserPrompt(
+        context: context,
+        request: request,
+        repairProblems: repairProblems,
+      ),
+      timeout: timeout,
+    );
+  }
+}
