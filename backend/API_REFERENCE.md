@@ -48,6 +48,16 @@ devices simply mint a fresh one. There is no server-side token
 store. The secret must be a long random value (32+ bytes), never
 committed, never printed, never put in a URL.
 
+### POST /auth/refresh (added 2026-12-15)
+
+Header: `Authorization: Bearer <still-valid token>`. Response 200:
+same shape as `POST /auth/device` (fresh 30-day token, same `sub`).
+Missing / malformed / expired / mis-signed token → 401 (an expired
+token cannot refresh — re-mint at `/auth/device`). Secret unset →
+503 `jwt_secret_not_configured`, same as `/auth/device`. The app's
+re-mint-on-401 path remains the primary refresh mechanism; this
+endpoint is for proactive renewal without resending the device id.
+
 ### Protected endpoints (401 without a valid token)
 
 All four user endpoints plus subscription verification require the
@@ -55,6 +65,18 @@ Bearer token. Missing / malformed / expired / mis-signed / wrong-
 issuer token → **401** `{"error": "unauthorized", "message": ...}`.
 The old `X-User-Id` header and `user_id` body field are ignored
 for identity entirely, and the old `X-Api-Key` gate is gone.
+
+### Public endpoints + the enforcement flag (added 2026-12-15)
+
+`/predict_risk`, `/predict_risk/batch`, `/intersections`,
+`/violation_trends`, and `/live/risk` are open **until**
+`REDUNATOR_AUTH_ENFORCEMENT` is set truthy (`1`/`true`/`yes`/`on`)
+on the server; then they also require a valid Bearer token (401
+otherwise, with `WWW-Authenticate: Bearer`). Default is off, so
+deploying the flag code changes nothing for the installed app.
+`/health` reports `auth.enforcement_enabled` and
+`auth.jwt_configured`. Flip order and rollback:
+`docs/auth-rollout.md`.
 
 - `POST /user_report` → 201. Body: `camera_id` and/or `lat`+`lon`
   (at least one location form required), optional `timestamp`
@@ -127,6 +149,31 @@ by device_id.
   `GET /intersections`, `GET /violation_trends`, `GET /live/risk`
   — unchanged (see `app/API_REFERENCE.md` for their shapes).
 
+### Ticket feedback (added 2026-12-15)
+
+"I got a ticket" reports for model calibration. **Camera +
+date/time + type only** — the body is allowlist-validated and any
+extra field is a 400, so no personal data can be stored; no
+identity is read and the throttle IP is memory-only. Open while
+the enforcement flag is off, token-required once it flips (like
+the other public endpoints).
+
+- `POST /ticket_feedback` → 201. Body:
+  `{"camera_id": "1413", "occurred_at": "2026-12-15T14:30:00-06:00",
+  "ticket_type": "red_light" | "speed" | "other"}`.
+  `occurred_at` must carry a UTC offset, not be in the future, and
+  be within two years. Response: `{id, camera_id, ticket_type,
+  occurred_at, known_camera, deduped}`. Same camera+type+occurred
+  minute again → 200 with `deduped: true` (counts once). Per-IP
+  throttle `REDUNATOR_TICKET_FEEDBACK_PER_HOUR` (default 10) → 429
+  with `Retry-After`. Unknown camera ids are accepted but flagged
+  `known_camera: false` (new/speed cameras are not all profiled).
+- `GET /ticket_feedback/aggregate` → counts only:
+  `{total, by_camera: [{camera_id, count}], by_hour: [{hour,
+  count}], by_type: [{ticket_type, count}]}`. `by_hour` is the
+  local hour as reported. Optional filters `camera_id`,
+  `ticket_type`, `since`, `until` (ISO-8601, combine with AND).
+
 ## CORS
 
 Default allow-list is empty (deny): the API serves a native app
@@ -150,6 +197,8 @@ before relying on it.
 | Variable | Default | What it does |
 |---|---|---|
 | `REDUNATOR_JWT_SECRET` | (unset → auth fails closed) | HS256 secret for device JWTs. Required for the user endpoints. |
+| `REDUNATOR_AUTH_ENFORCEMENT` | (unset = off) | Truthy (`1`/`true`/`yes`/`on`) → public data endpoints also require a valid device token. See `docs/auth-rollout.md`. |
+| `REDUNATOR_TICKET_FEEDBACK_PER_HOUR` | `10` | Per-IP hourly throttle for `POST /ticket_feedback` (in-memory; IPs never persisted). |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | (unset → verify returns `valid: null`) | Filesystem path to a Google Play service-account JSON file. |
 | `DATABASE_URL` | (unset → SQLite) | `postgresql://…` switches the user store to Postgres. |
 | `REDUNATOR_DB_PATH` | `<root>/data/redunator.db` | SQLite file for the user store. |

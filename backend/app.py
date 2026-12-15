@@ -26,11 +26,12 @@ import requests
 from fastapi import Body, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import config
-from .auth import issue_device_token
+from .auth import (ENFORCED_PATHS, InvalidTokenError, enforcement_enabled,
+                   get_secret, issue_device_token, verify_device_token)
 from .rate_limit import limiter
 
 PROJECT_ROOT = config.PROJECT_ROOT
@@ -40,8 +41,8 @@ if str(PROJECT_ROOT) not in sys.path:
 log = logging.getLogger("redunator.backend")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-RATE_LIMIT_EXEMPT = {"/health", "/app/latest", "/docs", "/openapi.json",
-                     "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
+RATE_LIMIT_EXEMPT = {"/health", "/app/latest", "/privacy", "/docs",
+                     "/openapi.json", "/redoc", "/docs/oauth2-redirect"}
 
 
 def _release_build(tag: str | None) -> int | None:
@@ -116,6 +117,38 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    def _enforcement_rejection(request: Request, path: str):
+        """401 response when the auth-enforcement flag is ON and this
+        public data endpoint was called without a valid device token;
+        None when the request may proceed.
+
+        Flag OFF (the default): always None — a missing, expired, or
+        bad token never blocks a public endpoint, so the installed
+        app keeps working exactly as before the flip. Identity
+        endpoints (/user_*, /subscriptions/verify) are not gated
+        here; they always require a token via Depends(require_device).
+        See backend/auth.py and docs/auth-rollout.md."""
+        if request.method == "OPTIONS" or path not in ENFORCED_PATHS:
+            return None
+        if not enforcement_enabled():
+            return None
+        authorization = request.headers.get("authorization", "")
+        if not authorization.startswith("Bearer "):
+            resp = _error_body(
+                401, "unauthorized",
+                "This endpoint requires a device token: mint one at "
+                "POST /auth/device and send Authorization: Bearer "
+                "<token>.")
+            resp.headers["WWW-Authenticate"] = "Bearer"
+            return resp
+        try:
+            verify_device_token(authorization[len("Bearer "):].strip())
+        except InvalidTokenError as e:
+            resp = _error_body(401, "unauthorized", str(e))
+            resp.headers["WWW-Authenticate"] = "Bearer"
+            return resp
+        return None
+
     # -- structured logging + rate limiting ----------------------------------
     @app.middleware("http")
     async def logging_and_rate_limit(request: Request, call_next):
@@ -124,6 +157,7 @@ def create_app() -> FastAPI:
         path = request.url.path
         status = 500
         try:
+            remaining = None
             if path not in RATE_LIMIT_EXEMPT:
                 allowed, remaining, reset = limiter.check(client)
                 if not allowed:
@@ -135,16 +169,29 @@ def create_app() -> FastAPI:
                     resp.headers["X-RateLimit-Limit"] = str(limiter.per_min)
                     resp.headers["X-RateLimit-Remaining"] = "0"
                     resp.headers["Retry-After"] = str(int(reset) + 1)
+                    status = 429
                     _log_line("warning", "rate_limited", path=path,
                               client=client, status=429)
                     return resp
-                response = await call_next(request)
+            # Auth enforcement (flag-gated, default off) runs after
+            # rate limiting so rejected requests still count against
+            # the per-client limit.
+            rejection = _enforcement_rejection(request, path)
+            if rejection is not None:
+                status = rejection.status_code
+                if remaining is not None:
+                    rejection.headers["X-RateLimit-Limit"] = str(
+                        limiter.per_min)
+                    rejection.headers["X-RateLimit-Remaining"] = str(
+                        remaining)
+                _log_line("warning", "auth_enforcement_rejected",
+                          path=path, client=client, status=status)
+                return rejection
+            response = await call_next(request)
+            if remaining is not None:
                 response.headers["X-RateLimit-Limit"] = str(limiter.per_min)
                 response.headers["X-RateLimit-Remaining"] = str(remaining)
-                status = response.status_code
-            else:
-                response = await call_next(request)
-                status = response.status_code
+            status = response.status_code
         except Exception:
             _log_line("warning", "unhandled_error", path=path, client=client)
             raise
@@ -180,7 +227,7 @@ def create_app() -> FastAPI:
     app.include_router(predict.router)
 
     # -- Worker B routers, included tolerantly --------------------------------
-    for mod_name in ("live", "users", "subscriptions"):
+    for mod_name in ("live", "users", "subscriptions", "ticket_feedback"):
         try:
             import importlib
             mod = importlib.import_module(f".routers.{mod_name}",
@@ -208,6 +255,13 @@ def create_app() -> FastAPI:
                     "error": "model_pointer_unreadable", "message": str(e)}
         return {
             "status": "ok",
+            # Auth rollout state (no secret material): lets Gabriel
+            # verify the flip order in docs/auth-rollout.md —
+            # jwt_configured must be true before enforcement_enabled.
+            "auth": {
+                "enforcement_enabled": enforcement_enabled(),
+                "jwt_configured": bool(get_secret()),
+            },
             "model_version": ptr.get("live_version"),
             "model_files": {
                 "joblib": ptr.get("joblib"),
@@ -277,6 +331,20 @@ def create_app() -> FastAPI:
             "reason": None,
         }
 
+    # -- privacy policy (public, never auth-gated) -------------------------
+    @app.get("/privacy", summary="Privacy policy (HTML)",
+             response_class=HTMLResponse)
+    def privacy_policy():
+        """Serve docs/privacy.html so the policy is hostable at a
+        stable URL on the existing backend (source of truth:
+        docs/privacy-policy.md — keep the two in sync)."""
+        page = PROJECT_ROOT / "docs" / "privacy.html"
+        try:
+            return HTMLResponse(page.read_text(encoding="utf-8"))
+        except OSError:
+            return _error_body(404, "not_found",
+                               "Privacy policy page is not available.")
+
     # -- device auth (no user accounts; see backend/auth.py) ----------------
     @app.post("/auth/device", summary="Mint a device JWT")
     def auth_device(payload: dict = Body(...)):
@@ -315,6 +383,47 @@ def create_app() -> FastAPI:
                         "reason": "jwt_secret_not_configured",
                     })
             return _error_body(400, "invalid_parameters", str(e))
+        return {"access_token": token, "token_type": "bearer",
+                "expires_in": expires_in}
+
+    @app.post("/auth/refresh", summary="Refresh a device JWT")
+    def auth_refresh(request: Request):
+        """Exchange a still-valid device token for a fresh 30-day one.
+
+        Same response shape as POST /auth/device. The app's current
+        refresh path (re-mint at /auth/device on a 401) keeps working
+        unchanged; this endpoint lets a client renew proactively
+        without resending its device id. An expired token cannot be
+        refreshed (401) — re-mint at /auth/device instead, which is
+        what the installed app already does. When
+        REDUNATOR_JWT_SECRET is unset: 503, reason
+        "jwt_secret_not_configured", same as /auth/device.
+        """
+        if not get_secret():
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "service_unavailable",
+                    "message": "Device auth is not configured on this "
+                               "server: REDUNATOR_JWT_SECRET is not set.",
+                    "reason": "jwt_secret_not_configured",
+                })
+        authorization = request.headers.get("authorization", "")
+        if not authorization.startswith("Bearer "):
+            resp = _error_body(
+                401, "unauthorized",
+                "Missing or malformed Authorization: Bearer <token> "
+                "header.")
+            resp.headers["WWW-Authenticate"] = "Bearer"
+            return resp
+        try:
+            device_id = verify_device_token(
+                authorization[len("Bearer "):].strip())
+        except InvalidTokenError as e:
+            resp = _error_body(401, "unauthorized", str(e))
+            resp.headers["WWW-Authenticate"] = "Bearer"
+            return resp
+        token, expires_in = issue_device_token(device_id)
         return {"access_token": token, "token_type": "bearer",
                 "expires_in": expires_in}
 

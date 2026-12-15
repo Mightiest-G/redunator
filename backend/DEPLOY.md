@@ -131,6 +131,7 @@ Optional — only if he wants them:
 | `REDUNATOR_CORS_ORIGINS` | Yes | Comma-separated allowed origins. Default is now empty (deny) — the API serves a native app only; set only if a web origin ever needs access. |
 | `REDUNATOR_RATE_LIMIT_PER_MIN` | Yes (`100`) | Per-client, in-memory, per process. `/health`, `/docs`, `/openapi.json` exempt. |
 | `REDUNATOR_JWT_SECRET` | No (**required for user endpoints**) | HS256 secret for device JWTs. Unset → `POST /auth/device` answers 503 and all user endpoints answer 401. Long random value, never committed. |
+| `REDUNATOR_AUTH_ENFORCEMENT` | No (default **off**) | Truthy (`1`/`true`/`yes`/`on`) → public data endpoints (`/predict_risk`, `/intersections`, `/live/risk`, …) also require a valid device token. Leave unset until the flip in `docs/auth-rollout.md` — app with token support first, secret verified via `/health`, then flip. |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | No (optional) | Filesystem path to a Google Play service-account JSON file. Unset → `POST /subscriptions/verify` answers `{"valid": null, "reason": "play_verification_not_configured"}`. |
 | `REDUNATOR_MAX_NEAREST_M` | No (default `2000`) | Max distance for lat/lon → nearest camera. |
 | `REDUNATOR_DB_PATH` | No | Leave unset on Render (ephemeral SQLite). Set only for local testing. |

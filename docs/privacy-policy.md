@@ -1,0 +1,176 @@
+# Redunator Privacy Policy
+
+**Effective date:** December 15, 2026
+**Contact:** [CONTACT EMAIL — to be filled in before publishing]
+
+> Maintainer note (not part of the policy): `docs/privacy.html` is
+> the same text ready to host; the backend serves it at
+> `GET /privacy`. Keep the two in sync when either changes. Fill in
+> the contact email above and in the HTML before pointing anyone
+> at it.
+
+Redunator shows estimated red-light-camera ticket risk for Chicago
+intersections. This policy explains, in plain language, what
+information the app and its server handle, what they do not handle,
+and where the honest limits are today. If anything here ever stops
+matching how the app actually works, the policy will be updated and
+the effective date above will change.
+
+## The short version
+
+- There are **no user accounts**: no name, no email, no password,
+  no phone number is ever asked for.
+- There is **no analytics, no advertising, and no tracking** in the
+  app. No Firebase, no crash-reporting SDK, no ad SDK.
+- Your **location** is used to find cameras near you and, if you
+  turn them on, for proximity alerts and the morning digest.
+  Coordinates are sent to the Redunator server when you ask for
+  risk near you.
+- **"I got a ticket" reports** contain only the camera, the date
+  and time, and the ticket type. Nothing that identifies you or
+  your phone is sent or stored with a report.
+- Data is **never sold** and never shared for advertising.
+
+## No accounts: the device ID and token
+
+When the app first runs, it creates a random ID for your phone
+(a UUID) and stores it on the phone. The app exchanges that ID
+with the server for a signed token (valid 30 days, renewed
+automatically) and sends the token with requests that need to know
+"which phone is this" — for example your alert settings. The
+server knows the random device ID, not who you are. Uninstalling
+the app deletes the ID and token from the phone; a reinstall
+creates a fresh, unrelated ID.
+
+## Location
+
+The app asks for location permission (including background
+location, only used if you enable alerts that need it):
+
+- **On the phone:** your position is used to show where you are on
+  the map, warn you near high-risk cameras (proximity/geofence
+  alerts), and pick the cameras for your morning digest. These
+  checks run on the phone; there is no server push and no
+  continuous location upload.
+- **Sent to the Redunator server:** when you ask for risk near you
+  (for example the live-risk or nearest-camera lookup), the app
+  sends the latitude/longitude for that lookup so the server can
+  find the nearest camera. If you save a proximity alert or file a
+  spike report with a location, those coordinates are stored on
+  the server under your random device ID (see "What the server
+  stores" below).
+- **Routes:** if you ask for route risk, the start and end points
+  are sent to a routing service to draw the route — the public
+  OSRM demo server first, or Google Directions as a fallback.
+  Those services have their own privacy policies.
+- **Map display:** the map itself is Google Maps, which handles
+  map data under Google's privacy policy.
+
+You can deny or revoke location permission in Android settings;
+the map and camera search still work, but near-you features will
+not.
+
+## "I got a ticket" reports
+
+If you use the ticket-report feature, exactly three things are
+sent and stored: **which camera, the date and time on the ticket,
+and the ticket type** (red-light, speed, or other). The server
+rejects any extra field, so a name, license plate, or location
+cannot be attached to a report even by accident. Reports are used
+in aggregate — counts by camera and hour — to check the risk model
+against real tickets. Because a report carries no identity, there
+is no way to look up or delete "your" report afterwards; that is
+the trade-off that keeps it anonymous. To stop spam, the server
+counts reports per internet address for one hour in memory only;
+that address is never stored with the report.
+
+## What the server stores
+
+Under your random device ID, only if you use the features:
+
+- proximity-alert settings (coordinates, radius, threshold, and a
+  name if you give one),
+- spike reports (camera and/or coordinates, time, and a note if
+  you write one — please do not put personal details in notes),
+- feedback you send (text, optional rating/category),
+- app settings you sync.
+
+Ticket reports are stored separately with no device ID (above).
+Saved intersections and most settings also live on your phone.
+
+**Honest limit — storage today:** the server currently runs on
+temporary (ephemeral) storage. Server-side records above can be
+wiped when the server is redeployed, until permanent database
+storage is provisioned. Do not rely on the server as the only copy
+of anything.
+
+**Honest limit — server access today:** the prediction endpoints
+(risk lookups, camera list, live risk) currently answer anyone who
+knows the server address, with or without a token; they are
+rate-limited per internet address. The device-specific endpoints
+above always require your phone's token. A planned update will
+require a token for the prediction endpoints too; this policy
+will be updated when that switch is flipped.
+
+**Server logs:** like most servers, ours logs each request's time,
+path, result, and internet (IP) address, for operations and abuse
+prevention. Logs are not used to track people and are not shared
+for advertising. Log retention follows the hosting provider's
+defaults.
+
+## Other services the server talks to
+
+To add live context (weather, traffic flow, bus activity, bike
+share, nearby events), the server queries public/data services —
+Open-Meteo, TomTom, HERE, the CTA BusTime feed, Divvy's public
+feed, and Chicago open data. These lookups are about the camera's
+area, made by the server with its own API keys; your device ID and
+token are not sent to them. The app also asks the server whether a
+newer app version exists; the server checks GitHub's release list
+for that. The server itself is hosted on Google Cloud Run.
+
+Subscriptions are not currently sold in the app. If paid tiers
+launch later, purchase verification would involve Google Play, and
+this policy will be updated before that happens.
+
+## What we never do
+
+- No selling or renting personal information.
+- No advertising profiles, no cross-app tracking, no data brokers.
+- No asking for your name, email, phone number, plate, or payment
+  details in the app.
+- No reading your contacts, photos, messages, or files.
+
+## Your choices
+
+- **Location:** grant, deny, or revoke in Android settings at any
+  time.
+- **Alerts/digest:** turn them off in the app's Settings.
+- **Delete on-phone data:** uninstall the app, or clear its
+  storage in Android settings. This removes the device ID, token,
+  saved places, and settings from the phone.
+- **Delete server data:** there is no in-app delete button yet.
+  Contact us at the address at the top and we will delete records
+  tied to a device ID you provide from the app. Anonymous ticket
+  reports cannot be singled out for deletion (see above).
+
+## Children
+
+Redunator is a driving-information tool for adults. It is not
+directed at children, and it collects no account information from
+anyone.
+
+## Security
+
+Traffic between the app and the server uses HTTPS. Device tokens
+are signed with a server secret that is never published. No system
+is perfectly secure; the main protection here is how little
+personal information exists to steal in the first place.
+
+## Changes
+
+If this policy changes, the new version will be posted at the same
+place with a new effective date. Material changes (for example
+turning on token enforcement for prediction endpoints, adding
+permanent storage, or launching paid tiers) will be called out in
+the app or release notes.

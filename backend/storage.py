@@ -87,6 +87,24 @@ _TABLES_SQLITE = {
             updated_at TEXT NOT NULL
         )
     """,
+    # Ticket feedback (2026-12-15): "I got a ticket" reports for
+    # model calibration. PRIVACY: camera + date/time + type ONLY —
+    # deliberately no user_id/device_id/IP/name/plate columns, so a
+    # report can never be tied back to a person or device from this
+    # table. occurred_hour (local hour as reported) and
+    # occurred_at_utc are derived from occurred_at, same information
+    # in calibration-friendly form.
+    "ticket_feedback": """
+        CREATE TABLE IF NOT EXISTS ticket_feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            camera_id TEXT NOT NULL,
+            ticket_type TEXT NOT NULL,
+            occurred_at TEXT NOT NULL,
+            occurred_at_utc TEXT NOT NULL,
+            occurred_hour INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """,
 }
 
 _TABLES_PG = {
@@ -308,6 +326,105 @@ class Store:
                     (fid,))
             finally:
                 conn.close()
+
+    # -- ticket feedback ---------------------------------------------
+    def create_ticket_feedback(self, *, camera_id: str,
+                               ticket_type: str, occurred_at: str,
+                               occurred_at_utc: str,
+                               occurred_hour: int) -> tuple[dict, bool]:
+        """Insert one ticket report, deduped on
+        (camera_id, ticket_type, occurred minute in UTC).
+
+        Returns (record, created). A repeat of the same ticket —
+        double-tap, retry, two people reporting the same camera in
+        the same minute — returns the existing record with
+        created=False instead of double-counting calibration data.
+        No identity of any kind is accepted or stored (see the
+        table comment)."""
+        ph = self._ph
+        minute = occurred_at_utc[:16]  # YYYY-MM-DDTHH:MM
+        with self._lock:
+            conn = self._connect()
+            try:
+                existing = self._fetchone_dict(
+                    conn,
+                    "SELECT * FROM ticket_feedback WHERE camera_id = "
+                    + ph + " AND ticket_type = " + ph
+                    + " AND substr(occurred_at_utc, 1, 16) = " + ph
+                    + " ORDER BY id LIMIT 1",
+                    (camera_id, ticket_type, minute))
+                if existing is not None:
+                    return existing, False
+                now = _utcnow_iso()
+                fid = self._insert(
+                    conn,
+                    f"INSERT INTO ticket_feedback (camera_id, "
+                    f"ticket_type, occurred_at, occurred_at_utc, "
+                    f"occurred_hour, created_at) VALUES "
+                    f"({ph}, {ph}, {ph}, {ph}, {ph}, {ph})",
+                    (camera_id, ticket_type, occurred_at,
+                     occurred_at_utc, occurred_hour, now))
+                conn.commit()
+                return self._fetchone_dict(
+                    conn,
+                    "SELECT * FROM ticket_feedback WHERE id = " + ph,
+                    (fid,)), True
+            finally:
+                conn.close()
+
+    def ticket_feedback_aggregate(self, *, camera_id=None,
+                                  ticket_type=None, since_utc=None,
+                                  until_utc=None) -> dict:
+        """Calibration counts: total + by camera / local hour / type.
+
+        Counts only — the table holds no personal data, so there is
+        nothing more granular to leak. Filters are optional and
+        combine (AND). since/until compare against occurred_at_utc
+        (ISO-8601 UTC strings sort chronologically)."""
+        ph = self._ph
+        clauses, params = [], []
+        if camera_id is not None:
+            clauses.append("camera_id = " + ph)
+            params.append(camera_id)
+        if ticket_type is not None:
+            clauses.append("ticket_type = " + ph)
+            params.append(ticket_type)
+        if since_utc is not None:
+            clauses.append("occurred_at_utc >= " + ph)
+            params.append(since_utc)
+        if until_utc is not None:
+            clauses.append("occurred_at_utc < " + ph)
+            params.append(until_utc)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self._lock:
+            conn = self._connect()
+            try:
+                total = self._fetchone_dict(
+                    conn,
+                    "SELECT COUNT(*) AS n FROM ticket_feedback" + where,
+                    tuple(params))["n"]
+                by_camera = self._fetchall_dicts(
+                    conn,
+                    "SELECT camera_id, COUNT(*) AS count "
+                    "FROM ticket_feedback" + where
+                    + " GROUP BY camera_id ORDER BY count DESC, camera_id",
+                    tuple(params))
+                by_hour = self._fetchall_dicts(
+                    conn,
+                    "SELECT occurred_hour AS hour, COUNT(*) AS count "
+                    "FROM ticket_feedback" + where
+                    + " GROUP BY occurred_hour ORDER BY occurred_hour",
+                    tuple(params))
+                by_type = self._fetchall_dicts(
+                    conn,
+                    "SELECT ticket_type, COUNT(*) AS count "
+                    "FROM ticket_feedback" + where
+                    + " GROUP BY ticket_type ORDER BY count DESC, ticket_type",
+                    tuple(params))
+            finally:
+                conn.close()
+        return {"total": int(total), "by_camera": by_camera,
+                "by_hour": by_hour, "by_type": by_type}
 
     # -- settings ---------------------------------------------------
     def get_settings(self, user_id: str) -> dict:
