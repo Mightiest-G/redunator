@@ -189,6 +189,14 @@ abstract class OneOffAlertScheduler {
     required DateTime when,
   });
 
+  /// Phase 2 departure reminder ("time to leave for ...").
+  /// Same id counter and channel as one-off alerts, so undo
+  /// cancels it through [cancelOneOffAlert].
+  Future<int> scheduleDepartureAlert({
+    required String destinationName,
+    required DateTime when,
+  });
+
   Future<void> cancelOneOffAlert(int notificationId);
 }
 
@@ -619,6 +627,30 @@ class LocalNotifications implements NotificationGateway, OneOffAlertScheduler {
   Future<int> scheduleOneOffAlert({
     required String cameraName,
     required DateTime when,
+  }) => _scheduleOneOff(
+    title: 'Camera alert: $cameraName',
+    body:
+        'You asked to be alerted about $cameraName now. '
+        'Open Redunator for today\'s risk estimate.',
+    when: when,
+  );
+
+  @override
+  Future<int> scheduleDepartureAlert({
+    required String destinationName,
+    required DateTime when,
+  }) => _scheduleOneOff(
+    title: 'Time to leave for $destinationName',
+    body:
+        'Your departure plan says leave now for $destinationName. '
+        'Redunator advised the timing; Maps does the navigation.',
+    when: when,
+  );
+
+  Future<int> _scheduleOneOff({
+    required String title,
+    required String body,
+    required DateTime when,
   }) async {
     await ensureTimeZone();
     // Persisted counter: ids must not collide across restarts,
@@ -630,10 +662,8 @@ class LocalNotifications implements NotificationGateway, OneOffAlertScheduler {
     final exact = await canScheduleExactAlarms();
     await _plugin.zonedSchedule(
       id: next,
-      title: 'Camera alert: $cameraName',
-      body:
-          'You asked to be alerted about $cameraName now. '
-          'Open Redunator for today\'s risk estimate.',
+      title: title,
+      body: body,
       scheduledDate: tz.TZDateTime.from(when, tz.local),
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(

@@ -1,8 +1,9 @@
-# Redunator AI brain — Phase 1 (action vocabulary + validator + confirm/undo + settings + mock brain)
+# Redunator AI brain — Phase 1 (vocabulary/validator/confirm/undo) + Phase 2 (departure planning)
 
 Built 2026-12-15, Exclusive tier (same gate as voice commands and
-spoken alerts). Gabriel approved all three phases; this is Phase 1
-only — the safety core Phases 2–3 extend.
+spoken alerts). Gabriel approved all three phases. Phase 1 is the
+safety core; Phase 2 (same day) adds departure/route-approach
+planning on top of it. Phase 3 (on-device brain) follows.
 
 ## The rule
 
@@ -45,6 +46,8 @@ request.
 | `read_digest` | — | read-only | Spoken digest (existing builder) |
 | `nearest_camera` | — | read-only | Computed on-device; position never sent |
 | `risk_at` | `camera` req, `hour` opt | read-only | Today's risk / hourly estimate |
+| `plan_departure` | `destination` req (real camera or saved watch area), `arrive_by_hour/minute`, `day`, `stops` ≤4 real cameras, `drive_minutes` 5–240 | consequential | Spoken departure plan; confirm sets departure alert |
+| `set_departure_alert` | same fields | consequential | Same plan, asked for as an alert directly |
 
 There are **no** spend, send, share-location, or delete-account
 verbs, and the validator rejects any action outside this table.
@@ -107,7 +110,78 @@ sent:** GPS coordinates/trails, device ID, ticket reports, audio.
 Recognition stays on-device. Full text in `docs/privacy-policy.md`
 and `docs/privacy.html`; summary copy in Settings.
 
-## Interface for Phases 2–3
+## Phase 2 — departure / route-approach planning
+
+"Get me to State and 79th by 9", "plan my drive home via Cicero",
+"when do I need to leave…", multi-stop requests. The brain only
+proposes the validated fields above — **it never proposes a
+departure time** (an invented `depart_at` field drops like any
+other invented field). The departure time is computed
+deterministically on the phone (`brain_planner.dart`, pure Dart):
+
+- **Destination** must resolve to a real camera or an existing
+  saved watch area (a saved place; exact area name wins over a
+  camera sharing it, a bare generic word like "home" never
+  silently picks an area). Unknown destinations drop with the
+  closest real camera and the saved-area list named, for the one
+  repair re-ask. **Stops** are real cameras only, in order,
+  capped at 4; one bad/duplicate stop drops the step. **Arrive-by**
+  is range-checked; explicit "today" in the past drops, no-day
+  past means tomorrow and is labelled tomorrow in the plan.
+  `drive_minutes` (5–240) is accepted only as the driver's own
+  stated figure.
+- **Planning math**: candidate departures every 15 minutes, from
+  at most 60 minutes before the latest departure that still makes
+  the arrive-by (or the next 4 hours when no arrive-by was given).
+  Each candidate scores the sum of the drive cameras' hourly
+  estimates at their expected pass hours (stops spread across the
+  drive, destination at arrival), scaled by the backend's audit
+  event/weather multiplier (capped 0.8–1.5). An earlier departure
+  is recommended only when it cuts the combined estimate to ≤90%
+  of the latest departure's; ties keep the latest. Drive time is
+  the driver's stated figure, else a rough on-device distance
+  estimate (straight-line ×1.3 at 30 km/h, +10 min/stop; position
+  never leaves the phone), else a stated 30-minute assumption.
+  Closures near the drive's cameras add 5 buffer minutes each
+  (cap 15), wet weather adds 5 — stated in the plan, never hidden.
+  Speed cameras / failed predictions use the typical daily average
+  spread flat, and the plan says so.
+- **Factors** (closures, events, weather) come from the backend
+  `/live/risk` audit block, fetched with the **camera's** public
+  coordinates — never the driver's GPS. They are audit-only on the
+  backend (`adjustment_applied` stays false, serving/model/digest
+  untouched); here they only rank departure times, add stated
+  buffer, and get named in the plan. A failed factor fetch plans
+  from hourly estimates alone and says the check was unavailable.
+- **Spoken plan, one breath, before confirmation**: the preview
+  is computed at propose time and the readback speaks departure,
+  drive estimate + buffer, arrival, combined hourly estimate, the
+  alternative timing, the hottest camera and whether passing it an
+  hour later helps, factor notes, "hourly numbers are estimates",
+  and **"Redunator advises departure and approach; Maps does the
+  navigation"** — no turn-by-turn claims anywhere. "Say yes to set
+  a departure alert…, or no to keep just the plan." Refusal sets
+  nothing (the plan was still heard); confirmation sets the alert
+  at the previewed time through the Phase 1 log/undo machinery
+  ("undo that" cancels it). Leaving-now-too-late is said plainly,
+  with minutes late.
+- **Privacy unchanged toward the provider**: names/times only in
+  the request; the computed plan is never sent to the brain. The
+  only new data flow is the camera-coordinate factor fetch to the
+  Redunator backend (documented in the privacy policy + Settings).
+- **Parser**: planning forms ("get me to…", "plan my drive…",
+  "when do I need to leave…", "arrive by…", "need to leave…",
+  "departure alert…") wake the brain; canonical deterministic
+  phrases ("safest time to leave", "when should I leave",
+  "nearest camera", "risk at…", digest, help, stop, undo) are
+  pinned by tests as NOT captured.
+- Mock-proven in `test/brain_planner_test.dart` (fixture hourly
+  curves + fixture closure/event/weather): valid plan →
+  confirm → alert → undo; refusal sets nothing; invalid
+  destination/time dropped + one repair; multi-stop cap;
+  past-time rejection; sample spoken plans printed by the tests.
+
+## Interface for Phase 3
 
 - Add an action: one `BrainActionSpec` in `kBrainActionSpecs`
   (prompt + validator derive from it), one executor case in
@@ -123,10 +197,15 @@ and `docs/privacy.html`; summary copy in Settings.
 - The action log format (`BrainLogEntry`) is persisted; keep new
   undo ops additive.
 
-## Honest limits (Phase 1)
+## Honest limits (Phases 1–2)
 
 - No free-text brain answers: questions map to read-only actions
-  with deterministic spoken answers. Richer explanation is Phase 2+.
+  with deterministic spoken answers.
+- Phase 2 drive time is a rough estimate (stated / distance /
+  assumed), not a routed ETA, and pass times spread stops evenly
+  across the drive. It advises departure and approach only;
+  Maps navigates. Tomorrow plans reuse today's hourly pattern
+  (labelled estimates).
 - The brain cannot see the full camera list (candidate names only);
   a camera it cannot name from the candidates or the driver's words
   will be dropped and reported, not guessed.

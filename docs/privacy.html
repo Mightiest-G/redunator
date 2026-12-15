@@ -135,9 +135,20 @@ invalid.</li>
 or location history, your device ID, ticket reports, contacts, or
 anything from other apps. The nearest-camera answer is computed on
 the phone; the brain only asks for it.</li>
+<li><strong>Departure planning</strong> (&ldquo;get me to &hellip; by
+9&rdquo;) is computed on your phone from hourly risk estimates. To
+check closures, events, and weather near the destination, the app
+asks the Redunator server about that <strong>camera</strong> using the
+camera&rsquo;s own public intersection coordinates &mdash; never your
+GPS position, which is used only on the phone for a rough drive-time
+estimate and is not sent to the server or your provider for planning.
+The computed plan is spoken to you and is never sent to your
+provider. Redunator advises departure and approach; your maps app
+does the navigation.</li>
 <li><strong>What the brain can do:</strong> it only <em>proposes</em>
 actions from a fixed list (save/remove a camera, set an alert, watch
-an area, change the digest time, explain risk, and similar). Every
+an area, change the digest time, explain risk, plan a departure, and
+similar). Every
 proposal is checked on the phone against the real camera list;
 invalid actions are dropped and reported to you. Changes need your
 spoken &ldquo;yes&rdquo; first, every executed action is logged on

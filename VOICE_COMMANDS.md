@@ -107,6 +107,42 @@ Report back: which phrases the brain misunderstood, any plan that
 read back wrong, how long answers took, and what your provider
 charged for the session if it shows it.
 
+## Brain test (Phase 2 departure planning, same key setup)
+
+Redunator advises departure and approach; **Maps does the
+navigation** — Freda should never claim turn-by-turn directions.
+
+1. "Hey Freda, get me to Columbus and Illinois by 9. It's a 40
+   minute drive." — she should speak the whole plan first
+   (leaving time, drive estimate plus any closure/weather
+   buffer, combined hourly estimate, the alternative timing,
+   hottest camera, "hourly numbers are estimates", "Maps does
+   the navigation"), then ask "Say yes to set a departure alert
+   for that leaving time, or no to keep just the plan." Say
+   **no** first: no alert may be set. Ask again, say **yes**:
+   the departure alert is set for the leaving time she named.
+2. "Hey Freda, undo that." — cancels the departure alert.
+3. "Hey Freda, plan my drive to State and 79th by 10 via
+   Cicero and I55." — the plan should name the stop ("via
+   CICERO AND I55") and count both cameras in the estimate.
+4. "Hey Freda, get me to Madison and Wacker by 9." — if that is
+   not a real camera, she must not invent it: she drops it and
+   names the closest real camera (or repairs to a real one).
+5. "Hey Freda, get me home by 9." — unless a saved watch area
+   is actually named for home, she must not guess where home
+   is. Save a watch area first (touch UI), then name it:
+   "get me to <that area name> by 9" should plan to the cameras
+   around it.
+6. Past time: in the morning, "get me to State and 79th by 5
+   today" should be refused as already past, not silently
+   moved. Without "today", a passed time means tomorrow and
+   the plan must say tomorrow.
+7. Deterministic check, brain set up or not: "safest time to
+   leave" and "when should I leave" must still answer
+   instantly offline (no "let me think"), exactly as before.
+8. When the departure alert fires, the notification should say
+   "Time to leave for …" and remind you Maps navigates.
+
 ## What to listen for / report back
 
 - Recognition in real car noise: road noise, radio, passengers.

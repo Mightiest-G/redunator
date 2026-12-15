@@ -1,4 +1,5 @@
-// Redunator AI brain, Phase 1: orchestration.
+// Redunator AI brain, Phase 1 + Phase 2 planning:
+// orchestration.
 //
 // One brain request, end to end (Cocoonance planner shape):
 //   1. Build the privacy-filtered context from real app state.
@@ -19,6 +20,7 @@
 import 'brain_action.dart';
 import 'brain_client.dart';
 import 'brain_executor.dart';
+import 'brain_planner.dart';
 
 /// A validated plan ready for readback/confirmation.
 class BrainProposal {
@@ -26,11 +28,25 @@ class BrainProposal {
     required this.request,
     required this.actions,
     required this.dropped,
+    this.departurePlans = const {},
+    this.now,
   });
 
   final String request;
   final List<BrainAction> actions;
   final List<DroppedBrainAction> dropped;
+
+  /// Phase 2: deterministically computed departure plans by
+  /// action index, computed at propose time so the readback
+  /// speaks the real plan (departure time, risk comparison,
+  /// factors) BEFORE the driver confirms. Confirming sets the
+  /// departure alert at the previewed time; refusing sets
+  /// nothing — the plan was still heard. The brain never sees
+  /// or writes these numbers.
+  final Map<int, DeparturePlan> departurePlans;
+
+  /// Proposal clock, for spoken day labels in plan readbacks.
+  final DateTime? now;
 
   bool get needsConfirmation => actions.any((a) => a.consequential);
   bool get isEmpty => actions.isEmpty;
@@ -61,6 +77,28 @@ class BrainProposal {
       // Single read-only answer: no plan ceremony, the executor
       // speaks the answer itself. Dropped-step report (above)
       // still comes first when present.
+      return parts.join(' ');
+    }
+    if (departurePlans.isNotEmpty) {
+      // Phase 2: speak each computed departure plan in full
+      // (one breath each), other steps by description, then
+      // one confirmation for the whole proposal.
+      for (var i = 0; i < actions.length; i++) {
+        final plan = departurePlans[i];
+        if (plan != null) {
+          parts.add(plan.spoken(now ?? DateTime.now()));
+        } else {
+          parts.add('Step ${i + 1}: ${actions[i].describe()}.');
+        }
+      }
+      if (needsConfirmation) {
+        parts.add(
+          actions.length == 1
+              ? 'Say yes to set a departure alert for that '
+                    'leaving time, or no to keep just the plan.'
+              : 'Say yes to do it, or no to cancel.',
+        );
+      }
       return parts.join(' ');
     }
     final steps = [
@@ -156,6 +194,7 @@ class BrainService {
           .toList(),
       savedCameraIds: saved.map((s) => s.cameraId).toSet(),
       watchAreaNames: host.watchAreas().map((a) => a.name).toList(),
+      now: _now(),
     );
 
     final first = await _askAndValidate(
@@ -165,11 +204,7 @@ class BrainService {
       validationContext,
     );
     if (first.dropped.isEmpty && first.actions.isNotEmpty) {
-      return BrainProposal(
-        request: request,
-        actions: first.actions,
-        dropped: first.dropped,
-      );
+      return _withDeparturePreviews(request, first);
     }
     // One repair re-ask: name every problem, ask for the full
     // corrected plan. A repair that comes back worse (or fails)
@@ -190,21 +225,54 @@ class BrainService {
       );
       if (repaired.actions.length >= first.actions.length &&
           repaired.actions.isNotEmpty) {
-        return BrainProposal(
-          request: request,
-          actions: repaired.actions,
-          dropped: repaired.dropped,
-        );
+        return await _withDeparturePreviews(request, repaired);
       }
     } on BrainException {
       if (first.actions.isEmpty) rethrow;
       // Keep the usable first plan; its dropped steps are
       // reported in the readback.
     }
+    return _withDeparturePreviews(request, first);
+  }
+
+  /// Phase 2: compute departure-plan previews for the final
+  /// validated plan. A departure step whose plan cannot be
+  /// computed (camera gone, no data) is dropped and reported
+  /// in the readback like any invalid step — never spoken as
+  /// a guessed plan, and its alert is never set.
+  Future<BrainProposal> _withDeparturePreviews(
+    String request,
+    BrainValidation validation,
+  ) async {
+    final actions = <BrainAction>[];
+    final dropped = [...validation.dropped];
+    final plans = <int, DeparturePlan>{};
+    for (final action in validation.actions) {
+      if (action.isDeparture) {
+        try {
+          final plan = await executor.computeDeparturePlanFor(action);
+          plans[actions.length] = plan;
+          actions.add(action);
+        } catch (_) {
+          dropped.add(
+            DroppedBrainAction(
+              label: action.spec.wire,
+              reason:
+                  'I could not load hourly estimates for '
+                  '${action.destinationName ?? 'that destination'}',
+            ),
+          );
+        }
+      } else {
+        actions.add(action);
+      }
+    }
     return BrainProposal(
       request: request,
-      actions: first.actions,
-      dropped: first.dropped,
+      actions: actions,
+      dropped: dropped,
+      departurePlans: plans,
+      now: _now(),
     );
   }
 
@@ -235,8 +303,10 @@ class BrainService {
 
   /// Executes a confirmed (or read-only) proposal. Returns the
   /// spoken result lines.
-  Future<List<String>> execute(BrainProposal proposal) =>
-      executor.executePlan(proposal.actions);
+  Future<List<String>> execute(BrainProposal proposal) => executor.executePlan(
+    proposal.actions,
+    departurePlans: proposal.departurePlans,
+  );
 
   /// "Undo that" — works whether or not the brain is configured,
   /// because the log is local.

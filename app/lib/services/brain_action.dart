@@ -1,5 +1,6 @@
-// Redunator AI brain, Phase 1 (2026-12-15): the fixed action
-// vocabulary and its deterministic validator.
+// Redunator AI brain, Phase 1 (2026-12-15) + Phase 2 planning
+// actions: the fixed action vocabulary and its deterministic
+// validator.
 //
 // Gabriel approved the brain in three phases. Phase 1 is the
 // safety core every later phase builds on, following the
@@ -43,6 +44,16 @@ import 'voice_command_parser.dart';
 /// must stay short enough to hold in your head and refuse.
 const int kBrainMaxPlanSteps = 8;
 
+/// Hard cap on intermediate stops in one departure plan
+/// (Phase 2). More stops than this is a different trip, and a
+/// spoken plan must stay holdable in your head.
+const int kBrainMaxPlanStops = 4;
+
+/// Driver-stated drive time bounds, minutes (Phase 2). Outside
+/// this the brain misheard; the step drops for repair.
+const int kBrainMinDriveMinutes = 5;
+const int kBrainMaxDriveMinutes = 240;
+
 /// The only actions the brain may propose. Nothing else executes,
 /// however the brain phrases it.
 enum BrainActionKind {
@@ -58,6 +69,19 @@ enum BrainActionKind {
   readDigest,
   nearestCamera,
   riskAt,
+
+  /// Phase 2: plan a drive to a saved place / camera area by a
+  /// time (or the calmest departure in the next few hours).
+  /// The plan is computed deterministically on the phone
+  /// (brain_planner.dart), spoken in one breath, and only sets
+  /// a departure alert after spoken confirmation.
+  planDeparture,
+
+  /// Phase 2: same validated fields, asked for directly as an
+  /// alert ("set a departure alert for..."). The departure
+  /// time is still computed deterministically, never proposed
+  /// by the brain.
+  setDepartureAlert,
 }
 
 /// Field shapes the validator knows how to check.
@@ -79,6 +103,22 @@ enum BrainFieldType {
 
   /// 'today' or 'tomorrow' (one-off alert day).
   day,
+
+  /// Phase 2 destination: a real camera OR an existing saved
+  /// watch area (a saved place). Anything else — "home" with no
+  /// such saved area, an invented intersection — drops with
+  /// the closest real camera named.
+  destination,
+
+  /// Phase 2 stops: a list of real camera names, capped at
+  /// [kBrainMaxPlanStops]. Every stop must resolve; one bad
+  /// stop drops the step for repair, never silently skipped.
+  cameraList,
+
+  /// Phase 2 driver-stated drive time in minutes,
+  /// [kBrainMinDriveMinutes]–[kBrainMaxDriveMinutes]. Only
+  /// when the driver actually stated one.
+  driveMinutes,
 }
 
 class BrainFieldSpec {
@@ -248,6 +288,80 @@ const List<BrainActionSpec> kBrainActionSpecs = [
     },
     summary: 'Risk at a camera, today or at a given hour (estimate).',
   ),
+  BrainActionSpec(
+    kind: BrainActionKind.planDeparture,
+    wire: 'plan_departure',
+    consequential: true,
+    fields: {
+      'destination': BrainFieldSpec(
+        BrainFieldType.destination,
+        required: true,
+        hint:
+            'a real camera name from the candidates/saved list, '
+            'or an existing watch-area (saved place) name; never '
+            'an invented place',
+      ),
+      'arrive_by_hour': BrainFieldSpec(
+        BrainFieldType.hour,
+        hint: '24-hour arrive-by time; omit if the driver gave none',
+      ),
+      'arrive_by_minute': BrainFieldSpec(BrainFieldType.minute),
+      'day': BrainFieldSpec(
+        BrainFieldType.day,
+        hint: '"today" or "tomorrow"; omit for the next occurrence',
+      ),
+      'stops': BrainFieldSpec(
+        BrainFieldType.cameraList,
+        hint:
+            'list of real camera names to pass on the way, '
+            'at most $kBrainMaxPlanStops, in order',
+      ),
+      'drive_minutes': BrainFieldSpec(
+        BrainFieldType.driveMinutes,
+        hint:
+            'only if the driver stated the drive time; '
+            'otherwise omit and the phone estimates it',
+      ),
+    },
+    summary:
+        'Plan a drive to a saved place/camera area: departure '
+        'time and camera approach from hourly estimates, then '
+        'confirm to set a departure alert. Redunator advises; '
+        'Maps navigates.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.setDepartureAlert,
+    wire: 'set_departure_alert',
+    consequential: true,
+    fields: {
+      'destination': BrainFieldSpec(
+        BrainFieldType.destination,
+        required: true,
+        hint:
+            'a real camera name from the candidates/saved list, '
+            'or an existing watch-area (saved place) name',
+      ),
+      'arrive_by_hour': BrainFieldSpec(BrainFieldType.hour),
+      'arrive_by_minute': BrainFieldSpec(BrainFieldType.minute),
+      'day': BrainFieldSpec(
+        BrainFieldType.day,
+        hint: '"today" or "tomorrow"; omit for the next occurrence',
+      ),
+      'stops': BrainFieldSpec(
+        BrainFieldType.cameraList,
+        hint:
+            'list of real camera names to pass on the way, '
+            'at most $kBrainMaxPlanStops, in order',
+      ),
+      'drive_minutes': BrainFieldSpec(
+        BrainFieldType.driveMinutes,
+        hint: 'only if the driver stated the drive time',
+      ),
+    },
+    summary:
+        'Set a departure alert for a drive; the departure time '
+        'is computed on the phone from hourly estimates.',
+  ),
 ];
 
 BrainActionSpec brainSpecFor(BrainActionKind kind) =>
@@ -258,6 +372,15 @@ BrainActionSpec? brainSpecForWire(String wire) {
     if (s.wire == wire) return s;
   }
   return null;
+}
+
+/// One validated intermediate stop (Phase 2): a real camera,
+/// canonical name, in the order the driver will pass it.
+class BrainStop {
+  const BrainStop({required this.cameraId, required this.cameraName});
+
+  final String cameraId;
+  final String cameraName;
 }
 
 /// One validated action. Camera references are already resolved
@@ -273,6 +396,13 @@ class BrainAction {
     this.minute,
     this.radiusM,
     this.day,
+    this.destinationCameraId,
+    this.destinationName,
+    this.destinationAreaName,
+    this.arriveByHour,
+    this.arriveByMinute,
+    this.stops = const [],
+    this.driveMinutes,
   });
 
   final BrainActionKind kind;
@@ -290,6 +420,30 @@ class BrainAction {
   /// 'today' | 'tomorrow' | null (next occurrence).
   final String? day;
 
+  /// Phase 2 destination, resolved: exactly one of
+  /// [destinationCameraId] (a real camera) or
+  /// [destinationAreaName] (an existing saved watch area) is
+  /// set on departure actions; [destinationName] is the
+  /// canonical spoken name either way.
+  final String? destinationCameraId;
+  final String? destinationName;
+  final String? destinationAreaName;
+
+  /// Phase 2 arrive-by time (24-hour), or null when the driver
+  /// gave none.
+  final int? arriveByHour;
+  final int? arriveByMinute;
+
+  /// Phase 2 intermediate stops, validated real cameras.
+  final List<BrainStop> stops;
+
+  /// Phase 2 driver-stated drive minutes, range-checked.
+  final int? driveMinutes;
+
+  bool get isDeparture =>
+      kind == BrainActionKind.planDeparture ||
+      kind == BrainActionKind.setDepartureAlert;
+
   BrainActionSpec get spec => brainSpecFor(kind);
   bool get consequential => spec.consequential;
 
@@ -302,6 +456,11 @@ class BrainAction {
     if (minute != null) 'minute': minute,
     if (radiusM != null) 'radius_m': radiusM,
     if (day != null) 'day': day,
+    if (destinationName != null) 'destination': destinationName,
+    if (arriveByHour != null) 'arrive_by_hour': arriveByHour,
+    if (arriveByMinute != null) 'arrive_by_minute': arriveByMinute,
+    if (stops.isNotEmpty) 'stops': [for (final stop in stops) stop.cameraName],
+    if (driveMinutes != null) 'drive_minutes': driveMinutes,
   };
 
   /// Deterministic spoken description for the plan readback and
@@ -333,8 +492,23 @@ class BrainAction {
         hour == null
             ? 'check the risk at $cam'
             : 'check the risk at $cam at ${spokenTime(hour!, 0)}',
+      BrainActionKind.planDeparture =>
+        'plan your drive to ${destinationName ?? 'that place'}'
+            '${_arriveByLabel()}${_stopsLabel()}',
+      BrainActionKind.setDepartureAlert =>
+        'set a departure alert for ${destinationName ?? 'that place'}'
+            '${_arriveByLabel()}${_stopsLabel()}',
     };
   }
+
+  String _arriveByLabel() => arriveByHour == null
+      ? ''
+      : ', arriving by ${spokenTime(arriveByHour!, arriveByMinute ?? 0)}'
+            '${day == null ? '' : ' $day'}';
+
+  String _stopsLabel() => stops.isEmpty
+      ? ''
+      : ', via ${stops.map((s) => s.cameraName).join(', then ')}';
 
   static String _radiusLabel(int radiusM) => radiusM >= 1000
       ? '${(radiusM / 1000).toStringAsFixed(radiusM % 1000 == 0 ? 0 : 1)} kilometres'
@@ -383,6 +557,7 @@ class BrainValidationContext {
     required this.cameras,
     required this.savedCameraIds,
     required this.watchAreaNames,
+    this.now,
   });
 
   /// The actual camera list (red-light + speed).
@@ -392,8 +567,15 @@ class BrainValidationContext {
   /// one of these).
   final Set<String> savedCameraIds;
 
-  /// Existing watch-area names (stop_watch must name one).
+  /// Existing watch-area names (stop_watch must name one;
+  /// a Phase 2 destination may name one as a saved place).
   final List<String> watchAreaNames;
+
+  /// Validation clock (Phase 2 past-time rejection). Injected
+  /// by the service/tests; defaults to the real clock.
+  final DateTime? now;
+
+  DateTime get effectiveNow => now ?? DateTime.now();
 }
 
 class BrainValidation {
@@ -539,6 +721,13 @@ BrainValidation validateBrainPlan(
   int? minute;
   int? radiusM;
   String? day;
+  String? destinationCameraId;
+  String? destinationName;
+  String? destinationAreaName;
+  int? arriveByHour;
+  int? arriveByMinute;
+  var stops = const <BrainStop>[];
+  int? driveMinutes;
 
   for (final entry in spec.fields.entries) {
     final field = entry.key;
@@ -557,7 +746,12 @@ BrainValidation validateBrainPlan(
         }
         final resolved = _resolveCamera(value, context);
         if (resolved == null) {
-          final near = matchCameras(value, context.cameras, limit: 1);
+          final near = matchCameras(
+            value,
+            context.cameras,
+            limit: 1,
+            floor: 0.2,
+          );
           final hint = near.isEmpty
               ? ''
               : ' (closest real camera: ${near.first.intersection})';
@@ -591,19 +785,27 @@ BrainValidation validateBrainPlan(
         if (h == null || h < 0 || h > 23) {
           return (
             null,
-            drop(label, 'hour must be a whole number from 0 to 23'),
+            drop(label, '"$field" must be a whole number from 0 to 23'),
           );
         }
-        hour = h;
+        if (field == 'arrive_by_hour') {
+          arriveByHour = h;
+        } else {
+          hour = h;
+        }
       case BrainFieldType.minute:
         final m = _asInt(value);
         if (m == null || m < 0 || m > 59) {
           return (
             null,
-            drop(label, 'minute must be a whole number from 0 to 59'),
+            drop(label, '"$field" must be a whole number from 0 to 59'),
           );
         }
-        minute = m;
+        if (field == 'arrive_by_minute') {
+          arriveByMinute = m;
+        } else {
+          minute = m;
+        }
       case BrainFieldType.radius:
         final r = _asInt(value);
         if (r == null || !kBrainRadiusOptionsM.contains(r)) {
@@ -622,6 +824,127 @@ BrainValidation validateBrainPlan(
           return (null, drop(label, 'day must be "today" or "tomorrow"'));
         }
         day = value.trim().toLowerCase();
+      case BrainFieldType.destination:
+        if (value is! String || value.trim().isEmpty) {
+          return (
+            null,
+            drop(label, '"destination" must be a camera or saved-area name'),
+          );
+        }
+        // A saved place (watch area) first when it matches
+        // exactly: the driver named their place, not the
+        // camera that happens to share its name. Then a real
+        // camera (exact / id / confident fuzzy, same rule as
+        // every camera field). Then a fuzzy area match.
+        final exactArea = _resolveAreaExact(value, context.watchAreaNames);
+        final resolvedCamera = exactArea == null
+            ? _resolveCamera(value, context)
+            : null;
+        final fuzzyArea =
+            exactArea == null &&
+                resolvedCamera == null &&
+                normalizeCameraName(value).split(' ').length >= 2
+            ? _resolveArea(value, context.watchAreaNames)
+            : null;
+        if (exactArea != null || fuzzyArea != null) {
+          destinationAreaName = exactArea ?? fuzzyArea;
+          destinationName = destinationAreaName;
+        } else if (resolvedCamera != null) {
+          destinationCameraId = resolvedCamera.cameraId;
+          destinationName = resolvedCamera.intersection;
+        } else {
+          // Unknown destination: dropped and reported with the
+          // closest real camera, never invented or guessed.
+          final near = matchCameras(
+            value,
+            context.cameras,
+            limit: 1,
+            floor: 0.2,
+          );
+          final hint = near.isEmpty
+              ? ''
+              : ' (closest real camera: ${near.first.intersection})';
+          final areas = context.watchAreaNames.isEmpty
+              ? ''
+              : '; saved areas are: ${context.watchAreaNames.join(', ')}';
+          return (
+            null,
+            drop(
+              label,
+              'no real camera or saved area matches '
+              '"${_sanitizeLabel(value)}"$hint$areas',
+            ),
+          );
+        }
+      case BrainFieldType.cameraList:
+        if (value is! List) {
+          return (null, drop(label, '"stops" must be a list of camera names'));
+        }
+        if (value.length > kBrainMaxPlanStops) {
+          return (
+            null,
+            drop(
+              label,
+              'at most $kBrainMaxPlanStops stops in one spoken plan; '
+              'it proposed ${value.length}',
+            ),
+          );
+        }
+        final resolvedStops = <BrainStop>[];
+        for (final entry in value) {
+          if (entry is! String || entry.trim().isEmpty) {
+            return (null, drop(label, 'every stop must be a camera name'));
+          }
+          final resolved = _resolveCamera(entry, context);
+          if (resolved == null) {
+            final near = matchCameras(
+              entry,
+              context.cameras,
+              limit: 1,
+              floor: 0.2,
+            );
+            final hint = near.isEmpty
+                ? ''
+                : ' (closest real camera: ${near.first.intersection})';
+            return (
+              null,
+              drop(
+                label,
+                'no real camera matches stop '
+                '"${_sanitizeLabel(entry)}"$hint',
+              ),
+            );
+          }
+          if (resolvedStops.any((s) => s.cameraId == resolved.cameraId)) {
+            return (
+              null,
+              drop(label, 'stop ${resolved.intersection} is listed twice'),
+            );
+          }
+          resolvedStops.add(
+            BrainStop(
+              cameraId: resolved.cameraId,
+              cameraName: resolved.intersection,
+            ),
+          );
+        }
+        stops = resolvedStops;
+      case BrainFieldType.driveMinutes:
+        final d = _asInt(value);
+        if (d == null ||
+            d < kBrainMinDriveMinutes ||
+            d > kBrainMaxDriveMinutes) {
+          return (
+            null,
+            drop(
+              label,
+              'drive_minutes must be a whole number from '
+              '$kBrainMinDriveMinutes to $kBrainMaxDriveMinutes, '
+              'and only when the driver stated it',
+            ),
+          );
+        }
+        driveMinutes = d;
     }
   }
 
@@ -630,6 +953,38 @@ BrainValidation validateBrainPlan(
       cameraId != null &&
       !context.savedCameraIds.contains(cameraId)) {
     return (null, drop(label, '$cameraName is not in your saved cameras'));
+  }
+  if (destinationCameraId != null &&
+      stops.any((s) => s.cameraId == destinationCameraId)) {
+    return (null, drop(label, 'the destination is also listed as a stop'));
+  }
+  // Phase 2 past-time rejection: an explicit "today" arrive-by
+  // that has already passed is invalid (dropped for repair),
+  // never silently moved. With no day given, a passed time
+  // means tomorrow — the executor resolves it and the spoken
+  // plan labels it tomorrow, so nothing is hidden.
+  if (arriveByHour != null && day == 'today') {
+    final now = context.effectiveNow;
+    final arriveBy = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      arriveByHour,
+      arriveByMinute ?? 0,
+    );
+    if (!arriveBy.isAfter(now)) {
+      return (
+        null,
+        drop(
+          label,
+          'arrive-by ${spokenTime(arriveByHour, arriveByMinute ?? 0)} '
+          'today is already past',
+        ),
+      );
+    }
+  }
+  if (arriveByMinute != null && arriveByHour == null) {
+    return (null, drop(label, '"arrive_by_minute" without "arrive_by_hour"'));
   }
 
   return (
@@ -642,6 +997,13 @@ BrainValidation validateBrainPlan(
       minute: minute,
       radiusM: radiusM,
       day: day,
+      destinationCameraId: destinationCameraId,
+      destinationName: destinationName,
+      destinationAreaName: destinationAreaName,
+      arriveByHour: arriveByHour,
+      arriveByMinute: arriveByMinute,
+      stops: stops,
+      driveMinutes: driveMinutes,
     ),
     null,
   );
@@ -681,6 +1043,18 @@ int? _asInt(dynamic value) {
   final margin = matches.length > 1 ? top.score - matches[1].score : 1.0;
   if (top.score >= kCameraMatchConfident && margin >= kCameraMatchMargin) {
     return (cameraId: top.cameraId, intersection: top.intersection);
+  }
+  return null;
+}
+
+/// Exact normalized watch-area match only (Phase 2 destination
+/// resolution prefers the driver's saved place over a camera
+/// sharing its name, but only on an exact match).
+String? _resolveAreaExact(String name, List<String> areaNames) {
+  final wanted = normalizeCameraName(name);
+  if (wanted.isEmpty) return null;
+  for (final area in areaNames) {
+    if (normalizeCameraName(area) == wanted) return area;
   }
   return null;
 }
@@ -740,4 +1114,7 @@ String _fieldTypeLabel(BrainFieldType type) => switch (type) {
   BrainFieldType.minute => 'integer 0-59',
   BrainFieldType.radius => 'integer metres',
   BrainFieldType.day => 'string',
+  BrainFieldType.destination => 'real camera or saved-area name',
+  BrainFieldType.cameraList => 'list of real camera names',
+  BrainFieldType.driveMinutes => 'integer minutes',
 };

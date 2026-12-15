@@ -368,7 +368,8 @@ Rules:
 - There are no actions for spending money, sending messages, sharing location, or deleting anything. Never propose them; they will be dropped.
 - Times are 24-hour integers. Hourly risk values are estimates; the app says so itself.
 - Prefer read-only actions (explain_risk, risk_at, safest_departure, read_digest, nearest_camera) for questions. Use consequential actions only when the driver asked to change, save, remove, watch, or be alerted.
-- For "why" questions use explain_risk; the app explains from the camera's real factors.''';
+- For "why" questions use explain_risk; the app explains from the camera's real factors.
+- For drive planning ("get me to X by 9", "plan my drive", stops on the way) use plan_departure; use set_departure_alert only when the driver asked for the alert itself. The destination must be a candidate/saved camera name or an existing watch-area name copied exactly — never invent a place, and never use "home"/"work" unless a watch area or saved camera is actually named that. Stops are real camera names only, at most $kBrainMaxPlanStops, in the order the driver will pass them. arrive_by_hour/minute are the 24-hour arrival time the driver stated (omit if none); day is "today"/"tomorrow" only when stated. drive_minutes only when the driver stated the drive time. Do NOT propose a departure time: the phone computes it deterministically from hourly estimates, closures, events, and weather, speaks the plan, and asks before setting the alert. Redunator advises departure and approach; Maps navigates — there is no navigation action.''';
 
 /// Talks to the user's OpenAI-compatible provider. Returns the
 /// brain's raw reply text; parsing and validation happen in

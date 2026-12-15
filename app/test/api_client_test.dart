@@ -250,6 +250,25 @@ void main() {
                 'adjustment_applied': false,
                 'adjustment_factor': 1.0,
                 'all_signals_stale': false,
+                // Phase 2 audit factors (closures/events/weather).
+                'closures_nearby': [
+                  {
+                    'closure': 'Full',
+                    'street': '239 S CANAL ST',
+                    'distance_m': 300,
+                  },
+                ],
+                'events_active': [
+                  {'name': 'Bulls game', 'venue': 'United Center'},
+                ],
+                'live_weather': {
+                  'precipitation_mm': 2.4,
+                  'snowfall_cm': 0.0,
+                  'wind_speed_kmh': 18.0,
+                },
+                'weather_factor': 1.05,
+                'event_surge_factor': 1.1,
+                'live_weather_multiplier': 1.05,
               },
               'estimate': true,
               'hourly': List.filled(24, 0.43),
@@ -267,6 +286,13 @@ void main() {
       expect(live.adjustmentFactor, 1.0);
       expect(live.estimate, isTrue);
       expect(live.hourly.length, 24);
+      // Phase 2 factors parse; adjustment still never applied.
+      expect(live.closuresNearby.single.label,
+          'full closure on 239 S CANAL ST');
+      expect(live.closuresNearby.single.distanceM, 300);
+      expect(live.eventsActive, ['Bulls game']);
+      expect(live.precipitationMm, 2.4);
+      expect(live.eventSurgeFactor, 1.1);
     });
 
     test('reportSpike posts camera_id and returns the report', () async {

@@ -21,6 +21,7 @@ import 'screens/ticket_feedback_screen.dart';
 import 'services/area_watch_service.dart';
 import 'services/brain_client.dart';
 import 'services/brain_executor.dart';
+import 'services/brain_planner.dart';
 import 'services/brain_service.dart';
 import 'services/auth_service.dart';
 import 'services/background_alerts.dart';
@@ -741,6 +742,41 @@ class _BrainHost implements BrainHost {
   @override
   Future<void> cancelOneOffAlert(int notificationId) =>
       notifications.cancelOneOffAlert(notificationId);
+
+  @override
+  Future<DepartureFactors> departureFactors(Intersection camera) async {
+    // Closure/event/weather context from the backend audit
+    // block, fetched with the CAMERA's public coordinates.
+    // The driver's GPS is never sent for planning; the drive
+    // estimate is computed on-device in the executor.
+    if (camera.latitude == null || camera.longitude == null) {
+      return const DepartureFactors(available: false);
+    }
+    final live = await data.client().getLiveRisk(
+      latitude: camera.latitude!,
+      longitude: camera.longitude!,
+      maxDistanceM: 500,
+    );
+    return DepartureFactors(
+      closures: live.closuresNearby,
+      events: live.eventsActive,
+      precipitationMm: live.allSignalsStale ? null : live.precipitationMm,
+      snowfallCm: live.allSignalsStale ? null : live.snowfallCm,
+      windKmh: live.allSignalsStale ? null : live.windKmh,
+      // Backend audit multipliers only; serving numbers are
+      // untouched (adjustment_applied stays false).
+      riskMultiplier: live.eventSurgeFactor * live.liveWeatherMultiplier,
+    );
+  }
+
+  @override
+  Future<int> scheduleDepartureAlert({
+    required String destinationName,
+    required DateTime when,
+  }) => notifications.scheduleDepartureAlert(
+    destinationName: destinationName,
+    when: when,
+  );
 
   @override
   Future<String> digestText() => data.digestText();

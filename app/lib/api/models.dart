@@ -361,6 +361,14 @@ class LiveRisk {
     required this.allSignalsStale,
     required this.estimate,
     required this.hourly,
+    this.closuresNearby = const [],
+    this.eventsActive = const [],
+    this.precipitationMm,
+    this.snowfallCm,
+    this.windKmh,
+    this.weatherFactor = 1.0,
+    this.eventSurgeFactor = 1.0,
+    this.liveWeatherMultiplier = 1.0,
   });
   final String cameraId;
   final String? intersection;
@@ -386,6 +394,20 @@ class LiveRisk {
   final bool allSignalsStale;
   final bool estimate; // always true
   final List<double> hourly; // float[24], sums to daily_prediction
+
+  // Audit-only context (Phase 2 departure planning reads these;
+  // they never change a served number — adjustmentApplied stays
+  // false). Closures: CDOT permits near the camera. Events:
+  // active nearby events from the backend feed. Weather: live
+  // values, null when no fresh signal.
+  final List<({String label, int distanceM})> closuresNearby;
+  final List<String> eventsActive;
+  final double? precipitationMm;
+  final double? snowfallCm;
+  final double? windKmh;
+  final double weatherFactor;
+  final double eventSurgeFactor;
+  final double liveWeatherMultiplier;
 
   factory LiveRisk.fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic> adj =
@@ -417,6 +439,38 @@ class LiveRisk {
       hourly: ((json['hourly'] as List?) ?? [])
           .map((e) => (e as num).toDouble())
           .toList(),
+      closuresNearby: ((adj['closures_nearby'] as List?) ?? [])
+          .whereType<Map>()
+          .map((c) {
+            final closure = (c['closure'] ?? '').toString().toLowerCase();
+            final street = (c['street'] ?? '').toString();
+            final label = [
+              if (closure.isNotEmpty) '$closure closure',
+              if (street.isNotEmpty) 'on $street',
+            ].join(' ');
+            return (
+              label: label.isEmpty ? 'a closure' : label,
+              distanceM: (c['distance_m'] as num? ?? 0).round(),
+            );
+          })
+          .toList(),
+      eventsActive: ((adj['events_active'] as List?) ?? [])
+          .whereType<Map>()
+          .map((e) => (e['name'] ?? '').toString())
+          .where((name) => name.isNotEmpty)
+          .toList(),
+      precipitationMm:
+          ((adj['live_weather'] as Map?)?['precipitation_mm'] as num?)
+              ?.toDouble(),
+      snowfallCm: ((adj['live_weather'] as Map?)?['snowfall_cm'] as num?)
+          ?.toDouble(),
+      windKmh:
+          ((adj['live_weather'] as Map?)?['wind_speed_kmh'] as num?)
+              ?.toDouble(),
+      weatherFactor: (adj['weather_factor'] as num? ?? 1).toDouble(),
+      eventSurgeFactor: (adj['event_surge_factor'] as num? ?? 1).toDouble(),
+      liveWeatherMultiplier:
+          (adj['live_weather_multiplier'] as num? ?? 1).toDouble(),
     );
   }
 }

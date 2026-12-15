@@ -509,6 +509,7 @@ List<CameraMatch> matchCameras(
   String query,
   Iterable<({String cameraId, String intersection})> cameras, {
   int limit = 3,
+  double floor = kCameraMatchFloor,
 }) {
   final qTokens = normalizeCameraName(query)
       .split(' ')
@@ -538,7 +539,7 @@ List<CameraMatch> matchCameras(
     if (nTokens.length > qTokens.length) {
       score *= 1 - 0.06 * (nTokens.length - qTokens.length);
     }
-    if (score >= kCameraMatchFloor) {
+    if (score >= floor) {
       matches.add(
         CameraMatch(
           cameraId: cam.cameraId,
@@ -617,6 +618,20 @@ bool isExplicitBrainRequest(List<String> tokens) {
     ['how', 'can', 'i'],
     ['how', 'do', 'i'],
     ['keep', 'an', 'eye'],
+    // Phase 2 departure planning forms. Verb-led and distinct
+    // from every canonical deterministic phrase: "safest time
+    // to leave" / "when should i leave" / "best time to leave"
+    // stay deterministic (pinned by tests) — none of these
+    // lead-ins match them.
+    ['get', 'me', 'to'],
+    ['take', 'me', 'to'],
+    ['drive', 'me', 'to'],
+    ['plan', 'my', 'drive'],
+    ['when', 'do', 'i', 'need', 'to', 'leave'],
+    ['what', 'time', 'do', 'i', 'need', 'to', 'leave'],
+    ['when', 'should', 'i', 'head'],
+    ['set', 'a', 'departure'],
+    ['departure', 'alert'],
   ];
   if (leadIns.any(startsWith)) return true;
   // "can you save...", "could you watch...", "I want you to
@@ -638,6 +653,7 @@ bool isExplicitBrainRequest(List<String> tokens) {
     'stop',
     'change',
     'move',
+    'drive',
   };
   if (tokens.length > 2 &&
       (startsWith(['can', 'you']) || startsWith(['could', 'you'])) &&
@@ -659,7 +675,15 @@ bool isExplicitBrainRequest(List<String> tokens) {
   }
   return containsPhrase(['plan', 'my']) ||
       containsPhrase(['watch', 'for']) ||
-      containsPhrase(['keep', 'an', 'eye', 'on']);
+      containsPhrase(['keep', 'an', 'eye', 'on']) ||
+      // Phase 2: "...arrive by 9", "i need to leave by 8",
+      // "leave for work by 9", "set a departure alert".
+      // None of these phrases occur in a canonical
+      // deterministic command.
+      containsPhrase(['arrive', 'by']) ||
+      containsPhrase(['need', 'to', 'leave']) ||
+      containsPhrase(['leave', 'for']) ||
+      containsPhrase(['departure', 'alert']);
 }
 
 /// Spoken guidance for an unrecognized command. Short, driving-safe.
@@ -668,7 +692,8 @@ const String kVoiceHelpText =
     'Safest time to leave. Read my digest. Report a ticket. '
     'Undo that. Repeat that. Or stop. '
     'With the brain set up, you can also ask me to plan, '
-    'like: plan my morning.';
+    'like: plan my morning, or get me to State and 79th by 9. '
+    'I advise departure and approach; Maps does the navigation.';
 
 const String kVoiceUnknownText =
     'I did not catch a command. Say help to hear what you can say.';

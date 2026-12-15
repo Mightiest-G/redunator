@@ -26,6 +26,7 @@ import 'package:redunator/services/background_alerts.dart';
 import 'package:redunator/services/brain_action.dart';
 import 'package:redunator/services/brain_client.dart';
 import 'package:redunator/services/brain_executor.dart';
+import 'package:redunator/services/brain_planner.dart';
 import 'package:redunator/services/brain_service.dart';
 import 'package:redunator/services/morning_digest.dart';
 import 'package:redunator/services/proximity_service.dart';
@@ -77,7 +78,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('vocabulary', () {
-    test('exactly the Phase 1 actions, no spend/send/share/delete', () {
+    test('exactly the Phase 1+2 actions, no spend/send/share/delete', () {
       final wires = kBrainActionSpecs.map((s) => s.wire).toSet();
       expect(wires, {
         'set_digest_time',
@@ -92,6 +93,8 @@ void main() {
         'read_digest',
         'nearest_camera',
         'risk_at',
+        'plan_departure',
+        'set_departure_alert',
       });
       for (final banned in [
         'spend',
@@ -120,6 +123,8 @@ void main() {
         'watch_area',
         'stop_watch',
         'report_ticket',
+        'plan_departure',
+        'set_departure_alert',
       ]) {
         expect(consequential(wire), isTrue, reason: wire);
       }
@@ -1081,6 +1086,23 @@ class _FakeHost implements BrainHost {
   @override
   Future<void> cancelOneOffAlert(int notificationId) async =>
       cancelledAlerts.add(notificationId);
+
+  final List<({int id, String destinationName, DateTime when})>
+  departureAlerts = [];
+
+  @override
+  Future<DepartureFactors> departureFactors(Intersection camera) async =>
+      const DepartureFactors();
+
+  @override
+  Future<int> scheduleDepartureAlert({
+    required String destinationName,
+    required DateTime when,
+  }) async {
+    final id = _nextAlertId++;
+    departureAlerts.add((id: id, destinationName: destinationName, when: when));
+    return id;
+  }
 
   @override
   Future<String> digestText() async => 'Your digest. STATE AND 79TH high.';

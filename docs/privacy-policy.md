@@ -97,7 +97,8 @@ Voice commands are an Exclusive feature, off until you use them:
 
 Exclusive users can optionally set up an "AI brain" for planning
 and explaining by voice ("plan my morning", "why is State and
-79th high", "watch Columbus and Illinois"). It is **off by
+79th high", "watch Columbus and Illinois", "get me to State and
+79th by 9"). It is **off by
 default** and uses **your own** AI provider account: you pick the
 provider, paste your own API key in Settings, and pay that
 provider directly. Redunator ships no key, runs no brain server,
@@ -121,9 +122,20 @@ risk at, digest) never use the brain and stay on-device.
   location history, your device ID, ticket reports, contacts, or
   anything from other apps. The nearest-camera answer is computed
   on the phone; the brain only asks for it.
+- **Departure planning** ("get me to … by 9") is computed on
+  your phone from hourly risk estimates. To check closures,
+  events, and weather near the destination, the app asks the
+  Redunator server about that **camera** using the camera's own
+  public intersection coordinates — never your GPS position,
+  which is used only on the phone for a rough drive-time
+  estimate and is not sent to the server or your provider for
+  planning. The computed plan is spoken to you and is never sent
+  to your provider. Redunator advises departure and approach;
+  your maps app does the navigation.
 - **What the brain can do:** it only *proposes* actions from a
   fixed list (save/remove a camera, set an alert, watch an area,
-  change the digest time, explain risk, and similar). Every
+  change the digest time, explain risk, plan a departure, and
+  similar). Every
   proposal is checked on the phone against the real camera list;
   invalid actions are dropped and reported to you. Changes need
   your spoken "yes" first, every executed action is logged on the

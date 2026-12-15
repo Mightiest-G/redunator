@@ -1,4 +1,5 @@
-// Redunator AI brain, Phase 1: executor, action log, and undo.
+// Redunator AI brain, Phase 1 + Phase 2 planning: executor,
+// action log, and undo.
 //
 // The executor maps VALIDATED actions (brain_action.dart) onto
 // the app's existing services through the [BrainHost] seam —
@@ -19,6 +20,7 @@ import '../api/models.dart';
 import '../api/routing.dart';
 import 'area_watch_service.dart';
 import 'brain_action.dart';
+import 'brain_planner.dart';
 import 'route_risk.dart';
 import 'saved_service.dart';
 
@@ -53,6 +55,20 @@ abstract class BrainHost {
     required DateTime when,
   });
   Future<void> cancelOneOffAlert(int notificationId);
+
+  /// Phase 2: closure/event/weather factors near a camera,
+  /// from the backend /live/risk audit block, fetched with the
+  /// CAMERA's public coordinates — never the driver's GPS.
+  /// Throws on failure; the executor plans without factors and
+  /// says so.
+  Future<DepartureFactors> departureFactors(Intersection camera);
+
+  /// Phase 2: schedules the departure reminder notification;
+  /// returns its id (undo cancels it via [cancelOneOffAlert]).
+  Future<int> scheduleDepartureAlert({
+    required String destinationName,
+    required DateTime when,
+  });
   Future<String> digestText();
   void openTicketReport();
 }
@@ -211,12 +227,19 @@ class BrainExecutor {
   /// Stops at the first failure and reports it plainly with how
   /// many steps completed (Cocoonance plan rule). Returns the
   /// spoken lines to say, in order.
-  Future<List<String>> executePlan(List<BrainAction> actions) async {
+  Future<List<String>> executePlan(
+    List<BrainAction> actions, {
+    Map<int, DeparturePlan> departurePlans = const {},
+  }) async {
     final spoken = <String>[];
     for (var i = 0; i < actions.length; i++) {
       final action = actions[i];
       try {
-        final result = await executeOne(action);
+        final result = await executeOne(
+          action,
+          departurePlan: departurePlans[i],
+          planAlreadySpoken: departurePlans.containsKey(i),
+        );
         await log.append(
           BrainLogEntry(
             id: '${_now().millisecondsSinceEpoch}-${_sequence++}',
@@ -243,7 +266,11 @@ class BrainExecutor {
   /// Executes one validated action. Throws on failure; the
   /// caller reports it. Read-only actions carry an honest
   /// "nothing to undo" reason.
-  Future<BrainExecution> executeOne(BrainAction action) async {
+  Future<BrainExecution> executeOne(
+    BrainAction action, {
+    DeparturePlan? departurePlan,
+    bool planAlreadySpoken = false,
+  }) async {
     switch (action.kind) {
       case BrainActionKind.setDigestTime:
         final prior = host.digestTime();
@@ -401,7 +428,210 @@ class BrainExecutor {
           spoken: await _riskAt(action),
           undoUnavailableReason: 'that was a read-only answer',
         );
+      case BrainActionKind.planDeparture:
+      case BrainActionKind.setDepartureAlert:
+        // Confirmed execution: set the departure alert at the
+        // deterministically computed departure time. The plan
+        // itself was already spoken in the readback preview
+        // (brain_service.dart) when one was computed there;
+        // without a preview, speak it now before the alert
+        // line. Undo cancels the alert.
+        final plan = departurePlan ?? await computeDeparturePlanFor(action);
+        final now = _now();
+        final alertAt =
+            plan.departAt.isAfter(now.add(const Duration(minutes: 1)))
+            ? plan.departAt
+            : now.add(const Duration(minutes: 1));
+        final id = await host.scheduleDepartureAlert(
+          destinationName: plan.destinationName,
+          when: alertAt,
+        );
+        final alertLine = plan.leaveNow
+            ? 'Departure alert set for ${plan.destinationName}: '
+                  'leave now. Say undo that to cancel it.'
+            : 'Departure alert set for ${plan.destinationName}. '
+                  'I will remind you at '
+                  '${spokenTime(alertAt.hour, alertAt.minute)}'
+                  '${_dayLabel(alertAt)}. Say undo that to cancel it.';
+        return BrainExecution(
+          spoken: planAlreadySpoken
+              ? alertLine
+              : '${plan.spoken(now)} $alertLine',
+          undo: {'op': 'cancel_alert', 'notification_id': id},
+        );
     }
+  }
+
+  /// Phase 2 preview: computes the departure plan for a
+  /// validated departure action from real app data, WITHOUT
+  /// setting anything. brain_service.dart speaks this in the
+  /// readback; the alert is only set after spoken confirmation
+  /// (or not at all, on refusal — the plan was still heard).
+  Future<DeparturePlan> computeDeparturePlanFor(BrainAction action) async {
+    final now = _now();
+    final cameras = await host.cameras();
+    Intersection byId(String id) => cameras.firstWhere(
+      (c) => c.cameraId == id,
+      orElse: () => throw StateError('camera $id no longer exists'),
+    );
+
+    // Destination cameras: the named camera, or the cameras
+    // around the saved area (within its radius, hottest
+    // typical first, at most 3; nearest one if the area has
+    // none inside it).
+    final destinationCameras = <Intersection>[];
+    double? destinationLat;
+    double? destinationLng;
+    if (action.destinationCameraId != null) {
+      final camera = byId(action.destinationCameraId!);
+      destinationCameras.add(camera);
+      destinationLat = camera.latitude;
+      destinationLng = camera.longitude;
+    } else {
+      final areas = host
+          .watchAreas()
+          .where((a) => a.name == action.destinationAreaName)
+          .toList();
+      if (areas.isEmpty) {
+        throw StateError('saved area no longer exists');
+      }
+      final area = areas.first;
+      destinationLat = area.latitude;
+      destinationLng = area.longitude;
+      final centre = LatLngPoint(area.latitude, area.longitude);
+      final withDistance = <({Intersection camera, double distanceM})>[
+        for (final camera in cameras)
+          if (camera.latitude != null && camera.longitude != null)
+            (
+              camera: camera,
+              distanceM: RouteService.distanceM(
+                centre,
+                LatLngPoint(camera.latitude!, camera.longitude!),
+              ),
+            ),
+      ]..sort((a, b) => a.distanceM.compareTo(b.distanceM));
+      final inside =
+          withDistance.where((e) => e.distanceM <= area.radiusM).toList()..sort(
+            (a, b) => _typicalPred(b.camera).compareTo(_typicalPred(a.camera)),
+          );
+      if (inside.isNotEmpty) {
+        destinationCameras.addAll(inside.take(3).map((e) => e.camera));
+      } else if (withDistance.isNotEmpty) {
+        destinationCameras.add(withDistance.first.camera);
+      }
+    }
+    if (destinationCameras.isEmpty) {
+      throw StateError('no cameras for that destination');
+    }
+
+    final ordered = <Intersection>[
+      for (final stop in action.stops) byId(stop.cameraId),
+      ...destinationCameras,
+    ];
+    final planCameras = <PlanCamera>[];
+    for (final camera in ordered) {
+      planCameras.add(await _planCamera(camera));
+    }
+
+    // Drive time: driver's stated figure wins; else a rough
+    // on-device distance estimate (position never leaves the
+    // phone); else a stated assumption. +10 minutes per stop.
+    final int driveMinutes;
+    final DriveTimeSource driveSource;
+    if (action.driveMinutes != null) {
+      driveMinutes = action.driveMinutes!;
+      driveSource = DriveTimeSource.driverStated;
+    } else {
+      final position = await host.position();
+      if (position != null &&
+          destinationLat != null &&
+          destinationLng != null) {
+        final straightM = RouteService.distanceM(
+          LatLngPoint(position.latitude, position.longitude),
+          LatLngPoint(destinationLat, destinationLng),
+        );
+        // Road factor 1.3, 30 km/h city average, rounded to
+        // the nearest 5 minutes, clamped to a sane drive.
+        final minutes =
+            (straightM * 1.3 / 1000 / 30 * 60) + action.stops.length * 10;
+        driveMinutes = ((minutes / 5).round() * 5).clamp(10, 180);
+        driveSource = DriveTimeSource.distanceEstimate;
+      } else {
+        driveMinutes = 30 + action.stops.length * 10;
+        driveSource = DriveTimeSource.assumed;
+      }
+    }
+
+    return computeDeparturePlan(
+      now: now,
+      destinationName: action.destinationName ?? 'that place',
+      stopNames: [for (final stop in action.stops) stop.cameraName],
+      camerasInOrder: planCameras,
+      arriveBy: _arriveBy(action, now),
+      driveMinutes: driveMinutes,
+      driveSource: driveSource,
+    );
+  }
+
+  double _typicalPred(Intersection camera) =>
+      _isWeekend ? camera.typicalWeekendPred : camera.typicalWeekdayPred;
+
+  Future<PlanCamera> _planCamera(Intersection camera) async {
+    var hourly = const <double>[];
+    var flat = false;
+    if (camera.isSpeed) {
+      // Speed cameras have observed typicals, no hourly curve.
+      flat = true;
+    } else {
+      try {
+        final prediction = await host.predict(camera.cameraId);
+        hourly = [
+          for (var h = 0; h < 24; h++)
+            prediction.hourEntry(h)?.predictedViolations ?? 0,
+        ];
+        if (prediction.hourly.isEmpty) flat = true;
+      } catch (_) {
+        flat = true;
+      }
+    }
+    if (flat) {
+      final perHour = _typicalPred(camera) / 24;
+      hourly = List<double>.filled(24, perHour);
+    }
+    DepartureFactors factors;
+    try {
+      factors = await host.departureFactors(camera);
+    } catch (_) {
+      factors = const DepartureFactors(available: false);
+    }
+    return PlanCamera(
+      cameraId: camera.cameraId,
+      name: camera.intersection,
+      hourly: hourly,
+      factors: factors,
+      hourlyIsFlatTypical: flat,
+    );
+  }
+
+  /// Arrive-by resolution, mirroring the validator: explicit
+  /// today/tomorrow as given; no day + time already passed
+  /// today means tomorrow (labelled in the spoken plan).
+  DateTime? _arriveBy(BrainAction action, DateTime now) {
+    final hour = action.arriveByHour;
+    if (hour == null) return null;
+    var when = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      hour,
+      action.arriveByMinute ?? 0,
+    );
+    if (action.day == 'tomorrow') {
+      when = when.add(const Duration(days: 1));
+    } else if (action.day == null && !when.isAfter(now)) {
+      when = when.add(const Duration(days: 1));
+    }
+    return when;
   }
 
   /// "Undo that": restores the prior state of the latest
