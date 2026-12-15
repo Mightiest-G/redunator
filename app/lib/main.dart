@@ -10,6 +10,7 @@ import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api/client.dart';
+import 'api/models.dart';
 import 'config.dart';
 import 'screens/map_screen.dart';
 import 'screens/query_screen.dart';
@@ -29,7 +30,9 @@ import 'services/settings_service.dart';
 import 'services/sound_service.dart';
 import 'services/spoken_alert_service.dart';
 import 'services/subscription_service.dart';
+import 'services/route_risk.dart';
 import 'services/update_service.dart';
+import 'services/voice_command_service.dart';
 import 'services/widget_service.dart';
 
 void main() async {
@@ -104,6 +107,7 @@ class _HomePageState extends State<_HomePage> {
   late final MorningDigestService _digest;
   late final AreaWatchService _areaWatch;
   late final SpokenAlertService _spoken;
+  late final VoiceCommandService _voice;
   late final WidgetService _widgetService;
   SubscriptionService? _subscription;
   SavedService? _saved;
@@ -123,6 +127,26 @@ class _HomePageState extends State<_HomePage> {
     _areaWatch = AreaWatchService();
     unawaited(_areaWatch.load());
     _spoken = SpokenAlertService(enabled: widget.settings.spokenAlertsEnabled);
+    // Voice commands (Exclusive): tap-to-talk + "hey Reduna" wake
+    // word, on-device only. Tier + toggles synced in build/_syncVoice.
+    _voice = VoiceCommandService(
+      engine: PlatformVoiceInputEngine(),
+      tts: FlutterTtsEngine(),
+      data: _VoiceDataSource(
+        client: () => _client!,
+        savedList: () => _saved?.saved ?? const [],
+        proximity: _proximity,
+      ),
+      onReportTicket: () {
+        final client = _client;
+        if (client == null || !mounted) return;
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TicketFeedbackScreen(client: client),
+          ),
+        );
+      },
+    );
     _widgetService = WidgetService();
     // Subscriptions: load cached tier, subscribe to the purchase
     // stream and query the store for the subscription products.
@@ -133,6 +157,7 @@ class _HomePageState extends State<_HomePage> {
     // is scheduled; when it flips off, both are cancelled. Exclusive
     // adds the weekly digest and the home-screen widget.
     _subscription!.addListener(_syncProFeatures);
+    _subscription!.addListener(_syncVoice);
     // Saved intersections (tiered: Free 3 / Pro 10 / Exclusive
     // unlimited): local list + server mirror.
     _saved = SavedService(client: _client);
@@ -239,6 +264,19 @@ class _HomePageState extends State<_HomePage> {
     } catch (_) {}
   }
 
+  /// Voice commands follow tier + Settings toggles: Exclusive and
+  /// the voice toggle enable tap-to-talk; the wake-word foreground
+  /// service runs only while its opt-in toggle is also on.
+  Future<void> _syncVoice() async {
+    final sub = _subscription;
+    if (sub == null) return;
+    _voice.enabled = sub.isExclusive && widget.settings.voiceCommandsEnabled;
+    final wantWake = _voice.enabled && widget.settings.wakeWordEnabled;
+    if (wantWake != _voice.wakeEnabled) {
+      await _voice.setWakeEnabled(wantWake);
+    }
+  }
+
   void _onSavedChanged() {
     final client = _client;
     final sub = _subscription;
@@ -317,12 +355,15 @@ class _HomePageState extends State<_HomePage> {
       // The digest was scheduled against the old client; re-sync it
       // (and the background task) with the new one.
       unawaited(_syncProFeatures());
+      unawaited(_syncVoice());
     });
   }
 
   @override
   void dispose() {
     _subscription?.removeListener(_syncProFeatures);
+    _subscription?.removeListener(_syncVoice);
+    _voice.dispose();
     _saved?.removeListener(_onSavedChanged);
     _areaWatch.removeListener(_onWatchAreasChanged);
     _proximity.dispose();
@@ -384,6 +425,7 @@ class _HomePageState extends State<_HomePage> {
         saved: _saved!,
         areaWatch: _areaWatch,
         spoken: _spoken,
+        voice: _voice,
         widgetService: _widgetService,
         onSettingsChanged: _onSettingsChanged,
       ),
@@ -414,6 +456,38 @@ class _HomePageState extends State<_HomePage> {
         ],
       ),
       body: IndexedStack(index: _tab, children: screens),
+      // Tap-to-talk (Exclusive voice commands): prominent mic
+      // button on every tab. While listening it pulses via the
+      // phase icon; while speaking a tap cuts the speech
+      // (barge-in). Screen-reader labelled; voice is an addition,
+      // never the only path.
+      floatingActionButton: AnimatedBuilder(
+        animation: _voice,
+        builder: (context, _) {
+          final phase = _voice.phase;
+          final listening =
+              phase == VoicePhase.listening || phase == VoicePhase.confirming;
+          return Semantics(
+            button: true,
+            label: listening
+                ? 'Listening. Tap to cancel voice command.'
+                : phase == VoicePhase.speaking
+                ? 'Speaking. Tap to stop.'
+                : 'Tap to talk. Voice command.',
+            child: FloatingActionButton.large(
+              onPressed: () => unawaited(_voice.tapToTalk()),
+              tooltip: 'Tap to talk',
+              child: Icon(
+                listening
+                    ? Icons.mic
+                    : phase == VoicePhase.speaking
+                    ? Icons.stop
+                    : Icons.mic_none,
+              ),
+            ),
+          );
+        },
+      ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _tab,
         type: BottomNavigationBarType.fixed,
@@ -433,5 +507,92 @@ class _HomePageState extends State<_HomePage> {
         ],
       ),
     );
+  }
+}
+
+/// Production data for voice commands: backend client (rebuilt on
+/// settings change, hence the getter), saved intersections, and
+/// the proximity service's location. Digest text reuses the same
+/// builder the 07:00 notification uses, spoken instead of posted.
+class _VoiceDataSource implements VoiceDataSource {
+  _VoiceDataSource({
+    required this.client,
+    required this.savedList,
+    required this.proximity,
+  });
+
+  final RedunatorApiClient Function() client;
+  final List<SavedIntersection> Function() savedList;
+  final ProximityService proximity;
+
+  List<Intersection>? _cameraCache;
+  DateTime? _cameraCacheAt;
+
+  @override
+  Future<List<Intersection>> cameras() async {
+    final at = _cameraCacheAt;
+    if (_cameraCache != null &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 10)) {
+      return _cameraCache!;
+    }
+    final redLight = await client().getIntersections(limit: 400);
+    var speed = const <Intersection>[];
+    try {
+      speed = await client().getSpeedCameras(limit: 400);
+    } catch (_) {
+      // Red-light list alone still answers; speed is additive.
+    }
+    _cameraCache = [...redLight, ...speed];
+    _cameraCacheAt = DateTime.now();
+    return _cameraCache!;
+  }
+
+  @override
+  Future<Prediction> predict(String cameraId) =>
+      client().predictRisk(cameraId: cameraId);
+
+  @override
+  Future<({double latitude, double longitude})?> position() async {
+    final pos = await proximity.currentPosition();
+    if (pos == null) return null;
+    return (latitude: pos.latitude, longitude: pos.longitude);
+  }
+
+  @override
+  List<SavedIntersection> saved() => savedList();
+
+  @override
+  Future<String> digestText() async {
+    final list = savedList();
+    if (list.isEmpty) return buildNoSavedDigestText();
+    final batch = await client().predictRiskBatch(
+      list.map((s) => {'camera_id': s.cameraId}).toList(),
+    );
+    final preds = {for (final p in batch.results) p.cameraId: p};
+    final rows = <DigestRow>[];
+    for (final s in list) {
+      final p = preds[s.cameraId];
+      if (p == null) continue;
+      rows.add(
+        DigestRow(
+          name: s.intersection,
+          dailyPrediction: p.dailyPrediction,
+          band: p.riskLevel,
+          isSpike: false,
+        ),
+      );
+    }
+    if (rows.isEmpty) return fallbackDigestText();
+    final safest = safestDepartureHour(
+      predictions: preds,
+      cameraIds: list.map((s) => s.cameraId).toList(),
+      currentHour: DateTime.now().hour,
+    );
+    final body = buildDigestText(
+      rows: rows,
+      safest: safest,
+    ).replaceAll('/day', ' tickets a day').replaceAll('\n', '. ');
+    return 'Your digest. $body';
   }
 }

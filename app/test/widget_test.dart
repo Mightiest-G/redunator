@@ -24,6 +24,7 @@ import 'package:redunator/services/settings_service.dart';
 import 'package:redunator/services/area_watch_service.dart';
 import 'package:redunator/services/sound_service.dart';
 import 'package:redunator/services/spoken_alert_service.dart';
+import 'package:redunator/services/voice_command_service.dart';
 import 'package:redunator/services/widget_service.dart';
 import 'package:redunator/services/subscription_service.dart';
 import 'package:redunator/widgets/hourly_chart.dart';
@@ -31,12 +32,11 @@ import 'package:redunator/widgets/missing_key_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('Missing-key explanation names the fix, not a blank map',
-      (tester) async {
+  testWidgets('Missing-key explanation names the fix, not a blank map', (
+    tester,
+  ) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: MissingKeyView()),
-      ),
+      const MaterialApp(home: Scaffold(body: MissingKeyView())),
     );
     await tester.pump();
     expect(find.text('Google Maps API key missing'), findsOneWidget);
@@ -47,8 +47,9 @@ void main() {
     expect(find.textContaining('GOOGLE_MAPS_API_KEY'), findsOneWidget);
   });
 
-  testWidgets('HourlyChart renders bands and the estimate label',
-      (tester) async {
+  testWidgets('HourlyChart renders bands and the estimate label', (
+    tester,
+  ) async {
     final hourly = List.generate(
       24,
       (h) => HourlyEntry(
@@ -95,6 +96,7 @@ void main() {
             saved: SavedService(),
             areaWatch: AreaWatchService(),
             spoken: SpokenAlertService(),
+            voice: VoiceCommandService.inert(),
             widgetService: WidgetService(),
             onSettingsChanged: () {},
           ),

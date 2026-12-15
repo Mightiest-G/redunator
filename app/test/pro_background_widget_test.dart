@@ -16,6 +16,7 @@ import 'package:redunator/services/saved_service.dart';
 import 'package:redunator/services/settings_service.dart';
 import 'package:redunator/services/sound_service.dart';
 import 'package:redunator/services/spoken_alert_service.dart';
+import 'package:redunator/services/voice_command_service.dart';
 import 'package:redunator/services/widget_service.dart';
 import 'package:redunator/services/subscription_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -52,7 +53,7 @@ Future<void> _pumpSettings(
   WidgetTester tester, {
   required SubscriptionService subscription,
 }) async {
-  tester.view.physicalSize = const Size(800, 6000);
+  tester.view.physicalSize = const Size(800, 9000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -74,6 +75,7 @@ Future<void> _pumpSettings(
           saved: SavedService(),
           areaWatch: AreaWatchService(),
           spoken: SpokenAlertService(),
+          voice: VoiceCommandService.inert(),
           widgetService: WidgetService(),
           onSettingsChanged: () {},
         ),
@@ -90,8 +92,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('Settings shows the background perks upsell to free users',
-      (tester) async {
+  testWidgets('Settings shows the background perks upsell to free users', (
+    tester,
+  ) async {
     await _pumpSettings(tester, subscription: SubscriptionService());
     expect(find.text('Background alerts'), findsWidgets);
     expect(
@@ -99,22 +102,19 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Morning digest'), findsWidgets);
-    expect(
-      find.textContaining('daily 07:00 summary'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('daily 07:00 summary'), findsOneWidget);
     // Free users get no toggles for these perks.
-    expect(find.widgetWithText(SwitchListTile, 'Background alerts'),
-        findsNothing);
     expect(
-      find.widgetWithText(SwitchListTile, 'Morning digest'),
+      find.widgetWithText(SwitchListTile, 'Background alerts'),
       findsNothing,
     );
+    expect(find.widgetWithText(SwitchListTile, 'Morning digest'), findsNothing);
     expect(find.text('Send test digest now'), findsNothing);
   });
 
-  testWidgets('Settings shows the background perks toggles when Pro',
-      (tester) async {
+  testWidgets('Settings shows the background perks toggles when Pro', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'is_pro': true});
     final sub = await _proSubscription();
     addTearDown(sub.dispose);
@@ -128,10 +128,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Send test digest now'), findsOneWidget);
-    expect(
-      find.text('Enable notifications & location'),
-      findsOneWidget,
-    );
+    expect(find.text('Enable notifications & location'), findsOneWidget);
     expect(find.text('Pro is active'), findsOneWidget);
   });
 }

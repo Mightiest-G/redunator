@@ -18,11 +18,12 @@ class AppSettings extends ChangeNotifier {
   static const String _kUnits = 'units';
   static const String _kThemeMode = 'theme_mode';
   static const String _kSoundEnabled = 'sound_enabled';
-  static const String _kBackgroundAlertsEnabled =
-      'background_alerts_enabled';
+  static const String _kBackgroundAlertsEnabled = 'background_alerts_enabled';
   static const String _kMorningDigestEnabled = 'morning_digest_enabled';
   static const String _kSpokenAlertsEnabled = 'spoken_alerts_enabled';
   static const String _kWeeklyDigestEnabled = 'weekly_digest_enabled';
+  static const String _kVoiceCommandsEnabled = 'voice_commands_enabled';
+  static const String _kWakeWordEnabled = 'wake_word_enabled';
   // Same keys morning_digest.dart reads from the background isolate.
   static const String _kDigestHour = 'morning_digest_hour';
   static const String _kDigestMinute = 'morning_digest_minute';
@@ -81,6 +82,16 @@ class AppSettings extends ChangeNotifier {
   int digestHour = 7;
   int digestMinute = 0;
 
+  /// Voice commands (Exclusive): tap-to-talk + spoken answers,
+  /// on-device recognition only. Default ON for Exclusive users;
+  /// the mic button still asks permission at first use.
+  bool voiceCommandsEnabled = true;
+
+  /// Wake word "hey Reduna" (Exclusive): opt-in foreground-service
+  /// listening. Default OFF — it costs battery and holds the mic
+  /// while on, so the driver turns it on knowingly in Settings.
+  bool wakeWordEnabled = false;
+
   String get digestTimeLabel =>
       '${digestHour.toString().padLeft(2, '0')}:'
       '${digestMinute.toString().padLeft(2, '0')}';
@@ -106,12 +117,11 @@ class AppSettings extends ChangeNotifier {
     s.soundEnabled = prefs.getBool(_kSoundEnabled) ?? true;
     s.backgroundAlertsEnabled =
         prefs.getBool(_kBackgroundAlertsEnabled) ?? true;
-    s.morningDigestEnabled =
-        prefs.getBool(_kMorningDigestEnabled) ?? true;
-    s.spokenAlertsEnabled =
-        prefs.getBool(_kSpokenAlertsEnabled) ?? true;
-    s.weeklyDigestEnabled =
-        prefs.getBool(_kWeeklyDigestEnabled) ?? true;
+    s.morningDigestEnabled = prefs.getBool(_kMorningDigestEnabled) ?? true;
+    s.spokenAlertsEnabled = prefs.getBool(_kSpokenAlertsEnabled) ?? true;
+    s.weeklyDigestEnabled = prefs.getBool(_kWeeklyDigestEnabled) ?? true;
+    s.voiceCommandsEnabled = prefs.getBool(_kVoiceCommandsEnabled) ?? true;
+    s.wakeWordEnabled = prefs.getBool(_kWakeWordEnabled) ?? false;
     final dh = prefs.getInt(_kDigestHour);
     final dm = prefs.getInt(_kDigestMinute);
     s.digestHour = (dh != null && dh >= 0 && dh <= 23) ? dh : 7;
@@ -135,6 +145,8 @@ class AppSettings extends ChangeNotifier {
     bool weeklyDigestEnabled = true,
     int digestHour = 7,
     int digestMinute = 0,
+    bool voiceCommandsEnabled = true,
+    bool wakeWordEnabled = false,
   }) {
     final s = AppSettings._()
       ..alertDistanceM = alertDistanceM
@@ -150,6 +162,8 @@ class AppSettings extends ChangeNotifier {
       ..weeklyDigestEnabled = weeklyDigestEnabled
       ..digestHour = digestHour
       ..digestMinute = digestMinute
+      ..voiceCommandsEnabled = voiceCommandsEnabled
+      ..wakeWordEnabled = wakeWordEnabled
       .._loaded = true;
     return s;
   }
@@ -192,6 +206,8 @@ class AppSettings extends ChangeNotifier {
     await prefs.setBool(_kWeeklyDigestEnabled, weeklyDigestEnabled);
     await prefs.setInt(_kDigestHour, digestHour);
     await prefs.setInt(_kDigestMinute, digestMinute);
+    await prefs.setBool(_kVoiceCommandsEnabled, voiceCommandsEnabled);
+    await prefs.setBool(_kWakeWordEnabled, wakeWordEnabled);
   }
 
   Future<void> setAlertDistanceM(double v) async {
@@ -287,6 +303,21 @@ class AppSettings extends ChangeNotifier {
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return;
     digestHour = hour;
     digestMinute = minute;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Voice commands toggle (Exclusive).
+  Future<void> setVoiceCommandsEnabled(bool v) async {
+    voiceCommandsEnabled = v;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Wake word toggle (Exclusive, opt-in). The caller starts/stops
+  /// the foreground service after this saves.
+  Future<void> setWakeWordEnabled(bool v) async {
+    wakeWordEnabled = v;
     await _save();
     notifyListeners();
   }

@@ -22,6 +22,7 @@ import '../services/settings_service.dart';
 import '../services/sound_service.dart';
 import '../services/spoken_alert_service.dart';
 import '../services/subscription_service.dart';
+import '../services/voice_command_service.dart';
 import '../services/update_service.dart';
 import '../services/widget_service.dart';
 import '../widgets/pro_upsell.dart';
@@ -39,6 +40,7 @@ class SettingsScreen extends StatefulWidget {
     required this.saved,
     required this.areaWatch,
     required this.spoken,
+    required this.voice,
     required this.widgetService,
     required this.onSettingsChanged,
   });
@@ -52,6 +54,7 @@ class SettingsScreen extends StatefulWidget {
   final SavedService saved;
   final AreaWatchService areaWatch;
   final SpokenAlertService spoken;
+  final VoiceCommandService voice;
   final WidgetService widgetService;
   final VoidCallback onSettingsChanged;
 
@@ -237,9 +240,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _sendingTestWeeklyDigest = true;
       _testWeeklyDigestResult = null;
     });
-    final ok = await widget.digest.sendTestWeeklyDigest(
-      client: widget.client,
-    );
+    final ok = await widget.digest.sendTestWeeklyDigest(client: widget.client);
     if (!mounted) return;
     setState(() {
       _sendingTestWeeklyDigest = false;
@@ -265,8 +266,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final storedDate = await widget.digest.lastScheduledDate();
       final lastRun = await BackgroundAlertsService.lastBackgroundRun();
       final backupDate = await widget.digest.lastBackupDeliveredDate();
-      final weeklyBackupDate =
-          await widget.digest.lastWeeklyBackupDeliveredDate();
+      final weeklyBackupDate = await widget.digest
+          .lastWeeklyBackupDeliveredDate();
       if (!mounted) return;
       final lines = <String>[];
       lines.add('Pending scheduled notifications:');
@@ -288,9 +289,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'Last background run: ${lastRun == null ? 'never recorded — WorkManager has not run yet' : '$lastRun'}',
       );
       lines.add('Last backup delivery: ${backupDate ?? 'none'}');
-      lines.add(
-        'Last weekly backup delivery: ${weeklyBackupDate ?? 'none'}',
-      );
+      lines.add('Last weekly backup delivery: ${weeklyBackupDate ?? 'none'}');
       setState(() {
         _loadingDigestDiagnostics = false;
         _digestDiagnosticsText = lines.join('\n');
@@ -313,9 +312,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final scheduledFor = attempt.scheduledFor == null
         ? ''
         : ' — scheduled for ${attempt.scheduledFor}';
-    final error = attempt.error == null
-        ? ''
-        : ' — error: ${attempt.error}';
+    final error = attempt.error == null ? '' : ' — error: ${attempt.error}';
     return '${attempt.attemptedAt} — ${attempt.outcome}$exact$scheduledFor$error';
   }
 
@@ -383,8 +380,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final wantsDownload = await UpdateService.showUpdateDialog(context, info);
     if (!mounted) return;
     if (!wantsDownload) {
-      setState(() => _updateText = 'Update ${info.tag} is available — tap '
-          'Check for updates again to download it.');
+      setState(
+        () => _updateText =
+            'Update ${info.tag} is available — tap '
+            'Check for updates again to download it.',
+      );
       return;
     }
     // The download runs in the app with real progress (see
@@ -660,9 +660,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Background alerts'),
-                  subtitle: Text(
-                    _bgStatusText ?? 'Checking permissions…',
-                  ),
+                  subtitle: Text(_bgStatusText ?? 'Checking permissions…'),
                   value: s.backgroundAlertsEnabled,
                   onChanged: (v) async {
                     unawaited(widget.sound.playTap());
@@ -782,9 +780,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'minute, then tap "Check status & log".',
           )
         else
-          ..._geofenceLog
-              .take(20)
-              .map((e) => Text(e.label)),
+          ..._geofenceLog.take(20).map((e) => Text(e.label)),
         const Divider(height: 32),
         const Text(
           'Morning digest',
@@ -897,9 +893,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         },
                   icon: const Icon(Icons.notifications),
                   label: Text(
-                    _sendingTestDigest
-                        ? 'Sending…'
-                        : 'Send test digest now',
+                    _sendingTestDigest ? 'Sending…' : 'Send test digest now',
                   ),
                 ),
                 if (_testDigestResult != null)
@@ -973,10 +967,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 8),
         AnimatedBuilder(
-          animation: Listenable.merge([
-            widget.subscription,
-            widget.areaWatch,
-          ]),
+          animation: Listenable.merge([widget.subscription, widget.areaWatch]),
           builder: (context, _) {
             if (!widget.subscription.isExclusive) {
               return Column(
@@ -1093,6 +1084,112 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                   icon: const Icon(Icons.record_voice_over),
                   label: const Text('Test spoken alert'),
+                ),
+              ],
+            );
+          },
+        ),
+
+        const Divider(height: 32),
+        const Text(
+          'Voice commands',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        AnimatedBuilder(
+          animation: widget.subscription,
+          builder: (context, _) {
+            if (!widget.subscription.isExclusive) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Exclusive adds hands-free voice commands: tap '
+                    'the microphone and ask "nearest camera" or '
+                    '"risk at State and 79th", or turn on the '
+                    '"hey Reduna" wake word. Recognition runs '
+                    'on-device; nothing is recorded or sent anywhere.',
+                  ),
+                  ProUpsellCard(
+                    subscription: widget.subscription,
+                    sound: widget.sound,
+                    showTitle: false,
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Tap the microphone button on any tab and say: '
+                  'nearest camera, risk at State and 79th, safest '
+                  'time to leave, read my digest, report a ticket, '
+                  'repeat that, stop, or help. Answers are spoken '
+                  'back short. Recognition is on-device only — no '
+                  'audio is recorded, stored, or sent anywhere. '
+                  'Microphone permission is asked at first use.',
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Voice commands'),
+                  subtitle: const Text(
+                    'Tap-to-talk microphone button with spoken answers.',
+                  ),
+                  value: s.voiceCommandsEnabled,
+                  onChanged: (v) async {
+                    unawaited(widget.sound.playTap());
+                    await s.setVoiceCommandsEnabled(v);
+                    widget.voice.enabled = v;
+                    if (!v && widget.voice.wakeEnabled) {
+                      await widget.voice.setWakeEnabled(false);
+                      await s.setWakeWordEnabled(false);
+                    }
+                    setState(() {});
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Wake word: "hey Reduna"'),
+                  subtitle: const Text(
+                    'Off by default. While on, Redunator listens '
+                    'on-device for the wake phrase with a persistent '
+                    'notification showing. It uses extra battery, '
+                    'holds the microphone, and can miss or mishear '
+                    'in car noise. Transcripts without the wake '
+                    'phrase are discarded immediately.',
+                  ),
+                  value: s.wakeWordEnabled,
+                  onChanged: s.voiceCommandsEnabled
+                      ? (v) async {
+                          unawaited(widget.sound.playTap());
+                          widget.voice.enabled = true;
+                          final ok = await widget.voice.setWakeEnabled(v);
+                          await s.setWakeWordEnabled(ok && v);
+                          if (v && !ok && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Wake word could not start. '
+                                  'Check microphone permission.',
+                                ),
+                              ),
+                            );
+                          }
+                          setState(() {});
+                        }
+                      : null,
+                ),
+                OutlinedButton.icon(
+                  onPressed: s.voiceCommandsEnabled
+                      ? () async {
+                          unawaited(widget.sound.playTap());
+                          widget.voice.enabled = true;
+                          await widget.voice.tapToTalk();
+                        }
+                      : null,
+                  icon: const Icon(Icons.mic),
+                  label: const Text('Try a voice command'),
                 ),
               ],
             );

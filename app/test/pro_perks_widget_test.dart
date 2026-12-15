@@ -21,6 +21,7 @@ import 'package:redunator/services/saved_service.dart';
 import 'package:redunator/services/settings_service.dart';
 import 'package:redunator/services/sound_service.dart';
 import 'package:redunator/services/spoken_alert_service.dart';
+import 'package:redunator/services/voice_command_service.dart';
 import 'package:redunator/services/subscription_service.dart';
 import 'package:redunator/services/widget_service.dart';
 import 'package:redunator/widgets/trend_section.dart';
@@ -285,6 +286,7 @@ void main() {
             saved: SavedService(),
             areaWatch: AreaWatchService(),
             spoken: SpokenAlertService(),
+            voice: VoiceCommandService.inert(),
             widgetService: WidgetService(),
             onSettingsChanged: () {},
           ),
@@ -324,6 +326,7 @@ void main() {
             saved: SavedService(),
             areaWatch: AreaWatchService(),
             spoken: SpokenAlertService(),
+            voice: VoiceCommandService.inert(),
             widgetService: WidgetService(),
             onSettingsChanged: () {},
           ),
