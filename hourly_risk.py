@@ -118,6 +118,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+import hourly_blend as hb
 import hourly_model as hm
 
 BASE = Path(__file__).resolve().parent
@@ -357,9 +358,44 @@ def predict_hourly(camera_id: str, date, method: str = "auto",
             break
     use_demand = True if force_demand else bool(demand)
     use_slowness = True if force_slowness else bool(slowness)
-    if m not in ("auto", "profile", "model"):
-        raise ValueError(f"unknown method {method!r}: use auto/profile/model "
+    if m not in ("auto", "profile", "model", "blend"):
+        raise ValueError(f"unknown method {method!r}: use "
+                         f"auto/profile/model/blend "
                          f"(optionally +demand / +slowness)")
+
+    # Blend (2026-12-15, opt-in only): four-source shape from
+    # hourly_blend.py. Default serving path unchanged. Demand/slowness/
+    # weather multipliers are NOT layered on — rideshare and traffic
+    # are already inside the shape.
+    if m == "blend":
+        weights = hb.blend_weights(cam, date)
+        if weights is None:
+            raise ValueError("blend artifact missing: run "
+                             "scripts/build_hourly_blend.py")
+        hourly = daily * weights
+        hourly = np.clip(hourly, 0, None)
+        resid = daily - float(hourly.sum())
+        if daily > 0:
+            hourly[int(np.argmax(hourly))] += resid
+        if banding not in ("hourly", "daily"):
+            raise ValueError(f"unknown banding {banding!r}")
+        return {
+            "camera_id": cam, "date": date.strftime("%Y-%m-%d"),
+            "daily_prediction": float(daily),
+            "daily_source": daily_source,
+            "hourly": [float(v) for v in hourly],
+            "bands": [risk_band(float(v), banding) for v in hourly],
+            "banding": banding,
+            "risk_scores": [round(min(float(v) / HOURLY_SCORE_SCALE, 1.0), 4)
+                            for v in hourly],
+            "method": "blend", "fallback_note": None,
+            "demand": False, "slowness_applied": False,
+            "demand_day_type": "weekend" if date.dayofweek >= 5 else "weekday",
+            "community_area": hm.camera_community_area(cam),
+            "estimate": True,
+            "hourly_sum": float(hourly.sum()),
+            "reconciliation_error": float(hourly.sum() - daily),
+        }
 
     use_model = m in ("auto", "model")
     fallback_note = None

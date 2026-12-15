@@ -70,7 +70,7 @@ class PredictRequest(BaseModel):
     method: str | None = Field(
         default=None,
         description="Hourly shaping method passed to hourly_risk.predict_hourly: "
-                    "'auto' (default), 'profile' or 'model' (optionally +demand / "
+                    "'auto' (default), 'profile', 'model' or 'blend' (four-source estimate shape, opt-in; optionally +demand / "
                     "+slowness). Only shapes the hourly split; the daily total "
                     "is unchanged.")
     demand: bool = Field(
