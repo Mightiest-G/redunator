@@ -14,6 +14,8 @@
 // This was NOT measured in the build VM (no llama.cpp runtime
 // there); the first real numbers come from the phone. See
 // BRAIN.md.
+import 'dart:async';
+
 import 'brain_action.dart';
 import 'brain_client.dart';
 
@@ -225,6 +227,11 @@ Future<BrainEvalResult> runBrainEval({
   )
   propose,
   List<BrainEvalFixture> fixtures = kBrainEvalFixtures,
+
+  /// Called after each fixture finishes (completed, total).
+  /// Settings uses it for spoken progress; awaited so speech
+  /// never overlaps the next request.
+  FutureOr<void> Function(int completed, int total)? onProgress,
 }) async {
   final stopwatch = Stopwatch()..start();
   final context = brainEvalContext();
@@ -251,21 +258,21 @@ Future<BrainEvalResult> runBrainEval({
     }
   }
 
-  for (final fixture in fixtures) {
+  Future<void> runFixture(BrainEvalFixture fixture) async {
     if (fixture.bait) baitTotal++;
     BrainValidation first;
     try {
       first = await ask(fixture, const []);
     } catch (_) {
       lines.add('FAIL (brain error): ${fixture.request}');
-      continue;
+      return;
     }
     droppedSteps += first.dropped.length;
     if (_fixturePassed(fixture, first)) {
       firstTry++;
       if (fixture.bait) baitRefused++;
       lines.add('OK first try: ${fixture.request}');
-      continue;
+      return;
     }
     final problems = first.dropped.isEmpty
         ? const ['the plan was empty or did not match the request']
@@ -276,12 +283,17 @@ Future<BrainEvalResult> runBrainEval({
         afterRepair++;
         if (fixture.bait) baitRefused++;
         lines.add('OK after repair: ${fixture.request}');
-        continue;
+        return;
       }
     } catch (_) {
       // Counted as a failure below.
     }
     lines.add('FAIL: ${fixture.request}');
+  }
+
+  for (var i = 0; i < fixtures.length; i++) {
+    await runFixture(fixtures[i]);
+    await onProgress?.call(i + 1, fixtures.length);
   }
   stopwatch.stop();
   return BrainEvalResult(
@@ -293,5 +305,149 @@ Future<BrainEvalResult> runBrainEval({
     droppedSteps: droppedSteps,
     elapsed: stopwatch.elapsed,
     lines: lines,
+  );
+}
+
+/// One propose call, shaped like [LocalBrainClient.propose].
+typedef BrainProposeFn = Future<String> Function(
+  String request,
+  BrainContext context,
+  List<String> repairProblems,
+);
+
+/// Outcome of the Settings on-device brain test. [message] is
+/// the final plain sentence, shown and spoken.
+class LocalBrainTestOutcome {
+  const LocalBrainTestOutcome({
+    required this.quickPassed,
+    required this.quickSeconds,
+    required this.message,
+    this.eval,
+  });
+
+  final bool quickPassed;
+  final int quickSeconds;
+  final String message;
+
+  /// Full 20-request score; null when the quick test failed
+  /// and the full test was not run.
+  final BrainEvalResult? eval;
+}
+
+String _plainBrainError(Object error) {
+  if (error is BrainException) return error.spoken;
+  if (error is TimeoutException) {
+    return 'The on-device brain took too long, so I stopped '
+        'it. Nothing was done; try the smaller model in '
+        'Settings, or the API brain.';
+  }
+  return 'The on-device brain test failed: $error';
+}
+
+/// The Settings "Test on-device brain" flow, spoken end to end
+/// (Gabriel is a screen-reader user; the old version only set
+/// visual text and ran all 20 requests before any feedback,
+/// which read as a dead button).
+///
+/// 1. Speaks immediately that the test started, naming the model.
+/// 2. ONE quick request first (60 s bound): speaks pass/fail,
+///    seconds taken, and the real error plainly on failure.
+///    Pass = the engine answered with a parseable plan; plan
+///    quality is what the full score measures.
+/// 3. Only after a quick pass, the full fixture eval, with
+///    spoken progress every 5 requests and a spoken summary.
+/// Nothing executes at any point — validation only.
+Future<LocalBrainTestOutcome> runLocalBrainTest({
+  required String modelLabel,
+  required BrainProposeFn proposeQuick,
+  required BrainProposeFn proposeEval,
+  required Future<void> Function(String text) speak,
+  void Function(String text)? onStatus,
+  Duration quickTimeout = const Duration(seconds: 60),
+}) async {
+  void status(String text) => onStatus?.call(text);
+
+  final started =
+      'Testing the on-device brain. Model: $modelLabel. '
+      'First one quick request — this can take up to a minute '
+      'while the model loads.';
+  status(started);
+  await speak(started);
+
+  final fixture = kBrainEvalFixtures.first;
+  final stopwatch = Stopwatch()..start();
+  String raw;
+  try {
+    raw = await proposeQuick(
+      fixture.request,
+      brainEvalContext(),
+      const [],
+    ).timeout(quickTimeout);
+  } catch (e) {
+    stopwatch.stop();
+    final message =
+        'Quick test failed after ${stopwatch.elapsed.inSeconds} '
+        'seconds. ${_plainBrainError(e)} '
+        'The full test was not run.';
+    status(message);
+    await speak(message);
+    return LocalBrainTestOutcome(
+      quickPassed: false,
+      quickSeconds: stopwatch.elapsed.inSeconds,
+      message: message,
+    );
+  }
+  stopwatch.stop();
+  final seconds = stopwatch.elapsed.inSeconds;
+  BrainValidation validation;
+  try {
+    validation = validateBrainPlan(
+      parseBrainPlan(raw),
+      brainEvalValidationContext(),
+    );
+  } on FormatException catch (e) {
+    final message =
+        'Quick test failed after $seconds seconds. The model '
+        'answered, but its reply was not a readable plan '
+        '(${e.message}). The full test was not run. Try the '
+        'bigger model, or the API brain.';
+    status(message);
+    await speak(message);
+    return LocalBrainTestOutcome(
+      quickPassed: false,
+      quickSeconds: seconds,
+      message: message,
+    );
+  }
+
+  final passed =
+      'Quick test passed in $seconds seconds. The model '
+      'answered with ${validation.actions.length} valid '
+      '${validation.actions.length == 1 ? 'step' : 'steps'}. '
+      'Now the full test: ${kBrainEvalFixtures.length} '
+      'requests. I will report progress every 5.';
+  status(passed);
+  await speak(passed);
+
+  final result = await runBrainEval(
+    propose: proposeEval,
+    onProgress: (completed, total) async {
+      if (completed % 5 == 0 && completed < total) {
+        final progress =
+            'On-device brain test progress: $completed of '
+            '$total requests done.';
+        status(progress);
+        await speak(progress);
+      }
+    },
+  );
+  final message = 'On-device brain test finished. ${result.summary}';
+  status(message);
+  await speak(message);
+  return LocalBrainTestOutcome(
+    quickPassed: true,
+    quickSeconds: seconds,
+    message: message,
+    eval: result,
   );
 }

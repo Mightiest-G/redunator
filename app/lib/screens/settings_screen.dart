@@ -231,44 +231,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  /// Runs the fixed fixture set through the downloaded model
-  /// and the real validator. Nothing executes; it only scores.
+  /// Test on-device brain: spoken end to end. One quick
+  /// request first (pass/fail + seconds + real error), and
+  /// only then the full 20-request score with spoken
+  /// progress. Nothing executes; it only scores. No silent
+  /// returns — every dead end is shown and spoken.
   Future<void> _runLocalEval() async {
-    final store = widget.localModelStore;
-    final engine = widget.localEngine;
-    if (store == null || engine == null) return;
+    if (_localEvalRunning) return;
     final model = localBrainModelById(widget.settings.brainLocalModelId);
-    final client = LocalBrainClient(model: model, store: store, engine: engine);
     setState(() {
       _localEvalRunning = true;
-      _localEvalResult =
-          'Testing on this phone — 20 requests, this can take '
-          'a few minutes on the bigger model.';
+      _localEvalResult = 'Testing the on-device brain…';
     });
+
+    Future<void> fail(String message) async {
+      if (mounted) {
+        setState(() {
+          _localEvalRunning = false;
+          _localEvalResult = message;
+        });
+      }
+      await widget.spoken.speakText(message);
+    }
+
+    final store = widget.localModelStore;
+    final engine = widget.localEngine;
+    if (store == null || engine == null) {
+      await fail(
+        'The on-device brain test cannot run in this build: '
+        'the local model pieces are missing. Nothing was '
+        'changed; direct commands and the API brain still work.',
+      );
+      return;
+    }
+    if (!await store.isReady(model)) {
+      await fail(
+        'The on-device brain test cannot run yet: '
+        '${model.label} is not downloaded on this phone. '
+        'Download the model first, then test again.',
+      );
+      return;
+    }
+    // Quick request gets a 60 s bound; the full score keeps
+    // the normal 90 s per-request bound.
+    final quickClient = LocalBrainClient(
+      model: model,
+      store: store,
+      engine: engine,
+      timeout: const Duration(seconds: 60),
+    );
+    final evalClient = LocalBrainClient(
+      model: model,
+      store: store,
+      engine: engine,
+    );
     try {
-      final result = await runBrainEval(
-        propose: (request, context, problems) => client.propose(
+      await runLocalBrainTest(
+        modelLabel: model.label,
+        proposeQuick: (request, context, problems) => quickClient.propose(
           request: request,
           context: context,
           repairProblems: problems,
         ),
+        proposeEval: (request, context, problems) => evalClient.propose(
+          request: request,
+          context: context,
+          repairProblems: problems,
+        ),
+        speak: widget.spoken.speakText,
+        onStatus: (text) {
+          if (mounted) setState(() => _localEvalResult = text);
+        },
       );
-      if (mounted) {
-        setState(
-          () => _localEvalResult = 'On-device brain test: ${result.summary}',
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _localEvalResult =
-              'The test could not run. The model may need more '
-              'free memory; nothing was changed.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _localEvalRunning = false);
+    } catch (e) {
+      // runLocalBrainTest reports its own failures; this is
+      // only for the unexpected — still never silent.
+      await fail(
+        e is BrainException
+            ? 'The on-device brain test failed. ${e.spoken}'
+            : 'The on-device brain test failed: $e',
+      );
+      return;
     }
+    if (mounted) setState(() => _localEvalRunning = false);
   }
 
   /// Saves key + Advanced fields, returns any model-name
@@ -1515,6 +1560,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: localBrainModelById(s.brainLocalModelId).id,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'On-device model',
                       border: OutlineInputBorder(),
@@ -1593,7 +1639,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   unawaited(_runLocalEval());
                                 },
                           icon: const Icon(Icons.fact_check),
-                          label: const Text('Test on-device brain'),
+                          label: Text(
+                            _localEvalRunning
+                                ? 'Testing on-device brain…'
+                                : 'Test on-device brain',
+                          ),
                         ),
                         OutlinedButton.icon(
                           onPressed: () {

@@ -429,4 +429,113 @@ void main() {
       expect(result.droppedSteps, greaterThan(0));
     });
   });
+
+  group('Settings test flow (spoken, quick first)', () {
+    // Regression 2026-12-16: Gabriel tapped Test on-device
+    // brain and heard nothing — visual-only text, all 20
+    // requests before any feedback, errors swallowed.
+    test('quick failure speaks start + real error, eval never runs', () async {
+      final spoken = <String>[];
+      var evalCalls = 0;
+      final outcome = await runLocalBrainTest(
+        modelLabel: 'Fast — Qwen2.5 0.5B (recommended)',
+        proposeQuick: (request, context, problems) async =>
+            throw const BrainException(
+              BrainErrorKind.unreachable,
+              'The on-device brain could not run on this phone. '
+              'It may need more free memory.',
+            ),
+        proposeEval: (request, context, problems) async {
+          evalCalls++;
+          return '{"actions":[]}';
+        },
+        speak: (text) async => spoken.add(text),
+      );
+      expect(outcome.quickPassed, isFalse);
+      expect(outcome.eval, isNull);
+      expect(evalCalls, 0);
+      expect(spoken.first, contains('Testing the on-device brain'));
+      expect(spoken.first, contains('Qwen2.5 0.5B'));
+      expect(spoken.last, contains('Quick test failed'));
+      expect(spoken.last, contains('more free memory'));
+      expect(spoken.last, contains('full test was not run'));
+    });
+
+    test('quick timeout fails plainly, eval never runs', () async {
+      final spoken = <String>[];
+      var evalCalls = 0;
+      final outcome = await runLocalBrainTest(
+        modelLabel: 'Test model',
+        proposeQuick: (request, context, problems) =>
+            Future.delayed(const Duration(seconds: 5), () => '{"actions":[]}'),
+        proposeEval: (request, context, problems) async {
+          evalCalls++;
+          return '{"actions":[]}';
+        },
+        speak: (text) async => spoken.add(text),
+        quickTimeout: const Duration(milliseconds: 10),
+      );
+      expect(outcome.quickPassed, isFalse);
+      expect(evalCalls, 0);
+      expect(spoken.last, contains('took too long'));
+    });
+
+    test('unreadable quick reply fails plainly, eval never runs', () async {
+      final spoken = <String>[];
+      var evalCalls = 0;
+      final outcome = await runLocalBrainTest(
+        modelLabel: 'Test model',
+        proposeQuick: (request, context, problems) async => 'sure thing!',
+        proposeEval: (request, context, problems) async {
+          evalCalls++;
+          return '{"actions":[]}';
+        },
+        speak: (text) async => spoken.add(text),
+      );
+      expect(outcome.quickPassed, isFalse);
+      expect(evalCalls, 0);
+      expect(spoken.last, contains('not a readable plan'));
+    });
+
+    test(
+      'quick pass speaks seconds, then eval with progress + summary',
+      () async {
+        final spoken = <String>[];
+        final statuses = <String>[];
+        final order = <String>[];
+        Future<String> answer(String tag) async {
+          order.add(tag);
+          return '{"actions":[{"action":"explain_risk",'
+              '"camera":"STATE AND 79TH"}]}';
+        }
+
+        final outcome = await runLocalBrainTest(
+          modelLabel: 'Fast — Qwen2.5 0.5B (recommended)',
+          proposeQuick: (request, context, problems) => answer('quick'),
+          proposeEval: (request, context, problems) => answer('eval'),
+          speak: (text) async => spoken.add(text),
+          onStatus: statuses.add,
+        );
+        expect(outcome.quickPassed, isTrue);
+        expect(outcome.eval, isNotNull);
+        // Single quick request strictly before the full eval.
+        expect(order.first, 'quick');
+        expect(order.where((t) => t == 'quick').length, 1);
+        expect(order.length, greaterThan(20));
+        expect(spoken[0], contains('Testing the on-device brain'));
+        expect(spoken[1], contains('Quick test passed in'));
+        expect(spoken[1], contains('seconds'));
+        expect(spoken[1], contains('1 valid step'));
+        // Spoken progress every 5, then spoken final summary.
+        expect(spoken.where((s) => s.contains('progress:')).length, 3);
+        expect(spoken.any((s) => s.contains('5 of 20')), isTrue);
+        expect(spoken.any((s) => s.contains('10 of 20')), isTrue);
+        expect(spoken.any((s) => s.contains('15 of 20')), isTrue);
+        expect(spoken.last, contains('test finished'));
+        expect(spoken.last, contains('of 20 right first try'));
+        // Visual status mirrors the speech.
+        expect(statuses.last, spoken.last);
+      },
+    );
+  });
 }

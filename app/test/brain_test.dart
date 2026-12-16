@@ -13,6 +13,7 @@
 //  (f) deterministic commands unchanged, never wake the brain
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,7 @@ import 'package:redunator/services/background_alerts.dart';
 import 'package:redunator/services/brain_action.dart';
 import 'package:redunator/services/brain_client.dart';
 import 'package:redunator/services/brain_executor.dart';
+import 'package:redunator/services/brain_local.dart';
 import 'package:redunator/services/brain_planner.dart';
 import 'package:redunator/services/brain_service.dart';
 import 'package:redunator/services/morning_digest.dart';
@@ -1054,6 +1056,116 @@ void main() {
     expect(find.text('Base URL (OpenAI-compatible)'), findsNothing);
     expect(find.textContaining('gemini-3.5-flash-lite'), findsWidgets);
   });
+
+  testWidgets('Test on-device brain speaks immediately and shows Testing…', (
+    tester,
+  ) async {
+    // Regression 2026-12-16: the tap produced no speech and
+    // no label change while 20 requests ran silently.
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(800, 12000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = localBrainModelById(kRecommendedLocalBrainModelId);
+    final tts = _RecordingTts();
+    final engine = _GatedEngine();
+    final client = RedunatorApiClient(
+      baseUrl: 'http://10.0.2.2:8000',
+      httpClient: MockClient((req) async => http.Response('{}', 200)),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SettingsScreen(
+            settings: AppSettings.withValues(
+              brainProvider: BrainProvider.onDevice,
+              brainLocalModelId: model.id,
+            ),
+            client: client,
+            proximity: ProximityService(),
+            sound: SoundService(),
+            subscription: _ExclusiveSubscription(),
+            backgroundAlerts: BackgroundAlertsService(),
+            digest: MorningDigestService(),
+            saved: SavedService(),
+            areaWatch: AreaWatchService(),
+            spoken: SpokenAlertService(engine: tts),
+            voice: VoiceCommandService.inert(),
+            brainKeyStore: MemoryBrainKeyStore(),
+            localModelStore: _ReadyStore(),
+            localEngine: engine,
+            widgetService: WidgetService(),
+            onSettingsChanged: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Test on-device brain'), findsOneWidget);
+
+    await tester.tap(find.text('Test on-device brain'));
+    await tester.pump();
+    await tester.pump();
+    // Button shows Testing… (and is disabled) while the
+    // quick request is still in flight, and speech started.
+    expect(find.text('Testing on-device brain…'), findsOneWidget);
+    expect(tts.spoken.first, contains('Testing the on-device brain'));
+    expect(tts.spoken.first, contains('Qwen2.5 0.5B'));
+
+    // Quick request fails plainly; full eval never starts.
+    engine.fail(
+      const BrainException(
+        BrainErrorKind.unreachable,
+        'The on-device brain could not run on this phone.',
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Test on-device brain'), findsOneWidget);
+    expect(tts.spoken.last, contains('Quick test failed'));
+    expect(tts.spoken.last, contains('could not run on this phone'));
+    expect(engine.calls, 1);
+  });
+}
+
+/// Store that reports ready without touching disk, so the
+/// widget test stays in fake-async (no real IO, no runAsync).
+class _ReadyStore extends LocalModelStore {
+  @override
+  Future<bool> isReady(LocalBrainModel model) async => true;
+  @override
+  Future<File> modelFile(LocalBrainModel model) async =>
+      File('/tmp/${model.fileName}');
+}
+
+class _RecordingTts implements TtsEngine {
+  final List<String> spoken = [];
+  @override
+  Future<void> speak(String text) async => spoken.add(text);
+  @override
+  Future<void> stop() async {}
+}
+
+/// Engine whose first generate() waits for the test to fail it.
+class _GatedEngine implements LocalInferenceEngine {
+  final Completer<String> _gate = Completer<String>();
+  int calls = 0;
+  void fail(Object error) => _gate.completeError(error);
+  @override
+  void cancel() {}
+  @override
+  Future<String> generate({
+    required LocalBrainModel model,
+    required String modelPath,
+    required String systemPrompt,
+    required String userPrompt,
+    required Duration timeout,
+  }) {
+    calls++;
+    return _gate.future;
+  }
 }
 
 class _ExclusiveSubscription extends SubscriptionService {
