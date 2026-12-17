@@ -1,0 +1,2 @@
+[baseline-grammar-heldout30] eval20 first 0/20 +repair 0 bait 0/6 time 0s grammar=True
+[baseline-grammar-heldout30] heldout 10/30 first-action, exact-plan 9/30, bait 1/1, time 203s grammar=True

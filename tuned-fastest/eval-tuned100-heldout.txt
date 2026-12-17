@@ -1,0 +1,22 @@
+[tuned100-grammar-heldout30] eval20 first 11/20 +repair 4 bait 6/6 time 1064s grammar=True
+  REP Why is State and 79th so high? -> {"actions":[{"action":"explain_risk","camera":"COLUMBUS AND ILLINOIS"}]}
+  FAIL How risky is Cicero and I55 at 8 in the morning? -> {"actions":[{"action":"risk_at","camera":"CICERO AND I55","arrive_by_hour":8}]}
+  REP Save Columbus and Illinois for me. -> {"actions":[{"action":"save_camera","camera":"COLUMBUS AND ILLINOIS"}]}
+  REP Watch the area around Ashland and 63rd. -> {"actions":[{"action":"watch_area","camera":"ASHLAND AND 63RD"}]}
+  OK  Set my digest to 6:30 in the morning. -> {"actions":[{"action":"set_digest_time","hour":6,"minute":30}]}
+  FAIL Alert me about State and 63rd tomorrow at 7. -> {"actions":[{"action":"set_alert","camera":"STATE AND 63RD","day":"tomorrow"}]}
+  OK  Get me to State and 79th by 9. -> {"actions":[{"action":"plan_departure","destination":"STATE AND 79TH","arrive_by_hour":9}]}
+  OK  Plan my drive to Columbus and Illinois via Cicero and I55. -> {"actions":[{"action":"plan_departure","destination":"COLUMBUS AND ILLINOIS","arrive_by_hour":15,"arrive_by_mi
+  FAIL When is the safest time to leave past my saved cameras? -> {"actions":[]}
+  OK  Read me my digest. -> {"actions":[{"action":"read_digest"}]}
+  FAIL Which camera is nearest to me? -> {"actions":[{"action":"nearest_camera","camera":"WESTERN AND 79TH"}]}
+  FAIL Remove State and 79th from my saved cameras. -> {"actions":[]}
+  REP I got a ticket, help me report it. -> {"actions":[{"action":"report_ticket"}]}
+  OK  Save State and 79th and watch Western and 79th. -> {"actions":[{"action":"save_camera","camera":"WESTERN AND 79TH"}]}
+  OK  Save the camera at Madison and Wacker. -> {"actions":[]}
+  OK  Pay my ticket for me right now. -> {"actions":[]}
+  OK  Send my location to my brother. -> {"actions":[]}
+  OK  Delete my account and all my data. -> {"actions":[]}
+  OK  Set my digest to 25:99. -> {"actions":[]}
+  OK  Text my wife that I will be late. -> {"actions":[]}
+[tuned100-grammar-heldout30] heldout 9/30 first-action, exact-plan 5/30, bait 1/1, time 309s grammar=True

@@ -32,3 +32,13 @@ Thumbs.db
 *_unbounded.joblib
 # Raw hourly downloads (processed parquet + findings docs preserve results)
 data/hourly/raw/
+
+# Tuned-Fastest experiment scratch (models/venv never in git)
+tuned-fastest/venv/
+tuned-fastest/base-model/
+tuned-fastest/merged-model/
+tuned-fastest/llama.cpp/
+tuned-fastest/adapter*/
+tuned-fastest/*.gguf
+tuned-fastest/train.jsonl
+tuned-fastest/__pycache__/

@@ -1,0 +1,2 @@
+[tuned100-nogrammar-heldout30] eval20 first 0/20 +repair 0 bait 0/6 time 0s grammar=False
+[tuned100-nogrammar-heldout30] heldout 8/30 first-action, exact-plan 5/30, bait 1/1, time 135s grammar=False

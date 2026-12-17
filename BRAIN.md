@@ -503,3 +503,20 @@ showing no win and Balanced already slowest on phone
 (519 s), grammar stays OFF for both Qwen tiers, request
 fields pinned by test. Fastest keeps grammar (phone-proven).
 Blurbs updated with phone numbers above.
+
+### Fastest LoRA tuning — attempted 2026-12-17, no-ship
+
+Gabriel approved option 4 (fine-tune). Synthetic dataset (6,000
+examples from the vocabulary, eval fixtures not copied, targets
+validator-checked) + LoRA r16 on SmolLM2-360M in
+`tuned-fastest/`. VM reality: 1.5 shared CPUs under contention
+(20-60 s/example, one OOM kill) — only 100 training steps
+completed. Measured (VM, Dart-semantics scorer): tuned+grammar
+11/20 first try +4 repair, bait 6/6 truly empty; tuned no-grammar
+13/20 +4, bait 6/6; stock+grammar 14/20 +0, bait 6/6
+validator-dropped (phone APK 70: 13/20, bait 6/6, 101 s — best
+local tier). Held-out 30: tuned 9/30 grammar / 8/30 no-grammar
+vs stock 10/30. **No-ship**: tuned does not beat stock first-try
+or held-out; catalog unchanged. Dataset/scripts/measurements in
+`tuned-fastest/README.md`; finishing needs 1,000+ steps on an
+uncontended CPU/GPU.
