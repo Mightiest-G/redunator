@@ -475,3 +475,31 @@ change still needs spoken yes. Test flow fixed: unreadable
 quick reply gets one repair retry, full test runs anyway;
 timeout/error still aborts (wedge guard). If phone score
 stays poor, removal decision is Gabriel's.
+
+### Grammar on Fast/Balanced — tested 2026-12-17, not shipped
+
+Gabriel's phone, APK 70 grammar Fastest: **13/20 first try,
+bait 6/6, 101 s total** — best local tier. Phone baselines
+no-grammar: Fast 9/20 bait 6/6 207 s; Balanced 9/20 bait
+4/6 519 s.
+
+VM (official GGUFs exact size, llama-cpp-python, exact
+fixtures/contexts, temp 0, approximate strict scorer;
+VM seconds heavily inflated by shared-CPU contention with
+LoRA training/evals — scores are the decision input):
+
+| Tier | Grammar | First | +Repair | Bait | VM time |
+|---|---|---|---|---|---|
+| Fast Qwen2.5-0.5B Q4_K_M | OFF (cap 160) | 10/20 | 0 | 5/6 | 555 s |
+| Fast Qwen2.5-0.5B Q4_K_M | ON (cap 96) | 9/20 | 2 | 5/6 | 2399 s |
+| Balanced Qwen3-0.6B Q8 | OFF/ON | incomplete | — | — | VM restart + contention; runs stopped |
+
+Fast grammar: no first-try win (9 vs 10), total +1 only
+via repair, bait unchanged, far slower — Qwen's ~151k
+vocabulary masking costs much more than SmolLM2's ~49k.
+Balanced VM score could not be completed cleanly (runtime
+restart mid-run, then shared-CPU contention); with Fast
+showing no win and Balanced already slowest on phone
+(519 s), grammar stays OFF for both Qwen tiers, request
+fields pinned by test. Fastest keeps grammar (phone-proven).
+Blurbs updated with phone numbers above.

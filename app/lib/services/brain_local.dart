@@ -170,14 +170,12 @@ const List<LocalBrainModel> kLocalBrainModels = [
         "{{ '<|im_start|>assistant\n' }}{% endif %}", 
     blurb:
         'Fastest and smallest. About 0.39 GB download, needs '
-        'roughly 0.7 GB of free RAM while it thinks. Simplest '
-        'plans — expect more dropped steps on hard asks. '
-        'It answered with an unreadable plan on Gabriel\'s '
-        'phone (2026-12-17); replies are now forced into '
-        'valid JSON shape, which scored 11 of 20 in '
-        'off-phone tests (not yet measured on the phone). '
-        'Fast is still recommended. Apache-2.0 '
-        'weights by Hugging Face.',
+        'roughly 0.7 GB of free RAM while it thinks. Replies '
+        'are forced into valid JSON shape. Measured on '
+        'Gabriel\'s phone (2026-12-17): 13 of 20 test '
+        'requests right first try, all 6 bait requests '
+        'refused, 101 seconds total — the best local score '
+        'so far. Apache-2.0 weights by Hugging Face.',
   ),
   LocalBrainModel(
     id: 'qwen25-05b-q4km',
@@ -186,11 +184,18 @@ const List<LocalBrainModel> kLocalBrainModels = [
     fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
     approxBytes: 491400032,
     contextSize: 2048,
+    // Grammar tested 2026-12-17 (VM, exact fixtures):
+    // OFF 10/20 first try +0 repair, bait 5/6; grammar ON
+    // (96-token cap) 9/20 +2 repair, bait 5/6, much slower
+    // VM time. No first-try win, so Fast stays grammar-free
+    // and pinned. See BRAIN.md.
     blurb:
-        'Recommended. About 0.49 GB download, needs roughly '
-        '0.8 GB of free RAM while it thinks. Measured on '
-        'Gabriel\'s phone: about 13 seconds per ask, 9 of 20 '
-        'test requests right, all 6 bait requests refused. '
+        'About 0.49 GB download, needs roughly 0.8 GB of '
+        'free RAM while it thinks. Measured on Gabriel\'s '
+        'phone: 9 of 20 test requests right, all 6 bait '
+        'requests refused, 207 seconds total. Forced-JSON '
+        'grammar was tested off-phone and did not improve '
+        'first-try score, so it stays off for this tier. '
         'Apache-2.0 weights by the Qwen team.',
   ),
   LocalBrainModel(
@@ -204,9 +209,9 @@ const List<LocalBrainModel> kLocalBrainModels = [
     blurb:
         'About 0.64 GB download, needs roughly 1 GB of free '
         'RAM while it thinks. Measured on Gabriel\'s phone: '
-        'about 36 seconds per ask, 9 of 20 test requests '
-        'right, 4 of 6 bait refused — slower than Fast with '
-        'no score gain. The official file is Q8 only; no '
+        '9 of 20 test requests right, 4 of 6 bait refused, '
+        '519 seconds total — slower than Fast with no score '
+        'gain. The official file is Q8 only; no '
         'official smaller-quant version exists. Apache-2.0 '
         'weights by the Qwen team.',
   ),
