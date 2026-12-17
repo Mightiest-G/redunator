@@ -46,6 +46,9 @@ class LocalBrainModel {
     required this.contextSize,
     required this.blurb,
     this.disableThinking = false,
+    this.maxTokens = 160,
+    this.stopStrings,
+    this.jinjaTemplate,
   });
 
   final String id;
@@ -71,6 +74,25 @@ class LocalBrainModel {
   /// Qwen3 models can emit a thinking block; the brain wants
   /// only the JSON plan, so thinking is switched off.
   final bool disableThinking;
+
+  /// Reply cap. 160 for the measured Qwen tiers; Fastest
+  /// (SmolLM2) gets 96 — a valid plan is far shorter, and a
+  /// lower cap bounds a rambling generation on the phone.
+  final int maxTokens;
+
+  /// Extra stop strings, per model. SmolLM2's EOS is
+  /// <|im_end|> (GGUF eos_token_id 2, verified 2026-12-17);
+  /// naming it (and the next turn's <|im_start|>) as stops
+  /// ends generation even if the native EOG handling misses
+  /// it for this model. Null = engine default only (Qwen
+  /// tiers, pinned to the measured run-62 fields).
+  final List<String>? stopStrings;
+
+  /// Explicit chat template override. SmolLM2 carries its
+  /// own ChatML jinja in the GGUF; passing it verbatim
+  /// removes any native template-detection difference.
+  /// Null = use the GGUF template as-is (Qwen tiers).
+  final String? jinjaTemplate;
 
   String get downloadUrl =>
       'https://huggingface.co/$repoId/resolve/main/$fileName';
@@ -105,12 +127,28 @@ const List<LocalBrainModel> kLocalBrainModels = [
     fileName: 'smollm2-360m-instruct-q8_0.gguf',
     approxBytes: 386404992,
     contextSize: 2048,
+    maxTokens: 96,
+    stopStrings: ['<|im_end|>', '<|im_start|>'],
+    jinjaTemplate:
+        "{% for message in messages %}"
+        "{% if loop.first and messages[0]['role'] != 'system' %}"
+        "{{ '<|im_start|>system\nYou are a helpful AI assistant "
+        "named SmolLM, trained by Hugging Face<|im_end|>\n' }}"
+        "{% endif %}"
+        "{{'<|im_start|>' + message['role'] + '\n' + "
+        "message['content'] + '<|im_end|>' + '\n'}}"
+        "{% endfor %}"
+        "{% if add_generation_prompt %}"
+        "{{ '<|im_start|>assistant\n' }}{% endif %}", 
     blurb:
         'Fastest and smallest. About 0.39 GB download, needs '
         'roughly 0.7 GB of free RAM while it thinks. Simplest '
         'plans — expect more dropped steps on hard asks. '
-        'Timed out on Gabriel\'s phone (2026-12-17); the '
-        'Fast tier is recommended instead. Apache-2.0 '
+        'It timed out on Gabriel\'s phone (2026-12-17), '
+        'possibly queued behind a wedged GPU run; a fix '
+        '(explicit template, stop strings, shorter reply '
+        'cap) is in — test it with GPU off after reopening '
+        'the app. Fast is still recommended. Apache-2.0 '
         'weights by Hugging Face.',
   ),
   LocalBrainModel(
@@ -504,7 +542,7 @@ OpenAiRequest buildLocalOpenAiRequest({
   return OpenAiRequest(
     // Plans are small JSON; 160 caps a rambling small
     // model (384 let it generate far past any valid plan).
-    maxTokens: 160,
+    maxTokens: model.maxTokens,
     temperature: 0,
     contextSize: model.contextSize,
     // CPU by default: predictable on every phone. GPU
@@ -523,6 +561,8 @@ OpenAiRequest buildLocalOpenAiRequest({
     numGpuLayers: options.useGpu ? -1 : 0,
     modelPath: modelPath,
     enableThinking: model.disableThinking ? false : null,
+    stop: model.stopStrings,
+    jinjaTemplate: model.jinjaTemplate,
     // No jsonSchema grammar: grammar-constrained decoding
     // masks the full vocabulary every token and is a known
     // CPU bottleneck; parseBrainPlan tolerates fences/prose

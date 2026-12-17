@@ -426,3 +426,23 @@ queue:
   (fake transport + fake host). No key was sought or used.
 - Serving, model, and digest logic are untouched; hourly values stay
   labelled estimates everywhere the brain speaks them.
+
+### Fastest (SmolLM2) hang — investigated 2026-12-17
+
+Gabriel: Fastest quick test timed out 60 s, GPU on and off.
+VM reproduction with the official GGUF (386,404,992 B exact):
+metadata is correct — ChatML jinja template in the GGUF,
+eos_token_id 2 = `<|im_end|>`, BOS 1 = `<|im_start|>` with
+add_bos. Exact compact prompt + quick-test context, temp 0,
+160 tokens: 22 completion tokens, clean `stop`, ~0.8 s warm
+(793 prompt tokens); duplicate-BOS variant identical. The
+model and prompt do not hang. Most likely phone cause: the
+CPU Fastest test queued behind the wedged GPU generation
+(same session as the 25-minute Fast test) and never ran —
+Fastest has not had a clean GPU-off run since the guard.
+Defensive per-model fix shipped anyway, Fastest only:
+explicit jinja template (verbatim from its GGUF), stop
+strings `<|im_end|>`/`<|im_start|>`, reply cap 160 -> 96.
+Qwen tiers' request fields stay pinned (test). Phone retest:
+GPU off, fresh app open. If it still times out clean, remove
+the tier (migrate selection to Fast).

@@ -750,7 +750,19 @@ void main() {
           systemPrompt: 'SYS',
           userPrompt: 'USER',
         );
-        expect(r.maxTokens, 160, reason: model.id);
+        expect(r.maxTokens, model.maxTokens, reason: model.id);
+        if (model.id == 'smollm2-360m-q8') {
+          // Fastest fix (2026-12-17): shorter cap, explicit
+          // stops + its own GGUF ChatML template.
+          expect(r.maxTokens, 96);
+          expect(r.stop, ['<|im_end|>', '<|im_start|>']);
+          expect(r.jinjaTemplate, contains('<|im_start|>assistant'));
+        } else {
+          // Qwen tiers stay pinned to measured run-62 fields.
+          expect(r.maxTokens, 160, reason: model.id);
+          expect(r.stop, isNull, reason: model.id);
+          expect(r.jinjaTemplate, isNull, reason: model.id);
+        }
         expect(r.temperature, 0, reason: model.id);
         expect(r.contextSize, model.contextSize, reason: model.id);
         expect(r.contextSize, 2048, reason: model.id);
