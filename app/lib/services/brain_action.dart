@@ -1107,6 +1107,21 @@ String brainVocabularyPrompt() {
   return lines.join('\n');
 }
 
+/// Compact vocabulary for the on-device brain: same specs,
+/// no summaries/hints. Prefill is paid token by token on the
+/// phone CPU, so the local prompt carries only what the model
+/// needs to emit the JSON shape; the validator is unchanged.
+String brainVocabularyPromptCompact() {
+  final lines = <String>[];
+  for (final spec in kBrainActionSpecs) {
+    final fields = spec.fields.entries
+        .map((e) => e.value.required ? '${e.key}*' : e.key)
+        .join(',');
+    lines.add('${spec.wire}($fields)');
+  }
+  return lines.join('\n');
+}
+
 String _fieldTypeLabel(BrainFieldType type) => switch (type) {
   BrainFieldType.camera => 'real camera name',
   BrainFieldType.area => 'existing watch-area name',

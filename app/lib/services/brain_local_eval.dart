@@ -195,6 +195,17 @@ BrainContext brainEvalContext() => const BrainContext(
   ],
 );
 
+/// Tiny context for the quick test: one camera, no saved/watch
+/// lists — the smallest prefill that still exercises the real
+/// prompt + validator path, so first token comes fast.
+BrainContext brainQuickTestContext() => const BrainContext(
+  nowLabel: 'morning',
+  digestTimeLabel: '7:00',
+  savedCameraNames: [],
+  watchAreaNames: [],
+  candidateCameras: [(name: 'STATE AND 79TH', band: 'HIGH')],
+);
+
 BrainValidationContext brainEvalValidationContext() => BrainValidationContext(
   cameras: [
     for (var i = 0; i < kBrainEvalCameras.length; i++)
@@ -364,6 +375,10 @@ Future<LocalBrainTestOutcome> runLocalBrainTest({
   required Future<void> Function(String text) speak,
   void Function(String text)? onStatus,
   Duration quickTimeout = const Duration(seconds: 60),
+
+  /// Silence reads as dead to a screen-reader user; if the
+  /// quick request runs past this, say so out loud.
+  Duration stillThinkingAfter = const Duration(seconds: 15),
 }) async {
   void status(String text) => onStatus?.call(text);
 
@@ -376,14 +391,22 @@ Future<LocalBrainTestOutcome> runLocalBrainTest({
 
   final fixture = kBrainEvalFixtures.first;
   final stopwatch = Stopwatch()..start();
+  final stillThinking = Timer(stillThinkingAfter, () {
+    const text =
+        'Still thinking — the model is loading and reading '
+        'the request on this phone.';
+    status(text);
+    speak(text);
+  });
   String raw;
   try {
     raw = await proposeQuick(
       fixture.request,
-      brainEvalContext(),
+      brainQuickTestContext(),
       const [],
     ).timeout(quickTimeout);
   } catch (e) {
+    stillThinking.cancel();
     stopwatch.stop();
     final message =
         'Quick test failed after ${stopwatch.elapsed.inSeconds} '
@@ -397,6 +420,7 @@ Future<LocalBrainTestOutcome> runLocalBrainTest({
       message: message,
     );
   }
+  stillThinking.cancel();
   stopwatch.stop();
   final seconds = stopwatch.elapsed.inSeconds;
   BrainValidation validation;

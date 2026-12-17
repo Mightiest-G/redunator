@@ -226,7 +226,7 @@ class BrainService {
         // The on-device prompt is prefilled token by token on
         // the phone CPU; fewer candidates = a faster think.
         // The validator still checks against the full list.
-        limit: config.provider == BrainProvider.onDevice ? 24 : 40,
+        limit: config.provider == BrainProvider.onDevice ? 12 : 40,
       ),
     );
     final validationContext = BrainValidationContext(

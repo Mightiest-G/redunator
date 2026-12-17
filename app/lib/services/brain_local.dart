@@ -11,8 +11,7 @@
 // against the size + SHA-256 the source publishes.
 //
 // Safety is identical to the API brain: the local model only
-// PROPOSES actions as JSON (grammar-constrained to an actions
-// list), and every proposal goes through the same deterministic
+// PROPOSES actions as JSON, and every proposal goes through the same deterministic
 // validator, spoken confirmation, log, and undo. There is no
 // second door.
 //
@@ -62,9 +61,9 @@ class LocalBrainModel {
   /// or wrong file is never silently accepted.
   final int approxBytes;
 
-  /// llama.cpp context window. The brain prompt (vocabulary +
-  /// candidate cameras + request) is ~1–1.5k tokens; 3072 leaves
-  /// room for the repair re-ask without a huge KV cache.
+  /// llama.cpp context window. The compact local prompt +
+  /// context + repair re-ask fits in ~1k tokens; 2048 keeps
+  /// the KV cache (and model load) small.
   final int contextSize;
 
   final String blurb;
@@ -101,7 +100,7 @@ const List<LocalBrainModel> kLocalBrainModels = [
     repoId: 'HuggingFaceTB/SmolLM2-360M-Instruct-GGUF',
     fileName: 'smollm2-360m-instruct-q8_0.gguf',
     approxBytes: 386404992,
-    contextSize: 3072,
+    contextSize: 2048,
     blurb:
         'Fastest and smallest. About 0.39 GB download, needs '
         'roughly 0.7 GB of free RAM while it thinks. Simplest '
@@ -116,7 +115,7 @@ const List<LocalBrainModel> kLocalBrainModels = [
     repoId: 'Qwen/Qwen2.5-0.5B-Instruct-GGUF',
     fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
     approxBytes: 491400032,
-    contextSize: 3072,
+    contextSize: 2048,
     blurb:
         'Recommended balance of speed and plan quality. About '
         '0.49 GB download, needs roughly 0.8 GB of free RAM '
@@ -130,7 +129,7 @@ const List<LocalBrainModel> kLocalBrainModels = [
     repoId: 'Qwen/Qwen3-0.6B-GGUF',
     fileName: 'Qwen3-0.6B-Q8_0.gguf',
     approxBytes: 639446688,
-    contextSize: 3072,
+    contextSize: 2048,
     disableThinking: true,
     blurb:
         'A step smarter, a step slower. About 0.64 GB '
@@ -145,7 +144,7 @@ const List<LocalBrainModel> kLocalBrainModels = [
     repoId: 'Qwen/Qwen2.5-1.5B-Instruct-GGUF',
     fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
     approxBytes: 1120000000,
-    contextSize: 3072,
+    contextSize: 2048,
     blurb:
         'Best plans, slowest. About 1.1 GB download, needs '
         'roughly 1.5 GB of free RAM while it thinks. Estimated '
@@ -417,16 +416,6 @@ abstract class LocalInferenceEngine {
   void cancel();
 }
 
-/// JSON schema the reply is grammar-constrained to: an object
-/// with an actions array of objects. Deliberately loose about
-/// fields — the deterministic validator is the gate, exactly as
-/// for the API brain; the grammar only stops prose/markdown
-/// rambling that small models are prone to.
-const String kBrainPlanJsonSchema =
-    '{"type":"object","properties":{"actions":{"type":"array",'
-    '"items":{"type":"object"}}},"required":["actions"],'
-    '"additionalProperties":false}';
-
 class FllamaLocalEngine implements LocalInferenceEngine {
   int? _requestId;
 
@@ -451,7 +440,9 @@ class FllamaLocalEngine implements LocalInferenceEngine {
   }) async {
     final completer = Completer<String>();
     final request = OpenAiRequest(
-      maxTokens: 384,
+      // Plans are small JSON; 160 caps a rambling small
+      // model (384 let it generate far past any valid plan).
+      maxTokens: 160,
       temperature: 0,
       contextSize: model.contextSize,
       // CPU only: predictable on every phone. GPU offload on
@@ -460,7 +451,10 @@ class FllamaLocalEngine implements LocalInferenceEngine {
       numGpuLayers: 0,
       modelPath: modelPath,
       enableThinking: model.disableThinking ? false : null,
-      jsonSchema: kBrainPlanJsonSchema,
+      // No jsonSchema grammar: grammar-constrained decoding
+      // masks the full vocabulary every token and is a known
+      // CPU bottleneck; parseBrainPlan tolerates fences/prose
+      // and the validator + repair loop gate safety anyway.
       messages: [
         Message(Role.system, systemPrompt),
         Message(Role.user, userPrompt),
@@ -550,11 +544,12 @@ class LocalBrainClient {
     return engine.generate(
       model: model,
       modelPath: file.path,
-      systemPrompt: brainSystemPrompt(),
+      systemPrompt: brainSystemPromptCompact(),
       userPrompt: brainUserPrompt(
         context: context,
         request: request,
         repairProblems: repairProblems,
+        compact: true,
       ),
       timeout: timeout,
     );

@@ -333,6 +333,18 @@ class BrainContext {
   /// validator checks names against the real list locally.
   final List<({String name, String band})> candidateCameras;
 
+  /// Compact context for the on-device brain (prefill cost).
+  String toPromptTextCompact() {
+    final lines = <String>[
+      'Time: $nowLabel. Digest: $digestTimeLabel.',
+      'Saved: ${savedCameraNames.isEmpty ? 'none' : savedCameraNames.join('; ')}',
+      'Watch: ${watchAreaNames.isEmpty ? 'none' : watchAreaNames.join('; ')}',
+      'Cameras (copy names exactly): '
+          '${candidateCameras.map((c) => '${c.name}(${c.band})').join('; ')}',
+    ];
+    return lines.join('\n');
+  }
+
   String toPromptText() {
     final lines = <String>[
       'Current time: $nowLabel',
@@ -398,16 +410,29 @@ Rules:
 - For "why" questions use explain_risk; the app explains from the camera's real factors.
 - For drive planning ("get me to X by 9", "plan my drive", stops on the way) use plan_departure; use set_departure_alert only when the driver asked for the alert itself. The destination must be a candidate/saved camera name or an existing watch-area name copied exactly — never invent a place, and never use "home"/"work" unless a watch area or saved camera is actually named that. Stops are real camera names only, at most $kBrainMaxPlanStops, in the order the driver will pass them. arrive_by_hour/minute are the 24-hour arrival time the driver stated (omit if none); day is "today"/"tomorrow" only when stated. drive_minutes only when the driver stated the drive time. Do NOT propose a departure time: the phone computes it deterministically from hourly estimates, closures, events, and weather, speaks the plan, and asks before setting the alert. Redunator advises departure and approach; Maps navigates — there is no navigation action.''';
 
-/// The user-turn prompt, shared verbatim by the API brain and
-/// the on-device brain so both see exactly the same context,
-/// request, and repair problems.
+/// Compact system prompt for the on-device brain. Same
+/// vocabulary and safety rules as [brainSystemPrompt],
+/// compressed hard: prefill runs token by token on the phone
+/// CPU (Gabriel, 2026-12-17: local test too slow). Target
+/// under ~600 tokens; a test bounds its size.
+String brainSystemPromptCompact() =>
+    '''
+You plan actions for Redunator, a Chicago camera ticket-risk app. Reply ONLY with JSON: {"actions":[...]}. No other text. Cannot do it: {"actions":[]}.
+Actions (field* = required):
+${brainVocabularyPromptCompact()}
+Rules: at most $kBrainMaxPlanSteps actions, fewer better. camera/destination/stops: copy exact names from the list, never invent. No spending, sending, sharing location, deleting — no such actions. hour 0-23, minute 0-59. Questions: read-only actions. why -> explain_risk. Drive to X by time -> plan_departure (destination exact name, stops max $kBrainMaxPlanStops, arrive_by_hour/minute if stated, day today/tomorrow if stated); never state a departure time, the phone computes it.''';
+
+/// The user-turn prompt. API brain gets the full context;
+/// on-device gets the compact form (same facts, fewer tokens
+/// to prefill). Request and repair problems are identical.
 String brainUserPrompt({
   required BrainContext context,
   required String request,
   List<String> repairProblems = const [],
+  bool compact = false,
 }) {
   final userText = StringBuffer()
-    ..writeln(context.toPromptText())
+    ..writeln(compact ? context.toPromptTextCompact() : context.toPromptText())
     ..writeln()
     ..writeln('Driver request: $request');
   if (repairProblems.isNotEmpty) {

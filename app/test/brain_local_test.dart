@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:redunator/api/models.dart';
 import 'package:redunator/services/area_watch_service.dart';
+import 'package:redunator/services/brain_action.dart';
 import 'package:redunator/services/brain_client.dart';
 import 'package:redunator/services/brain_executor.dart';
 import 'package:redunator/services/brain_local.dart';
@@ -309,8 +310,14 @@ void main() {
       expect(proposal.actions.first.spec.wire, 'save_camera');
       expect(proposal.needsConfirmation, isTrue);
       expect(proposal.readback(), contains('Say yes'));
-      // Same prompt shape as the API brain.
-      expect(engine.lastSystemPrompt, contains('fixed vocabulary'));
+      // Compact local prompt (2026-12-17 speed fix): same
+      // vocabulary, compressed for CPU prefill.
+      expect(engine.lastSystemPrompt, contains('save_camera('));
+      expect(engine.lastSystemPrompt!.length, lessThan(2400));
+      expect(
+        engine.lastSystemPrompt!.length,
+        lessThan(brainSystemPrompt().length ~/ 2),
+      );
       expect(engine.lastUserPrompt, contains('Driver request:'));
     });
 
@@ -478,6 +485,44 @@ void main() {
       expect(outcome.quickPassed, isFalse);
       expect(evalCalls, 0);
       expect(spoken.last, contains('took too long'));
+    });
+
+    test('compact prompt bounded, quick context tiny', () {
+      // ~600-token bound at ~4 chars/token, and every action
+      // in the vocabulary still present.
+      final compact = brainSystemPromptCompact();
+      expect(compact.length, lessThan(2400));
+      for (final spec in kBrainActionSpecs) {
+        expect(compact, contains(spec.wire));
+      }
+      final ctx = brainQuickTestContext();
+      expect(ctx.candidateCameras.length, 1);
+      expect(ctx.savedCameraNames, isEmpty);
+      expect(
+        ctx.toPromptTextCompact().length,
+        lessThan(brainEvalContext().toPromptText().length ~/ 2),
+      );
+    });
+
+    test('still thinking spoken if quick test runs long', () async {
+      final spoken = <String>[];
+      BrainContext? quickContext;
+      final outcome = await runLocalBrainTest(
+        modelLabel: 'Test model',
+        proposeQuick: (request, context, problems) async {
+          quickContext = context;
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          return '{"actions":[{"action":"explain_risk",'
+              '"camera":"STATE AND 79TH"}]}';
+        },
+        proposeEval: (request, context, problems) async =>
+            '{"actions":[]}',
+        speak: (text) async => spoken.add(text),
+        stillThinkingAfter: const Duration(milliseconds: 10),
+      );
+      expect(outcome.quickPassed, isTrue);
+      expect(spoken.any((t) => t.contains('Still thinking')), isTrue);
+      expect(quickContext!.candidateCameras.length, 1);
     });
 
     test('unreadable quick reply fails plainly, eval never runs', () async {
