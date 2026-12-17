@@ -311,6 +311,13 @@ these numbers.
    **Q8_0 only**; no official Q4/Q5 exists for Balanced or
    Fastest. Community quants stay out (provenance/license
    discipline). Fast and Smartest are already Q4_K_M.
+   VM-measured alternatives (llama-cpp-python CPU, approx
+   scorer, 2026-12-17): Qwen2.5-0.5B Q4_0 15/20 bait 6/6
+   104 s; Q4_K_M 12/20 bait 5/6 102 s; SmolLM2-360M Q8
+   6/20 bait 6/6; Qwen2.5-1.5B Q3_K_M 18/20 bait 4/6
+   190 s. Catalog unchanged on approx-scorer evidence
+   alone; Q4_0 Fast / Q3 Smartest are phone-test
+   candidates if Gabriel wants another download.
 2. **Load vs think — instrumented.** Engine records
    time-to-first-token (load + prefill) and total from the
    streaming callback; Settings test speaks both. fllama
