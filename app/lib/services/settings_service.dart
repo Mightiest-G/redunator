@@ -30,6 +30,7 @@ class AppSettings extends ChangeNotifier {
   static const String _kBrainBaseUrl = 'brain_base_url';
   static const String _kBrainModel = 'brain_model';
   static const String _kBrainLocalModel = 'brain_local_model';
+  static const String _kBrainLocalGpu = 'brain_local_gpu';
   // Same keys morning_digest.dart reads from the background isolate.
   static const String _kDigestHour = 'morning_digest_hour';
   static const String _kDigestMinute = 'morning_digest_minute';
@@ -113,6 +114,11 @@ class AppSettings extends ChangeNotifier {
   /// the recommended model in brain_local.dart).
   String brainLocalModelId = '';
 
+  /// Experimental GPU offload for the on-device brain.
+  /// Default OFF: Vulkan speed/stability varies by phone;
+  /// a GPU failure falls back to CPU once, spoken plainly.
+  bool brainLocalGpuEnabled = false;
+
   BrainConfig get brainConfig => BrainConfig(
     provider: brainProvider,
     presetId: brainPresetId,
@@ -167,6 +173,7 @@ class AppSettings extends ChangeNotifier {
       await prefs.setString(_kBrainModel, s.brainModel);
     }
     s.brainLocalModelId = prefs.getString(_kBrainLocalModel) ?? '';
+    s.brainLocalGpuEnabled = prefs.getBool(_kBrainLocalGpu) ?? false;
     final dh = prefs.getInt(_kDigestHour);
     final dm = prefs.getInt(_kDigestMinute);
     s.digestHour = (dh != null && dh >= 0 && dh <= 23) ? dh : 7;
@@ -197,6 +204,7 @@ class AppSettings extends ChangeNotifier {
     String brainBaseUrl = '',
     String brainModel = '',
     String brainLocalModelId = '',
+    bool brainLocalGpuEnabled = false,
   }) {
     final s = AppSettings._()
       ..alertDistanceM = alertDistanceM
@@ -219,6 +227,7 @@ class AppSettings extends ChangeNotifier {
       ..brainBaseUrl = brainBaseUrl
       ..brainModel = brainModel
       ..brainLocalModelId = brainLocalModelId
+      ..brainLocalGpuEnabled = brainLocalGpuEnabled
       .._loaded = true;
     return s;
   }
@@ -268,6 +277,7 @@ class AppSettings extends ChangeNotifier {
     await prefs.setString(_kBrainBaseUrl, brainBaseUrl);
     await prefs.setString(_kBrainModel, brainModel);
     await prefs.setString(_kBrainLocalModel, brainLocalModelId);
+    await prefs.setBool(_kBrainLocalGpu, brainLocalGpuEnabled);
   }
 
   Future<void> setAlertDistanceM(double v) async {
@@ -430,6 +440,12 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> setBrainLocalModelId(String v) async {
     brainLocalModelId = v;
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> setBrainLocalGpuEnabled(bool v) async {
+    brainLocalGpuEnabled = v;
     await _save();
     notifyListeners();
   }

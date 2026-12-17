@@ -1156,12 +1156,15 @@ class _GatedEngine implements LocalInferenceEngine {
   @override
   void cancel() {}
   @override
+  LocalGenerationTiming? get lastTiming => null;
+  @override
   Future<String> generate({
     required LocalBrainModel model,
     required String modelPath,
     required String systemPrompt,
     required String userPrompt,
     required Duration timeout,
+    LocalEngineOptions options = const LocalEngineOptions(),
   }) {
     calls++;
     return _gate.future;

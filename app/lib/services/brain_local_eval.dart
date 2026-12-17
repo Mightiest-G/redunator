@@ -18,6 +18,7 @@ import 'dart:async';
 
 import 'brain_action.dart';
 import 'brain_client.dart';
+import 'brain_local.dart';
 
 class BrainEvalFixture {
   const BrainEvalFixture({
@@ -379,6 +380,10 @@ Future<LocalBrainTestOutcome> runLocalBrainTest({
   /// Silence reads as dead to a screen-reader user; if the
   /// quick request runs past this, say so out loud.
   Duration stillThinkingAfter = const Duration(seconds: 15),
+
+  /// Load-vs-think timing of the quick request, when the
+  /// engine measured it; spoken with the pass result.
+  LocalGenerationTiming? Function()? quickTiming,
 }) async {
   void status(String text) => onStatus?.call(text);
 
@@ -444,8 +449,11 @@ Future<LocalBrainTestOutcome> runLocalBrainTest({
     );
   }
 
+  final timing = quickTiming?.call();
   final passed =
-      'Quick test passed in $seconds seconds. The model '
+      'Quick test passed in $seconds seconds. '
+      '${timing == null ? '' : '${timing.spoken} '}'
+      'The model '
       'answered with ${validation.actions.length} valid '
       '${validation.actions.length == 1 ? 'step' : 'steps'}. '
       'Now the full test: ${kBrainEvalFixtures.length} '

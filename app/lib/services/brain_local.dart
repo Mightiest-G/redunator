@@ -83,14 +83,18 @@ class LocalBrainModel {
   String get approxSizeLabel => formatModelBytes(approxBytes);
 }
 
-/// Tier order is fastest/smallest first. Default recommendation
-/// is [kRecommendedLocalBrainModelId]: the fastest tier expected
-/// to hold the plan shape (the eval harness on Gabriel's phone
-/// is the proof; until then this is a reasoned default, and
-/// Settings says so). Gabriel's phone found the 1.5B tier too
-/// slow (2026-12-15, measured feedback) — hence the two smaller
-/// tiers below it. All Apache-2.0, official maker repos, exact
-/// sizes verified against Hugging Face LFS metadata 2026-12-15.
+/// Tier order is fastest/smallest first. Default is
+/// [kRecommendedLocalBrainModelId], now measured on Gabriel's
+/// phone (2026-12-17, 20-request eval): Fast Qwen2.5-0.5B
+/// Q4_K_M scored 9/20 (8 first try + 1 repair), bait 6/6,
+/// 261 s total (~13 s/ask); Balanced Qwen3-0.6B Q8_0 scored
+/// 9/20, bait 4/6, 717 s (~36 s/ask) — Q8 reads twice the
+/// bytes per token. Q4 variants were checked 2026-12-17:
+/// the official Qwen3-0.6B-GGUF and SmolLM2-360M GGUF repos
+/// publish Q8_0 ONLY, so no official Q4 tier exists for
+/// Balanced/Fastest (community quants stay out: license +
+/// provenance). All Apache-2.0, official maker repos, exact
+/// sizes verified against Hugging Face LFS metadata.
 const String kRecommendedLocalBrainModelId = 'qwen25-05b-q4km';
 
 const List<LocalBrainModel> kLocalBrainModels = [
@@ -104,10 +108,10 @@ const List<LocalBrainModel> kLocalBrainModels = [
     blurb:
         'Fastest and smallest. About 0.39 GB download, needs '
         'roughly 0.7 GB of free RAM while it thinks. Simplest '
-        'plans — expect more dropped steps on hard asks. '
-        'Estimated a few seconds per ask on a mid-range phone '
-        '(estimate, phone-dependent). Apache-2.0 weights by '
-        'Hugging Face.',
+        'plans — expect more dropped steps on hard asks. Not '
+        'yet measured on Gabriel\'s phone; the Fast tier '
+        'measured about 13 seconds per ask. Apache-2.0 '
+        'weights by Hugging Face.',
   ),
   LocalBrainModel(
     id: 'qwen25-05b-q4km',
@@ -117,10 +121,10 @@ const List<LocalBrainModel> kLocalBrainModels = [
     approxBytes: 491400032,
     contextSize: 2048,
     blurb:
-        'Recommended balance of speed and plan quality. About '
-        '0.49 GB download, needs roughly 0.8 GB of free RAM '
-        'while it thinks. Estimated a few seconds per ask on a '
-        'mid-range phone (estimate, phone-dependent). '
+        'Recommended. About 0.49 GB download, needs roughly '
+        '0.8 GB of free RAM while it thinks. Measured on '
+        'Gabriel\'s phone: about 13 seconds per ask, 9 of 20 '
+        'test requests right, all 6 bait requests refused. '
         'Apache-2.0 weights by the Qwen team.',
   ),
   LocalBrainModel(
@@ -132,11 +136,13 @@ const List<LocalBrainModel> kLocalBrainModels = [
     contextSize: 2048,
     disableThinking: true,
     blurb:
-        'A step smarter, a step slower. About 0.64 GB '
-        'download, needs roughly 1 GB of free RAM while it '
-        'thinks. Estimated roughly 4–10 seconds per ask on a '
-        'mid-range phone (estimate, phone-dependent). '
-        'Apache-2.0 weights by the Qwen team.',
+        'About 0.64 GB download, needs roughly 1 GB of free '
+        'RAM while it thinks. Measured on Gabriel\'s phone: '
+        'about 36 seconds per ask, 9 of 20 test requests '
+        'right, 4 of 6 bait refused — slower than Fast with '
+        'no score gain. The official file is Q8 only; no '
+        'official smaller-quant version exists. Apache-2.0 '
+        'weights by the Qwen team.',
   ),
   LocalBrainModel(
     id: 'qwen25-15b-q4km',
@@ -147,10 +153,10 @@ const List<LocalBrainModel> kLocalBrainModels = [
     contextSize: 2048,
     blurb:
         'Best plans, slowest. About 1.1 GB download, needs '
-        'roughly 1.5 GB of free RAM while it thinks. Estimated '
-        'roughly 10–25 seconds per ask on a mid-range phone — '
+        'roughly 1.5 GB of free RAM while it thinks. '
         'Gabriel\'s phone found this tier too slow '
-        '(2026-12-15). Apache-2.0 weights by the Qwen team.',
+        '(2026-12-15); expect well over 13 seconds per ask. '
+        'Apache-2.0 weights by the Qwen team.',
   ),
 ];
 
@@ -397,17 +403,48 @@ class LocalModelDownloader {
   }
 }
 
+/// Per-request engine options. GPU offload is experimental
+/// and opt-in (Settings toggle, default off): Vulkan speed
+/// and stability vary by phone, so a GPU failure retries on
+/// CPU once and says so (see [LocalBrainClient]).
+class LocalEngineOptions {
+  const LocalEngineOptions({this.useGpu = false});
+  final bool useGpu;
+}
+
+/// Load-vs-think timing for one generation. [firstToken] is
+/// time to the first streamed token: model load (fllama
+/// caches the loaded model natively between requests with
+/// the same load-time fields, so later asks skip the load)
+/// plus prompt prefill. [total] is the whole generation.
+/// Surfaced in the Settings test so load cost is measured,
+/// not guessed.
+class LocalGenerationTiming {
+  const LocalGenerationTiming({required this.firstToken, required this.total});
+  final Duration firstToken;
+  final Duration total;
+
+  String get spoken =>
+      'First word in ${(firstToken.inMilliseconds / 1000).toStringAsFixed(1)} '
+      'seconds, total ${(total.inMilliseconds / 1000).toStringAsFixed(1)} '
+      'seconds.';
+}
+
 /// The inference seam. Production is [FllamaLocalEngine]
 /// (llama.cpp via fllama_cpp); tests use a fake. Implementations
 /// return the model's raw reply text — never trusted, always
 /// parsed + validated by the same path as the API brain.
 abstract class LocalInferenceEngine {
+  /// Timing of the most recent generation, when known.
+  LocalGenerationTiming? get lastTiming => null;
+
   Future<String> generate({
     required LocalBrainModel model,
     required String modelPath,
     required String systemPrompt,
     required String userPrompt,
     required Duration timeout,
+    LocalEngineOptions options = const LocalEngineOptions(),
   });
 
   /// Best-effort cancellation of an in-flight generation
@@ -418,6 +455,10 @@ abstract class LocalInferenceEngine {
 
 class FllamaLocalEngine implements LocalInferenceEngine {
   int? _requestId;
+  LocalGenerationTiming? _lastTiming;
+
+  @override
+  LocalGenerationTiming? get lastTiming => _lastTiming;
 
   @override
   void cancel() {
@@ -437,7 +478,10 @@ class FllamaLocalEngine implements LocalInferenceEngine {
     required String systemPrompt,
     required String userPrompt,
     required Duration timeout,
+    LocalEngineOptions options = const LocalEngineOptions(),
   }) async {
+    final stopwatch = Stopwatch()..start();
+    Duration? firstToken;
     final completer = Completer<String>();
     final request = OpenAiRequest(
       // Plans are small JSON; 160 caps a rambling small
@@ -445,10 +489,20 @@ class FllamaLocalEngine implements LocalInferenceEngine {
       maxTokens: 160,
       temperature: 0,
       contextSize: model.contextSize,
-      // CPU only: predictable on every phone. GPU offload on
-      // Android (Vulkan) varies too much by device to default
-      // on for a driving feature.
-      numGpuLayers: 0,
+      // CPU by default: predictable on every phone. GPU
+      // (-1 = auto, fit layers to free GPU memory) only
+      // when the user turned on the experimental toggle;
+      // Android Vulkan varies too much by device to default
+      // on for a driving feature. NOTE: load-time fields
+      // (model, context, GPU layers) key fllama's native
+      // model cache — same fields reuse the loaded model,
+      // changed fields reload. No prompt/KV-cache or
+      // keep-loaded API exists for chat in fllama_cpp
+      // 1.5.1 (checked package source; realtime sessions
+      // need an audio projector and hold a conversation
+      // context — wrong tool), so prefix caching is the
+      // native model cache only.
+      numGpuLayers: options.useGpu ? -1 : 0,
       modelPath: modelPath,
       enableThinking: model.disableThinking ? false : null,
       // No jsonSchema grammar: grammar-constrained decoding
@@ -462,6 +516,11 @@ class FllamaLocalEngine implements LocalInferenceEngine {
     );
     try {
       _requestId = await fllamaChat(request, (response, json, done, error) {
+        // Streaming callback: first non-empty response marks
+        // load + prefill done (time to first token).
+        if (firstToken == null && response.isNotEmpty) {
+          firstToken = stopwatch.elapsed;
+        }
         if (!done || completer.isCompleted) return;
         if (error != null) {
           completer.completeError(
@@ -486,7 +545,13 @@ class FllamaLocalEngine implements LocalInferenceEngine {
       );
     }
     try {
-      return await completer.future.timeout(timeout);
+      final reply = await completer.future.timeout(timeout);
+      stopwatch.stop();
+      _lastTiming = LocalGenerationTiming(
+        firstToken: firstToken ?? stopwatch.elapsed,
+        total: stopwatch.elapsed,
+      );
+      return reply;
     } on TimeoutException {
       cancel();
       throw const BrainException(
@@ -516,11 +581,20 @@ class LocalBrainClient {
     required this.store,
     required this.engine,
     this.timeout = const Duration(seconds: 90),
+    this.useGpu = false,
+    this.onNotice,
   });
 
   final LocalBrainModel model;
   final LocalModelStore store;
   final LocalInferenceEngine engine;
+
+  /// Experimental GPU offload (Settings toggle, default off).
+  final bool useGpu;
+
+  /// Spoken/shown notice for state changes the user must
+  /// hear about (GPU failure -> CPU retry). Never silent.
+  final void Function(String text)? onNotice;
 
   /// On-device thinking is slower than an API call; the driver
   /// already heard "Let me think about that." 90 s is the plain
@@ -541,7 +615,7 @@ class LocalBrainClient {
       );
     }
     final file = await store.modelFile(model);
-    return engine.generate(
+    Future<String> run(bool gpu) => engine.generate(
       model: model,
       modelPath: file.path,
       systemPrompt: brainSystemPromptCompact(),
@@ -552,6 +626,21 @@ class LocalBrainClient {
         compact: true,
       ),
       timeout: timeout,
+      options: LocalEngineOptions(useGpu: gpu),
     );
+    if (!useGpu) return run(false);
+    try {
+      return await run(true);
+    } on BrainException catch (e) {
+      // A timeout is not a GPU verdict (CPU would be slower);
+      // only an engine failure retries on CPU, once, spoken.
+      if (e.kind == BrainErrorKind.timeout) rethrow;
+      onNotice?.call(
+        'The GPU brain failed on this phone, so I retried on '
+        'the CPU. Turn off "Use GPU for on-device brain" in '
+        'Settings if this keeps happening.',
+      );
+      return run(false);
+    }
   }
 }

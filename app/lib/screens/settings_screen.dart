@@ -274,16 +274,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     // Quick request gets a 60 s bound; the full score keeps
     // the normal 90 s per-request bound.
+    void notice(String text) {
+      if (mounted) setState(() => _localEvalResult = text);
+      unawaited(widget.spoken.speakText(text));
+    }
+
     final quickClient = LocalBrainClient(
       model: model,
       store: store,
       engine: engine,
       timeout: const Duration(seconds: 60),
+      useGpu: widget.settings.brainLocalGpuEnabled,
+      onNotice: notice,
     );
     final evalClient = LocalBrainClient(
       model: model,
       store: store,
       engine: engine,
+      useGpu: widget.settings.brainLocalGpuEnabled,
+      onNotice: notice,
     );
     try {
       await runLocalBrainTest(
@@ -299,6 +308,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           repairProblems: problems,
         ),
         speak: widget.spoken.speakText,
+        quickTiming: () => engine.lastTiming,
         onStatus: (text) {
           if (mounted) setState(() => _localEvalResult = text);
         },
@@ -1584,6 +1594,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(localBrainModelById(s.brainLocalModelId).blurb),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Use GPU for on-device brain (experimental)',
+                    ),
+                    subtitle: const Text(
+                      'Off by default. May think faster on some '
+                      'phones, may fail on others — a failure '
+                      'retries on the CPU and tells you. Test '
+                      'with the button below after turning it on.',
+                    ),
+                    value: s.brainLocalGpuEnabled,
+                    onChanged: (v) async {
+                      unawaited(widget.sound.playTap());
+                      await s.setBrainLocalGpuEnabled(v);
+                      setState(() {});
+                    },
+                  ),
                   const SizedBox(height: 8),
                   Text(switch (_localState) {
                     LocalModelState.ready =>

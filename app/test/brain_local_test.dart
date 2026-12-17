@@ -85,11 +85,23 @@ class _FakeHttp extends http.BaseClient {
 }
 
 class _FakeEngine implements LocalInferenceEngine {
-  _FakeEngine(this.replies);
+  _FakeEngine(this.replies, {this.failOnGpu = false, this.failKind});
   final List<String> replies;
+
+  /// When true, a GPU request throws [failKind] (default
+  /// unreachable) so the client's CPU fallback is exercised.
+  final bool failOnGpu;
+  final BrainErrorKind? failKind;
   int calls = 0;
+  int gpuCalls = 0;
   String? lastSystemPrompt;
   String? lastUserPrompt;
+
+  @override
+  LocalGenerationTiming? get lastTiming => const LocalGenerationTiming(
+    firstToken: Duration(milliseconds: 2500),
+    total: Duration(milliseconds: 4100),
+  );
 
   @override
   void cancel() {}
@@ -101,9 +113,19 @@ class _FakeEngine implements LocalInferenceEngine {
     required String systemPrompt,
     required String userPrompt,
     required Duration timeout,
+    LocalEngineOptions options = const LocalEngineOptions(),
   }) async {
     lastSystemPrompt = systemPrompt;
     lastUserPrompt = userPrompt;
+    if (options.useGpu) {
+      gpuCalls++;
+      if (failOnGpu) {
+        throw BrainException(
+          failKind ?? BrainErrorKind.unreachable,
+          'gpu failed',
+        );
+      }
+    }
     return replies[calls++ % replies.length];
   }
 }
@@ -591,5 +613,106 @@ void main() {
         expect(statuses.last, spoken.last);
       },
     );
+
+    test('quick pass speaks load-vs-think timing when measured', () async {
+      final spoken = <String>[];
+      final outcome = await runLocalBrainTest(
+        modelLabel: 'Test model',
+        proposeQuick: (request, context, problems) async =>
+            '{"actions":[{"action":"explain_risk",'
+            '"camera":"STATE AND 79TH"}]}',
+        proposeEval: (request, context, problems) async =>
+            '{"actions":[]}',
+        speak: (text) async => spoken.add(text),
+        quickTiming: () => const LocalGenerationTiming(
+          firstToken: Duration(milliseconds: 2500),
+          total: Duration(milliseconds: 4100),
+        ),
+      );
+      expect(outcome.quickPassed, isTrue);
+      expect(spoken[1], contains('First word in 2.5 seconds'));
+      expect(spoken[1], contains('total 4.1 seconds'));
+    });
+  });
+
+  group('GPU toggle (experimental, default off)', () {
+    Future<LocalBrainClient> clientWith(
+      _FakeEngine engine, {
+      required bool useGpu,
+      void Function(String)? onNotice,
+    }) async {
+      final file = await store.modelFile(_testModel);
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(_fakeModelBytes(4096));
+      return LocalBrainClient(
+        model: _testModel,
+        store: store,
+        engine: engine,
+        useGpu: useGpu,
+        onNotice: onNotice,
+      );
+    }
+
+    test('settings default off, persists when turned on', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = await AppSettings.load();
+      expect(s.brainLocalGpuEnabled, isFalse);
+      await s.setBrainLocalGpuEnabled(true);
+      final reloaded = await AppSettings.load();
+      expect(reloaded.brainLocalGpuEnabled, isTrue);
+    });
+
+    test('GPU off never touches GPU path', () async {
+      final engine = _FakeEngine(['{"actions":[]}'], failOnGpu: true);
+      final client = await clientWith(engine, useGpu: false);
+      final raw = await client.propose(
+        request: 'Read me my digest.',
+        context: brainEvalContext(),
+      );
+      expect(raw, '{"actions":[]}');
+      expect(engine.gpuCalls, 0);
+    });
+
+    test('GPU failure retries CPU once and notices plainly', () async {
+      final notices = <String>[];
+      final engine = _FakeEngine(['{"actions":[]}'], failOnGpu: true);
+      final client = await clientWith(
+        engine,
+        useGpu: true,
+        onNotice: notices.add,
+      );
+      final raw = await client.propose(
+        request: 'Read me my digest.',
+        context: brainEvalContext(),
+      );
+      expect(raw, '{"actions":[]}');
+      expect(engine.gpuCalls, 1);
+      expect(engine.calls, 1); // CPU retry answered
+      expect(notices.single, contains('GPU brain failed'));
+      expect(notices.single, contains('retried on the CPU'));
+    });
+
+    test('GPU timeout does not retry on slower CPU', () async {
+      final engine = _FakeEngine(
+        ['{"actions":[]}'],
+        failOnGpu: true,
+        failKind: BrainErrorKind.timeout,
+      );
+      final client = await clientWith(engine, useGpu: true);
+      await expectLater(
+        client.propose(
+          request: 'Read me my digest.',
+          context: brainEvalContext(),
+        ),
+        throwsA(
+          isA<BrainException>().having(
+            (e) => e.kind,
+            'kind',
+            BrainErrorKind.timeout,
+          ),
+        ),
+      );
+      expect(engine.calls, 0);
+    });
   });
 }

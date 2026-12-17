@@ -189,6 +189,8 @@ class _HomePageState extends State<_HomePage> {
         model: localBrainModelById(widget.settings.brainLocalModelId),
         store: _localModelStore,
         engine: _localEngine,
+        useGpu: widget.settings.brainLocalGpuEnabled,
+        onNotice: (text) => unawaited(_spoken.speakText(text)),
       ),
     );
     // Voice commands (Exclusive): tap-to-talk + "hey Freda" wake

@@ -294,7 +294,46 @@ Settings → **Test on-device brain** runs it on the phone after
 download and reports first-try / after-repair / bait-refused /
 dropped-steps / total seconds. Unit tests prove the scorer
 (perfect fake = 20/20, reckless fake = bait still refused by
-the validator). First real numbers come from Gabriel's phone.
+the validator).
+
+Measured on Gabriel's phone (2026-12-17, worked-examples
+prompt): Fast Qwen2.5-0.5B Q4_K_M **9/20** (8 + 1 repair),
+bait **6/6**, 261 s (~13 s/ask). Balanced Qwen3-0.6B Q8_0
+**9/20**, bait **4/6**, 717 s (~36 s/ask). API brain stays
+primary; Fast is the local backup. Catalog blurbs carry
+these numbers.
+
+### Optimization pass (2026-12-17, Gabriel: "Do all")
+
+1. **Q4 tiers — blocked by official repos.** Checked HF
+   2026-12-17: `Qwen/Qwen3-0.6B-GGUF` and
+   `HuggingFaceTB/SmolLM2-360M-Instruct-GGUF` publish
+   **Q8_0 only**; no official Q4/Q5 exists for Balanced or
+   Fastest. Community quants stay out (provenance/license
+   discipline). Fast and Smartest are already Q4_K_M.
+2. **Load vs think — instrumented.** Engine records
+   time-to-first-token (load + prefill) and total from the
+   streaming callback; Settings test speaks both. fllama
+   caches the loaded model natively keyed by load-time
+   fields (model/context/GPU layers), so repeat asks skip
+   the load; changing GPU toggle reloads once.
+3. **Prompt/KV cache — no API.** fllama_cpp 1.5.1 source
+   checked: no prefix/KV-cache or keep-loaded chat API.
+   Realtime sessions need an audio projector and hold a
+   conversation context (wrong tool, would leak turns into
+   each other). Native model cache (item 2) is what exists.
+4. **GPU toggle shipped.** Settings → "Use GPU for
+   on-device brain (experimental)", default OFF,
+   `numGpuLayers: -1` (auto) when on. Engine failure
+   retries CPU once with a spoken notice; timeout does not
+   retry (CPU is slower). Phone test decides.
+5. **Speculative decoding — not safely usable.** fllama's
+   `draftModelPath` accepts only trained drafters (MTP /
+   DFlash / DSpark metadata, e.g. Gemma-4 assistants,
+   Qwen3-8B-DSpark); a plain smaller model (Qwen2.5-0.5B
+   drafting for 1.5B) has unrecognized metadata and loads
+   as MTP, which it is not. No drafter exists for these
+   tiers. Skipped with evidence, not faked.
 
 ### Honest limits (Phase 3)
 
