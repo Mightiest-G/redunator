@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:fllama_cpp/fllama_cpp.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:redunator/api/models.dart';
@@ -546,8 +547,7 @@ void main() {
           return '{"actions":[{"action":"explain_risk",'
               '"camera":"STATE AND 79TH"}]}';
         },
-        proposeEval: (request, context, problems) async =>
-            '{"actions":[]}',
+        proposeEval: (request, context, problems) async => '{"actions":[]}',
         speak: (text) async => spoken.add(text),
         stillThinkingAfter: const Duration(milliseconds: 10),
       );
@@ -621,8 +621,7 @@ void main() {
         proposeQuick: (request, context, problems) async =>
             '{"actions":[{"action":"explain_risk",'
             '"camera":"STATE AND 79TH"}]}',
-        proposeEval: (request, context, problems) async =>
-            '{"actions":[]}',
+        proposeEval: (request, context, problems) async => '{"actions":[]}',
         speak: (text) async => spoken.add(text),
         quickTiming: () => const LocalGenerationTiming(
           firstToken: Duration(milliseconds: 2500),
@@ -713,6 +712,176 @@ void main() {
         ),
       );
       expect(engine.calls, 0);
+    });
+
+    test('GPU timeout notice says close and reopen, no CPU retry', () async {
+      final engine = _FakeEngine(
+        ['{"actions":[]}'],
+        failOnGpu: true,
+        failKind: BrainErrorKind.timeout,
+      );
+      final client = await clientWith(engine, useGpu: true);
+      await expectLater(
+        client.propose(
+          request: 'Read me my digest.',
+          context: brainEvalContext(),
+        ),
+        throwsA(
+          isA<BrainException>().having(
+            (e) => e.spoken,
+            'spoken',
+            allOf(
+              contains('Close and reopen Redunator'),
+              contains('direct commands and the API brain still work'),
+            ),
+          ),
+        ),
+      );
+      expect(engine.calls, 0);
+    });
+  });
+
+  group('regression guard (2026-12-17 wedged engine)', () {
+    test('GPU-off request fields exactly match measured run 62', () {
+      for (final model in kLocalBrainModels) {
+        final r = buildLocalOpenAiRequest(
+          model: model,
+          modelPath: '/models/${model.fileName}',
+          systemPrompt: 'SYS',
+          userPrompt: 'USER',
+        );
+        expect(r.maxTokens, 160, reason: model.id);
+        expect(r.temperature, 0, reason: model.id);
+        expect(r.contextSize, model.contextSize, reason: model.id);
+        expect(r.contextSize, 2048, reason: model.id);
+        expect(r.numGpuLayers, 0, reason: model.id);
+        expect(
+          r.enableThinking,
+          model.disableThinking ? false : null,
+          reason: model.id,
+        );
+        expect(r.modelPath, '/models/${model.fileName}');
+        expect(r.messages.length, 2);
+        expect(r.messages[0].role, Role.system);
+        expect(r.messages[0].text, 'SYS');
+        expect(r.messages[1].role, Role.user);
+        expect(r.messages[1].text, 'USER');
+      }
+    });
+
+    test('GPU-on changes numGpuLayers to -1 and nothing else', () {
+      final model = localBrainModelById(kRecommendedLocalBrainModelId);
+      final off = buildLocalOpenAiRequest(
+        model: model,
+        modelPath: '/m.gguf',
+        systemPrompt: 'SYS',
+        userPrompt: 'USER',
+      );
+      final on = buildLocalOpenAiRequest(
+        model: model,
+        modelPath: '/m.gguf',
+        systemPrompt: 'SYS',
+        userPrompt: 'USER',
+        options: const LocalEngineOptions(useGpu: true),
+      );
+      expect(on.numGpuLayers, -1);
+      expect(on.maxTokens, off.maxTokens);
+      expect(on.temperature, off.temperature);
+      expect(on.contextSize, off.contextSize);
+      expect(on.enableThinking, off.enableThinking);
+      expect(on.modelPath, off.modelPath);
+      expect(on.messages.map((m) => m.text), off.messages.map((m) => m.text));
+    });
+
+    test('concurrent generate fails immediately, never queues', () {
+      final guard = LocalEngineGuard();
+      guard.begin();
+      expect(
+        guard.begin,
+        throwsA(
+          isA<LocalBrainUnavailableException>().having(
+            (e) => e.spoken,
+            'spoken',
+            contains('already thinking'),
+          ),
+        ),
+      );
+      guard.complete();
+      guard.begin(); // free again after completion
+      guard.complete();
+    });
+
+    test('timeout poisons: later requests fail fast with restart text', () {
+      final guard = LocalEngineGuard();
+      guard.begin();
+      expect(guard.timedOut(), isTrue);
+      expect(guard.wedged, isTrue);
+      expect(
+        guard.begin,
+        throwsA(
+          isA<LocalBrainUnavailableException>().having(
+            (e) => e.spoken,
+            'spoken',
+            allOf(
+              contains('stopped responding'),
+              contains('Close and reopen Redunator'),
+              contains('direct commands and the API brain still work'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('barge-in cancel then timeout does not poison', () {
+      final guard = LocalEngineGuard();
+      guard.begin();
+      guard.markUserCancel();
+      expect(guard.timedOut(), isFalse);
+      expect(guard.wedged, isFalse);
+      guard.begin(); // engine usable again
+      guard.complete();
+    });
+
+    test('engine error completion does not poison', () {
+      final guard = LocalEngineGuard();
+      guard.begin();
+      guard.complete();
+      expect(guard.wedged, isFalse);
+      guard.begin();
+      guard.complete();
+    });
+
+    test('eval aborts after 3 consecutive timeouts, partial score', () async {
+      var calls = 0;
+      final result = await runBrainEval(
+        propose: (request, context, problems) async {
+          calls++;
+          throw const BrainException(BrainErrorKind.timeout, 'timed out');
+        },
+      );
+      expect(calls, 3);
+      expect(result.aborted, isTrue);
+      expect(result.attempted, 3);
+      expect(result.total, kBrainEvalFixtures.length);
+      expect(result.summary, contains('stopped early'));
+      expect(result.summary, contains('Partial score'));
+      expect(result.summary, contains('Close and reopen Redunator'));
+    });
+
+    test('eval does not abort on non-consecutive errors', () async {
+      // Error, error, answered (bad plan + repair), then
+      // errors again: the answered fixture resets the count,
+      // so the abort lands on fixture 6, not fixture 3.
+      var calls = 0;
+      final result = await runBrainEval(
+        propose: (request, context, problems) async {
+          calls++;
+          if (calls == 3 || calls == 4) return '{"actions":[]}';
+          throw const BrainException(BrainErrorKind.timeout, 'timed out');
+        },
+      );
+      expect(result.aborted, isTrue);
+      expect(result.attempted, 6);
     });
   });
 }

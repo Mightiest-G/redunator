@@ -342,6 +342,36 @@ these numbers.
    as MTP, which it is not. No drafter exists for these
    tiers. Skipped with evidence, not faked.
 
+### Wedged-engine regression guard (2026-12-17)
+
+Gabriel's phone: Fastest quick test timed out with GPU on AND
+off; the Fast full test then ran 25+ minutes incomplete.
+GPU-off request fields were verified identical to the
+measured run-62 build (`numGpuLayers: 0`; fllama openai.dart:
+-1 auto GPU, 0 CPU) — the regression was not the request.
+Likely cause: a hung GPU/Vulkan generation wedges the
+in-process native engine; cancel does not unwedge it, later
+CPU requests queue behind it, and the eval burned 20 x 90 s
+timeouts. Thermal throttling may have contributed. Guard
+shipped so failure is fast and plain, never a 25-minute
+queue:
+
+- `buildLocalOpenAiRequest` extracted pure; a test pins the
+  GPU-off fields to run 62 exactly (GPU-on changes only
+  `numGpuLayers` to -1).
+- `LocalEngineGuard`: a generation timeout poisons the
+  engine for the session — later requests fail immediately
+  with "stopped responding, close and reopen Redunator,
+  direct commands and the API brain still work". A concurrent
+  request fails immediately instead of queueing. Barge-in
+  cancel does not poison.
+- Eval aborts after 3 consecutive brain errors/timeouts and
+  reports the partial score plainly.
+- GPU timeout never retries on CPU (wedged engine) and its
+  notice says to restart the app; Settings GPU subtitle says
+  the same. Fastest blurb now records the phone timeout and
+  recommends Fast.
+
 ### Honest limits (Phase 3)
 
 - **Inference is not device-verified.** The Dart side is

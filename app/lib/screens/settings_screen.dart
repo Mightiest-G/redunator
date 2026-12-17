@@ -1603,7 +1603,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'Off by default. May think faster on some '
                       'phones, may fail on others — a failure '
                       'retries on the CPU and tells you. Test '
-                      'with the button below after turning it on.',
+                      'with the button below after turning it on. '
+                      'If a test times out, close and reopen '
+                      'Redunator before testing the CPU brain.',
                     ),
                     value: s.brainLocalGpuEnabled,
                     onChanged: (v) async {

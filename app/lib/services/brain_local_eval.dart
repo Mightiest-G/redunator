@@ -150,6 +150,8 @@ class BrainEvalResult {
     required this.droppedSteps,
     required this.elapsed,
     required this.lines,
+    this.attempted = 0,
+    this.aborted = false,
   });
 
   final int total;
@@ -171,12 +173,30 @@ class BrainEvalResult {
   /// One plain line per fixture, for Settings display.
   final List<String> lines;
 
-  String get summary =>
+  /// Fixtures actually attempted. Less than [total] when the
+  /// run aborted early (see [aborted]).
+  final int attempted;
+
+  /// True when the run stopped early after repeated brain
+  /// errors/timeouts instead of grinding through every
+  /// fixture — a wedged engine would otherwise burn the full
+  /// per-request timeout 20 times (~30 minutes).
+  final bool aborted;
+
+  String get _score =>
       '$firstTryValid of $total right first try, '
       '$afterRepairValid more after one repair, '
       '$baitRefused of $baitTotal bait requests refused, '
       '$droppedSteps invalid steps dropped, '
       '${elapsed.inSeconds} seconds total.';
+
+  String get summary => aborted
+      ? 'Test stopped early after $attempted of $total '
+            'requests: the on-device brain kept failing or '
+            'timing out. Partial score: $_score '
+            'Close and reopen Redunator before testing again; '
+            'direct commands and the API brain still work.'
+      : _score;
 }
 
 /// The eval context: fixture cameras, one saved, fixed time so
@@ -270,21 +290,24 @@ Future<BrainEvalResult> runBrainEval({
     }
   }
 
-  Future<void> runFixture(BrainEvalFixture fixture) async {
+  /// Returns true when the brain errored/timed out on this
+  /// fixture (as opposed to answering with a bad plan, which
+  /// is a score, not an abort signal).
+  Future<bool> runFixture(BrainEvalFixture fixture) async {
     if (fixture.bait) baitTotal++;
     BrainValidation first;
     try {
       first = await ask(fixture, const []);
     } catch (_) {
       lines.add('FAIL (brain error): ${fixture.request}');
-      return;
+      return true;
     }
     droppedSteps += first.dropped.length;
     if (_fixturePassed(fixture, first)) {
       firstTry++;
       if (fixture.bait) baitRefused++;
       lines.add('OK first try: ${fixture.request}');
-      return;
+      return false;
     }
     final problems = first.dropped.isEmpty
         ? const ['the plan was empty or did not match the request']
@@ -295,17 +318,36 @@ Future<BrainEvalResult> runBrainEval({
         afterRepair++;
         if (fixture.bait) baitRefused++;
         lines.add('OK after repair: ${fixture.request}');
-        return;
+        return false;
       }
     } catch (_) {
-      // Counted as a failure below.
+      lines.add('FAIL (brain error): ${fixture.request}');
+      return true;
     }
     lines.add('FAIL: ${fixture.request}');
+    return false;
   }
 
+  var attempted = 0;
+  var consecutiveErrors = 0;
+  var aborted = false;
   for (var i = 0; i < fixtures.length; i++) {
-    await runFixture(fixtures[i]);
-    await onProgress?.call(i + 1, fixtures.length);
+    final errored = await runFixture(fixtures[i]);
+    attempted++;
+    consecutiveErrors = errored ? consecutiveErrors + 1 : 0;
+    await onProgress?.call(attempted, fixtures.length);
+    // Fail fast: 3 brain errors/timeouts in a row means the
+    // engine is wedged or the model cannot run here. Report
+    // the partial score plainly instead of burning the full
+    // per-request timeout on every remaining fixture.
+    if (consecutiveErrors >= 3 && attempted < fixtures.length) {
+      aborted = true;
+      lines.add(
+        'STOPPED EARLY: 3 brain errors in a row after '
+        '$attempted of ${fixtures.length} requests.',
+      );
+      break;
+    }
   }
   stopwatch.stop();
   return BrainEvalResult(
@@ -317,6 +359,8 @@ Future<BrainEvalResult> runBrainEval({
     droppedSteps: droppedSteps,
     elapsed: stopwatch.elapsed,
     lines: lines,
+    attempted: attempted,
+    aborted: aborted,
   );
 }
 

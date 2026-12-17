@@ -108,9 +108,9 @@ const List<LocalBrainModel> kLocalBrainModels = [
     blurb:
         'Fastest and smallest. About 0.39 GB download, needs '
         'roughly 0.7 GB of free RAM while it thinks. Simplest '
-        'plans — expect more dropped steps on hard asks. Not '
-        'yet measured on Gabriel\'s phone; the Fast tier '
-        'measured about 13 seconds per ask. Apache-2.0 '
+        'plans — expect more dropped steps on hard asks. '
+        'Timed out on Gabriel\'s phone (2026-12-17); the '
+        'Fast tier is recommended instead. Apache-2.0 '
         'weights by Hugging Face.',
   ),
   LocalBrainModel(
@@ -453,7 +453,142 @@ abstract class LocalInferenceEngine {
   void cancel();
 }
 
+/// Plain spoken text when the native engine is wedged: a
+/// generation timed out and the in-process llama.cpp engine
+/// cannot be trusted to answer again (cancel does not unwedge
+/// it — observed 2026-12-17: a hung GPU generation left later
+/// CPU requests queueing behind it for 25+ minutes). Failing
+/// fast with restart guidance beats queueing silently.
+const String kLocalBrainWedgedText =
+    'The on-device brain stopped responding. Close and reopen '
+    'Redunator to use it again; direct commands and the API '
+    'brain still work.';
+
+const String kLocalBrainBusyText =
+    'The on-device brain is already thinking about another '
+    'request. Nothing was done; wait for it to finish, or use '
+    'a direct command.';
+
+/// Wedged/busy engine failure. Distinct type so
+/// [LocalBrainClient] never "retries on CPU" into the same
+/// wedged engine and misreports it as a GPU failure.
+class LocalBrainUnavailableException extends BrainException {
+  const LocalBrainUnavailableException(String spoken)
+    : super(BrainErrorKind.unreachable, spoken);
+}
+
+/// A generation timeout. [wedged] is true when the timeout
+/// poisoned the engine (restart needed); false after a
+/// user barge-in cancel, which must not poison.
+class LocalBrainTimeoutException extends BrainException {
+  const LocalBrainTimeoutException(String spoken, {required this.wedged})
+    : super(BrainErrorKind.timeout, spoken);
+  final bool wedged;
+}
+
+/// Pure request builder — the exact fields sent to llama.cpp,
+/// extracted so a regression test can pin them. GPU-off fields
+/// are identical to the measured run-62 build (2026-12-17,
+/// ~13 s/ask on Gabriel's phone): maxTokens 160, temperature
+/// 0, contextSize = model.contextSize (2048), numGpuLayers 0
+/// (CPU; -1 = GPU auto in fllama's openai.dart), thinking off
+/// only for models that need it, system+user messages. The
+/// GPU toggle changes numGpuLayers and nothing else.
+OpenAiRequest buildLocalOpenAiRequest({
+  required LocalBrainModel model,
+  required String modelPath,
+  required String systemPrompt,
+  required String userPrompt,
+  LocalEngineOptions options = const LocalEngineOptions(),
+}) {
+  return OpenAiRequest(
+    // Plans are small JSON; 160 caps a rambling small
+    // model (384 let it generate far past any valid plan).
+    maxTokens: 160,
+    temperature: 0,
+    contextSize: model.contextSize,
+    // CPU by default: predictable on every phone. GPU
+    // (-1 = auto, fit layers to free GPU memory) only
+    // when the user turned on the experimental toggle;
+    // Android Vulkan varies too much by device to default
+    // on for a driving feature. NOTE: load-time fields
+    // (model, context, GPU layers) key fllama's native
+    // model cache — same fields reuse the loaded model,
+    // changed fields reload. No prompt/KV-cache or
+    // keep-loaded API exists for chat in fllama_cpp
+    // 1.5.1 (checked package source; realtime sessions
+    // need an audio projector and hold a conversation
+    // context — wrong tool), so prefix caching is the
+    // native model cache only.
+    numGpuLayers: options.useGpu ? -1 : 0,
+    modelPath: modelPath,
+    enableThinking: model.disableThinking ? false : null,
+    // No jsonSchema grammar: grammar-constrained decoding
+    // masks the full vocabulary every token and is a known
+    // CPU bottleneck; parseBrainPlan tolerates fences/prose
+    // and the validator + repair loop gate safety anyway.
+    messages: [
+      Message(Role.system, systemPrompt),
+      Message(Role.user, userPrompt),
+    ],
+  );
+}
+
+/// Poison/busy state for the single in-process native engine.
+/// One generation at a time, never queued: a concurrent
+/// request fails immediately and plainly. A timeout poisons
+/// the engine for the rest of the app session (only closing
+/// and reopening Redunator clears it); a user barge-in cancel
+/// does not poison, even if the cancelled generation then
+/// runs into its timeout. Extracted as a pure state class so
+/// the transitions are unit-testable without native code.
+class LocalEngineGuard {
+  bool _wedged = false;
+  bool _inFlight = false;
+  bool _userCancelled = false;
+
+  bool get wedged => _wedged;
+  bool get inFlight => _inFlight;
+
+  /// Starts a generation or throws immediately — wedged and
+  /// busy both fail fast, never queue behind a hung request.
+  void begin() {
+    if (_wedged) {
+      throw const LocalBrainUnavailableException(kLocalBrainWedgedText);
+    }
+    if (_inFlight) {
+      throw const LocalBrainUnavailableException(kLocalBrainBusyText);
+    }
+    _inFlight = true;
+    _userCancelled = false;
+  }
+
+  /// Barge-in: the user stopped this generation. A later
+  /// timeout of the same generation must not poison.
+  void markUserCancel() {
+    if (_inFlight) _userCancelled = true;
+  }
+
+  /// Generation finished or errored (not a timeout): the
+  /// engine answered, so it is not wedged.
+  void complete() {
+    _inFlight = false;
+    _userCancelled = false;
+  }
+
+  /// Generation timed out. Poisons unless the user had
+  /// already cancelled it. Returns true when poisoned.
+  bool timedOut() {
+    final poison = !_userCancelled;
+    if (poison) _wedged = true;
+    _inFlight = false;
+    _userCancelled = false;
+    return poison;
+  }
+}
+
 class FllamaLocalEngine implements LocalInferenceEngine {
+  final LocalEngineGuard _guard = LocalEngineGuard();
   int? _requestId;
   LocalGenerationTiming? _lastTiming;
 
@@ -462,6 +597,11 @@ class FllamaLocalEngine implements LocalInferenceEngine {
 
   @override
   void cancel() {
+    _guard.markUserCancel();
+    _cancelNative();
+  }
+
+  void _cancelNative() {
     final id = _requestId;
     if (id != null) {
       // Fire-and-forget: barge-in must never block on the engine.
@@ -480,86 +620,88 @@ class FllamaLocalEngine implements LocalInferenceEngine {
     required Duration timeout,
     LocalEngineOptions options = const LocalEngineOptions(),
   }) async {
+    // Throws immediately when wedged or busy — no queueing
+    // behind a hung native generation.
+    _guard.begin();
     final stopwatch = Stopwatch()..start();
     Duration? firstToken;
     final completer = Completer<String>();
-    final request = OpenAiRequest(
-      // Plans are small JSON; 160 caps a rambling small
-      // model (384 let it generate far past any valid plan).
-      maxTokens: 160,
-      temperature: 0,
-      contextSize: model.contextSize,
-      // CPU by default: predictable on every phone. GPU
-      // (-1 = auto, fit layers to free GPU memory) only
-      // when the user turned on the experimental toggle;
-      // Android Vulkan varies too much by device to default
-      // on for a driving feature. NOTE: load-time fields
-      // (model, context, GPU layers) key fllama's native
-      // model cache — same fields reuse the loaded model,
-      // changed fields reload. No prompt/KV-cache or
-      // keep-loaded API exists for chat in fllama_cpp
-      // 1.5.1 (checked package source; realtime sessions
-      // need an audio projector and hold a conversation
-      // context — wrong tool), so prefix caching is the
-      // native model cache only.
-      numGpuLayers: options.useGpu ? -1 : 0,
+    final request = buildLocalOpenAiRequest(
+      model: model,
       modelPath: modelPath,
-      enableThinking: model.disableThinking ? false : null,
-      // No jsonSchema grammar: grammar-constrained decoding
-      // masks the full vocabulary every token and is a known
-      // CPU bottleneck; parseBrainPlan tolerates fences/prose
-      // and the validator + repair loop gate safety anyway.
-      messages: [
-        Message(Role.system, systemPrompt),
-        Message(Role.user, userPrompt),
-      ],
+      systemPrompt: systemPrompt,
+      userPrompt: userPrompt,
+      options: options,
     );
-    try {
-      _requestId = await fllamaChat(request, (response, json, done, error) {
-        // Streaming callback: first non-empty response marks
-        // load + prefill done (time to first token).
-        if (firstToken == null && response.isNotEmpty) {
-          firstToken = stopwatch.elapsed;
-        }
-        if (!done || completer.isCompleted) return;
-        if (error != null) {
-          completer.completeError(
-            const BrainException(
-              BrainErrorKind.unreachable,
-              'The on-device brain could not run on this phone. '
-              'It may need more free memory. Nothing was done; '
-              'try a direct command, or switch the brain to API '
-              'in Settings.',
-            ),
-          );
-        } else {
-          completer.complete(response);
-        }
-      });
-    } catch (_) {
-      throw const BrainException(
-        BrainErrorKind.unreachable,
-        'The on-device brain could not start on this phone. '
-        'Nothing was done; try a direct command, or switch the '
-        'brain to API in Settings.',
-      );
+
+    Future<String> run() async {
+      try {
+        _requestId = await fllamaChat(request, (response, json, done, error) {
+          // Streaming callback: first non-empty response marks
+          // load + prefill done (time to first token). Kept:
+          // one isNotEmpty check per callback is cheap and it
+          // is the only load-vs-think signal available.
+          if (firstToken == null && response.isNotEmpty) {
+            firstToken = stopwatch.elapsed;
+          }
+          if (!done || completer.isCompleted) return;
+          if (error != null) {
+            completer.completeError(
+              const BrainException(
+                BrainErrorKind.unreachable,
+                'The on-device brain could not run on this phone. '
+                'It may need more free memory. Nothing was done; '
+                'try a direct command, or switch the brain to API '
+                'in Settings.',
+              ),
+            );
+          } else {
+            completer.complete(response);
+          }
+        });
+      } catch (_) {
+        throw const BrainException(
+          BrainErrorKind.unreachable,
+          'The on-device brain could not start on this phone. '
+          'Nothing was done; try a direct command, or switch the '
+          'brain to API in Settings.',
+        );
+      }
+      return completer.future;
     }
+
     try {
-      final reply = await completer.future.timeout(timeout);
+      // The timeout covers starting the native request too,
+      // not just waiting for its reply.
+      final reply = await run().timeout(timeout);
       stopwatch.stop();
       _lastTiming = LocalGenerationTiming(
         firstToken: firstToken ?? stopwatch.elapsed,
         total: stopwatch.elapsed,
       );
+      _guard.complete();
       return reply;
     } on TimeoutException {
-      cancel();
-      throw const BrainException(
-        BrainErrorKind.timeout,
-        'The on-device brain took too long, so I stopped it. '
-        'Nothing was done; try a direct command, or the smaller '
-        'model in Settings.',
+      // Poison first (unless user-cancelled), then ask the
+      // native engine to stop — cancel alone does not unwedge
+      // a hung generation, which is why the guard exists.
+      final poisoned = _guard.timedOut();
+      _cancelNative();
+      throw LocalBrainTimeoutException(
+        poisoned
+            ? 'The on-device brain took too long and stopped '
+                  'responding, so I stopped it. Nothing was done. '
+                  'Close and reopen Redunator before using the '
+                  'on-device brain again; direct commands and the '
+                  'API brain still work.'
+            : 'The on-device brain took too long, so I stopped '
+                  'it. Nothing was done; try a direct command, or '
+                  'the smaller model in Settings.',
+        wedged: poisoned,
       );
+    } catch (_) {
+      _guard.complete();
+      rethrow;
     } finally {
       _requestId = null;
     }
@@ -632,9 +774,24 @@ class LocalBrainClient {
     try {
       return await run(true);
     } on BrainException catch (e) {
-      // A timeout is not a GPU verdict (CPU would be slower);
-      // only an engine failure retries on CPU, once, spoken.
-      if (e.kind == BrainErrorKind.timeout) rethrow;
+      // Wedged/busy: a CPU retry would hit the same engine
+      // and fail (or worse, queue) — surface it as-is.
+      if (e is LocalBrainUnavailableException) rethrow;
+      // A timeout is not a GPU verdict (CPU would be slower,
+      // and a hung GPU generation wedges the shared native
+      // engine, so a CPU retry would queue behind it). No
+      // retry; the notice says to restart the app. A
+      // user-cancelled timeout keeps its plain stopped text.
+      if (e.kind == BrainErrorKind.timeout) {
+        if (e is LocalBrainTimeoutException && !e.wedged) rethrow;
+        throw const BrainException(
+          BrainErrorKind.timeout,
+          'The GPU on-device brain timed out and stopped '
+          'responding. Nothing was done. Close and reopen '
+          'Redunator before testing the CPU brain; direct '
+          'commands and the API brain still work.',
+        );
+      }
       onNotice?.call(
         'The GPU brain failed on this phone, so I retried on '
         'the CPU. Turn off "Use GPU for on-device brain" in '
