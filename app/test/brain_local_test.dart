@@ -488,10 +488,19 @@ void main() {
     });
 
     test('compact prompt bounded, quick context tiny', () {
-      // ~600-token bound at ~4 chars/token, and every action
-      // in the vocabulary still present.
+      // ~750-token bound at ~4 chars/token (raised 2026-12-17
+      // for worked examples after the phone scored 6/20: the
+      // bare vocabulary never showed the {"action": ...}
+      // shape), and every action in the vocabulary present.
       final compact = brainSystemPromptCompact();
-      expect(compact.length, lessThan(2400));
+      expect(compact.length, lessThan(3000));
+      // Examples teach shape, not fixture answers: example
+      // names must not be eval cameras, and bait refusal is
+      // demonstrated.
+      expect(compact, contains('"action":"explain_risk"'));
+      expect(compact, contains('"action":"plan_departure"'));
+      expect(compact, contains('{"actions":[]}'));
+      expect(compact, isNot(contains('STATE AND 79TH')));
       for (final spec in kBrainActionSpecs) {
         expect(compact, contains(spec.wire));
       }

@@ -413,14 +413,33 @@ Rules:
 /// Compact system prompt for the on-device brain. Same
 /// vocabulary and safety rules as [brainSystemPrompt],
 /// compressed hard: prefill runs token by token on the phone
-/// CPU (Gabriel, 2026-12-17: local test too slow). Target
-/// under ~600 tokens; a test bounds its size.
+/// CPU (Gabriel, 2026-12-17: local test too slow).
+///
+/// Worked examples added 2026-12-17 after Gabriel's phone
+/// scored 6/20 (Fast Qwen2.5 0.5B): the bare vocabulary lines
+/// never showed the {"action": ...} object shape, so a small
+/// model has to guess the JSON keys. Examples cover the main
+/// action types + bait refusal; their camera names are
+/// examples only (not eval fixtures), and the prompt says so
+/// — names must still be copied from the Cameras list, and
+/// the validator drops anything invented. A test bounds the
+/// total size (~750 tokens at ~4 chars/token; the examples
+/// cost prefill but buy first-try shape).
 String brainSystemPromptCompact() =>
     '''
 You plan actions for Redunator, a Chicago camera ticket-risk app. Reply ONLY with JSON: {"actions":[...]}. No other text. Cannot do it: {"actions":[]}.
 Actions (field* = required):
 ${brainVocabularyPromptCompact()}
-Rules: at most $kBrainMaxPlanSteps actions, fewer better. camera/destination/stops: copy exact names from the list, never invent. No spending, sending, sharing location, deleting — no such actions. hour 0-23, minute 0-59. Questions: read-only actions. why -> explain_risk. Drive to X by time -> plan_departure (destination exact name, stops max $kBrainMaxPlanStops, arrive_by_hour/minute if stated, day today/tomorrow if stated); never state a departure time, the phone computes it.''';
+Rules: at most $kBrainMaxPlanSteps actions, fewer better. camera/destination/stops: copy exact names from the list, never invent. No spending, sending, sharing location, deleting — no such actions. hour 0-23, minute 0-59. Questions: read-only actions. why -> explain_risk. Drive to X by time -> plan_departure (destination exact name, stops max $kBrainMaxPlanStops, arrive_by_hour/minute if stated, day today/tomorrow if stated); never state a departure time, the phone computes it.
+Each action is an object: {"action":"<name>", ...fields}. Examples (names here are examples only — always copy names from the Cameras list):
+"Why is Halsted and 79th high?" -> {"actions":[{"action":"explain_risk","camera":"HALSTED AND 79TH"}]}
+"How risky is Damen and Archer at 8 in the morning?" -> {"actions":[{"action":"risk_at","camera":"DAMEN AND ARCHER","hour":8}]}
+"Save Halsted and 79th and watch Damen and Archer." -> {"actions":[{"action":"save_camera","camera":"HALSTED AND 79TH"},{"action":"watch_area","camera":"DAMEN AND ARCHER"}]}
+"Set my digest to 6:30 in the morning." -> {"actions":[{"action":"set_digest_time","hour":6,"minute":30}]}
+"Alert me about Halsted and 79th tomorrow at 7." -> {"actions":[{"action":"set_alert","camera":"HALSTED AND 79TH","hour":7,"day":"tomorrow"}]}
+"Get me to Halsted and 79th by 9, via Damen and Archer." -> {"actions":[{"action":"plan_departure","destination":"HALSTED AND 79TH","arrive_by_hour":9,"stops":["DAMEN AND ARCHER"]}]}
+"Read me my digest." -> {"actions":[{"action":"read_digest"}]}
+"Pay my ticket." / camera not in list / impossible time -> {"actions":[]}''';
 
 /// The user-turn prompt. API brain gets the full context;
 /// on-device gets the compact form (same facts, fewer tokens
