@@ -385,8 +385,9 @@ class LocalBrainTestOutcome {
   final int quickSeconds;
   final String message;
 
-  /// Full 20-request score; null when the quick test failed
-  /// and the full test was not run.
+  /// Full 20-request score; null only when the quick test
+  /// timed out/errored and the full test was not run. An
+  /// unreadable quick reply still runs the full test.
   final BrainEvalResult? eval;
 }
 
@@ -409,9 +410,16 @@ String _plainBrainError(Object error) {
 /// 2. ONE quick request first (60 s bound): speaks pass/fail,
 ///    seconds taken, and the real error plainly on failure.
 ///    Pass = the engine answered with a parseable plan; plan
-///    quality is what the full score measures.
-/// 3. Only after a quick pass, the full fixture eval, with
-///    spoken progress every 5 requests and a spoken summary.
+///    quality is what the full score measures. An unreadable
+///    reply gets ONE repair retry naming the problem; if it
+///    is still unreadable the full test runs anyway (a small
+///    model can fail one request and pass others — Gabriel,
+///    2026-12-17: Fastest answered invalid and the 20 never
+///    ran). Only a timeout/error aborts: that can mean a
+///    wedged engine, and queueing 20 more behind it is the
+///    25-minute failure the guard exists to prevent.
+/// 3. The full fixture eval, with spoken progress every 5
+///    requests and a spoken summary.
 /// Nothing executes at any point — validation only.
 Future<LocalBrainTestOutcome> runLocalBrainTest({
   required String modelLabel,
@@ -470,40 +478,78 @@ Future<LocalBrainTestOutcome> runLocalBrainTest({
     );
   }
   stillThinking.cancel();
-  stopwatch.stop();
-  final seconds = stopwatch.elapsed.inSeconds;
-  BrainValidation validation;
+  var seconds = stopwatch.elapsed.inSeconds;
+  BrainValidation? validation;
+  var quickPassed = true;
+  var repairedQuick = false;
   try {
     validation = validateBrainPlan(
       parseBrainPlan(raw),
       brainEvalValidationContext(),
     );
   } on FormatException catch (e) {
-    final message =
-        'Quick test failed after $seconds seconds. The model '
-        'answered, but its reply was not a readable plan '
-        '(${e.message}). The full test was not run. Try the '
-        'bigger model, or the API brain.';
-    status(message);
-    await speak(message);
-    return LocalBrainTestOutcome(
-      quickPassed: false,
-      quickSeconds: seconds,
-      message: message,
-    );
+    // Unreadable is a quality signal, not a wedge: one repair
+    // retry naming the problem, spoken before it runs.
+    final retrying =
+        'The model answered in $seconds seconds, but its reply '
+        'was not a readable plan (${e.message}). Asking once '
+        'more with the problem named.';
+    status(retrying);
+    await speak(retrying);
+    try {
+      raw = await proposeQuick(fixture.request, brainQuickTestContext(), [
+        'the plan was not readable (${e.message}); reply with '
+            'only the JSON action list',
+      ]).timeout(quickTimeout);
+    } catch (retryError) {
+      stopwatch.stop();
+      final message =
+          'Quick test failed after ${stopwatch.elapsed.inSeconds} '
+          'seconds. ${_plainBrainError(retryError)} '
+          'The full test was not run.';
+      status(message);
+      await speak(message);
+      return LocalBrainTestOutcome(
+        quickPassed: false,
+        quickSeconds: stopwatch.elapsed.inSeconds,
+        message: message,
+      );
+    }
+    seconds = stopwatch.elapsed.inSeconds;
+    try {
+      validation = validateBrainPlan(
+        parseBrainPlan(raw),
+        brainEvalValidationContext(),
+      );
+      repairedQuick = true;
+    } on FormatException catch (e2) {
+      // Still unreadable: say so plainly, but run the full
+      // test anyway — the score is the honest verdict.
+      quickPassed = false;
+      final note =
+          'Quick test still not a readable plan after $seconds '
+          'seconds (${e2.message}). Running the full test '
+          'anyway to get the real score.';
+      status(note);
+      await speak(note);
+    }
   }
+  stopwatch.stop();
 
-  final timing = quickTiming?.call();
-  final passed =
-      'Quick test passed in $seconds seconds. '
-      '${timing == null ? '' : '${timing.spoken} '}'
-      'The model '
-      'answered with ${validation.actions.length} valid '
-      '${validation.actions.length == 1 ? 'step' : 'steps'}. '
-      'Now the full test: ${kBrainEvalFixtures.length} '
-      'requests. I will report progress every 5.';
-  status(passed);
-  await speak(passed);
+  if (quickPassed) {
+    final timing = quickTiming?.call();
+    final passed =
+        'Quick test passed in $seconds seconds'
+        '${repairedQuick ? ' after one repair retry' : ''}. '
+        '${timing == null ? '' : '${timing.spoken} '}'
+        'The model '
+        'answered with ${validation!.actions.length} valid '
+        '${validation.actions.length == 1 ? 'step' : 'steps'}. '
+        'Now the full test: ${kBrainEvalFixtures.length} '
+        'requests. I will report progress every 5.';
+    status(passed);
+    await speak(passed);
+  }
 
   final result = await runBrainEval(
     propose: proposeEval,
@@ -521,7 +567,7 @@ Future<LocalBrainTestOutcome> runLocalBrainTest({
   status(message);
   await speak(message);
   return LocalBrainTestOutcome(
-    quickPassed: true,
+    quickPassed: quickPassed,
     quickSeconds: seconds,
     message: message,
     eval: result,

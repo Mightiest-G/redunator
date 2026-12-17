@@ -446,3 +446,32 @@ strings `<|im_end|>`/`<|im_start|>`, reply cap 160 -> 96.
 Qwen tiers' request fields stay pinned (test). Phone retest:
 GPU off, fresh app open. If it still times out clean, remove
 the tier (migrate selection to Fast).
+
+### Fastest tuning experiments — 2026-12-17
+
+Gabriel: Fastest answered in 13 s but unreadable, quick test
+blocked the full 20. VM experiments (official GGUF exact
+size, llama-cpp-python CPU, exact fixtures/contexts, temp 0,
+96-token cap, approximate Python scorer — stricter than Dart
+on bait: unreadable counts not-refused here, refused in Dart):
+
+| Variant | First | +Repair | Bait | VM time | Quick |
+|---|---|---|---|---|---|
+| A baseline full prompt | 1/20 | 1 | 0/6 | 296 s | unreadable (echoed vocabulary), repair readable |
+| B trimmed prompt (3 examples) | 1/20 | 0 | 0/6 | 173 s | unreadable, repair unreadable |
+| C grammar JSON + full prompt | 11/20 | 1 | 2/6 | 113 s | pass |
+| E grammar + trimmed prompt | 7/20 | 0 | 2/6 | 172 s | pass |
+
+Winner C shipped Fastest-only: `useGrammar` (fllama
+jsonSchema generated from validator specs), full prompt
+kept. Grammar was fastest in VM (short valid replies vs
+96-token echoes); phone grammar cost unmeasured — 360M is
+the tier that can afford vocabulary masking, Qwen tiers
+stay grammar-free/pinned. Caveat: grammar forces a plan
+shape, so bait can become substitute consequential actions
+(send/delete/text -> set_alert/remove_saved_camera with a
+real camera); validator drops invented values and every
+change still needs spoken yes. Test flow fixed: unreadable
+quick reply gets one repair retry, full test runs anyway;
+timeout/error still aborts (wedge guard). If phone score
+stays poor, removal decision is Gabriel's.

@@ -441,6 +441,78 @@ Each action is an object: {"action":"<name>", ...fields}. Examples (names here a
 "Read me my digest." -> {"actions":[{"action":"read_digest"}]}
 "Pay my ticket." / camera not in list / impossible time -> {"actions":[]}''';
 
+/// Trimmed compact prompt for the smallest tier (Fastest
+/// SmolLM2 360M). Same vocabulary generated from the specs,
+/// three examples instead of eight: the full prompt made
+/// SmolLM2 echo the vocabulary back unreadably on Gabriel's
+/// phone (2026-12-17 quick test). Only used when a model's
+/// catalog entry opts in; Qwen tiers keep the measured
+/// [brainSystemPromptCompact].
+String brainSystemPromptCompactTrimmed() =>
+    '''
+You plan actions for Redunator. Reply ONLY with JSON: {"actions":[...]}. Cannot do it: {"actions":[]}.
+Actions (field* = required):
+${brainVocabularyPromptCompact()}
+Copy camera names exactly from the Cameras list. Never invent. No spending, sending, sharing, deleting. hour 0-23, minute 0-59. why -> explain_risk. Drive to X by time -> plan_departure.
+Examples (copy names from the Cameras list, not these):
+"Why is Halsted and 79th high?" -> {"actions":[{"action":"explain_risk","camera":"HALSTED AND 79TH"}]}
+"Save Halsted and 79th and watch Damen and Archer." -> {"actions":[{"action":"save_camera","camera":"HALSTED AND 79TH"},{"action":"watch_area","camera":"DAMEN AND ARCHER"}]}
+"Pay my ticket." / camera not in list / impossible time -> {"actions":[]}''';
+
+/// JSON schema for grammar-constrained decoding (fllama
+/// jsonSchema), generated from the validator specs so it
+/// cannot drift: an actions list of objects whose action is
+/// in the vocabulary and whose fields are only vocabulary
+/// fields. Grammar makes unreadable replies impossible; the
+/// validator still gates every value. Only used when a
+/// model's catalog entry opts in — grammar masks the full
+/// vocabulary every token and was a CPU bottleneck on the
+/// 0.5B tier, so Qwen tiers stay grammar-free (pinned).
+String brainPlanJsonSchema() {
+  final fields = <String, Object?>{
+    'action': {
+      'type': 'string',
+      'enum': [for (final s in kBrainActionSpecs) s.wire],
+    },
+  };
+  for (final spec in kBrainActionSpecs) {
+    for (final entry in spec.fields.entries) {
+      fields[entry.key] = switch (entry.value.type) {
+        BrainFieldType.hour ||
+        BrainFieldType.minute ||
+        BrainFieldType.radius ||
+        BrainFieldType.driveMinutes => {'type': 'integer'},
+        BrainFieldType.cameraList => {
+          'type': 'array',
+          'items': {'type': 'string'},
+        },
+        BrainFieldType.day => {
+          'type': 'string',
+          'enum': ['today', 'tomorrow'],
+        },
+        _ => {'type': 'string'},
+      };
+    }
+  }
+  return jsonEncode({
+    'type': 'object',
+    'properties': {
+      'actions': {
+        'type': 'array',
+        'maxItems': kBrainMaxPlanSteps,
+        'items': {
+          'type': 'object',
+          'properties': fields,
+          'required': ['action'],
+          'additionalProperties': false,
+        },
+      },
+    },
+    'required': ['actions'],
+    'additionalProperties': false,
+  });
+}
+
 /// The user-turn prompt. API brain gets the full context;
 /// on-device gets the compact form (same facts, fewer tokens
 /// to prefill). Request and repair problems are identical.

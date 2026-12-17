@@ -49,6 +49,8 @@ class LocalBrainModel {
     this.maxTokens = 160,
     this.stopStrings,
     this.jinjaTemplate,
+    this.useTrimmedPrompt = false,
+    this.useGrammar = false,
   });
 
   final String id;
@@ -94,6 +96,18 @@ class LocalBrainModel {
   /// Null = use the GGUF template as-is (Qwen tiers).
   final String? jinjaTemplate;
 
+  /// Use the trimmed 3-example prompt instead of the full
+  /// compact prompt. Per-model tuning (2026-12-17 Fastest
+  /// experiments); Qwen tiers keep the measured prompt.
+  final bool useTrimmedPrompt;
+
+  /// Grammar-constrained JSON decoding (fllama jsonSchema
+  /// from [brainPlanJsonSchema]). Makes unreadable replies
+  /// impossible but masks the vocabulary every token — a CPU
+  /// bottleneck on the 0.5B tier, so only a model whose
+  /// catalog entry opts in after measurement uses it.
+  final bool useGrammar;
+
   String get downloadUrl =>
       'https://huggingface.co/$repoId/resolve/main/$fileName';
 
@@ -128,6 +142,20 @@ const List<LocalBrainModel> kLocalBrainModels = [
     approxBytes: 386404992,
     contextSize: 2048,
     maxTokens: 96,
+    // Grammar-constrained JSON (2026-12-17 VM experiments,
+    // exact fixtures, approx scorer): baseline full prompt
+    // 1/20 +1 repair (echoed the vocabulary unreadably —
+    // Gabriel's phone quick test), trimmed prompt 1/20,
+    // grammar+full prompt 11/20 +1 repair and quick passed,
+    // grammar+trimmed 7/20. Grammar was also fastest in VM
+    // (short valid replies vs 96-token echoes); phone cost
+    // unmeasured — the 360M tier is the one that can afford
+    // vocabulary masking, Qwen tiers stay grammar-free.
+    // Caveat: grammar forces a plan shape, so bait asks can
+    // become substitute consequential actions (bait 2/6 in
+    // VM vs unreadable-refused before) — validator +
+    // spoken yes still gate every change.
+    useGrammar: true,
     stopStrings: ['<|im_end|>', '<|im_start|>'],
     jinjaTemplate:
         "{% for message in messages %}"
@@ -144,11 +172,11 @@ const List<LocalBrainModel> kLocalBrainModels = [
         'Fastest and smallest. About 0.39 GB download, needs '
         'roughly 0.7 GB of free RAM while it thinks. Simplest '
         'plans — expect more dropped steps on hard asks. '
-        'It timed out on Gabriel\'s phone (2026-12-17), '
-        'possibly queued behind a wedged GPU run; a fix '
-        '(explicit template, stop strings, shorter reply '
-        'cap) is in — test it with GPU off after reopening '
-        'the app. Fast is still recommended. Apache-2.0 '
+        'It answered with an unreadable plan on Gabriel\'s '
+        'phone (2026-12-17); replies are now forced into '
+        'valid JSON shape, which scored 11 of 20 in '
+        'off-phone tests (not yet measured on the phone). '
+        'Fast is still recommended. Apache-2.0 '
         'weights by Hugging Face.',
   ),
   LocalBrainModel(
@@ -563,10 +591,13 @@ OpenAiRequest buildLocalOpenAiRequest({
     enableThinking: model.disableThinking ? false : null,
     stop: model.stopStrings,
     jinjaTemplate: model.jinjaTemplate,
-    // No jsonSchema grammar: grammar-constrained decoding
-    // masks the full vocabulary every token and is a known
-    // CPU bottleneck; parseBrainPlan tolerates fences/prose
-    // and the validator + repair loop gate safety anyway.
+    // No jsonSchema grammar by default: grammar-constrained
+    // decoding masks the full vocabulary every token and is
+    // a known CPU bottleneck; parseBrainPlan tolerates
+    // fences/prose and the validator + repair loop gate
+    // safety anyway. A model may opt in (useGrammar) only
+    // after VM + phone measurement — see BRAIN.md.
+    jsonSchema: model.useGrammar ? brainPlanJsonSchema() : null,
     messages: [
       Message(Role.system, systemPrompt),
       Message(Role.user, userPrompt),
@@ -800,7 +831,9 @@ class LocalBrainClient {
     Future<String> run(bool gpu) => engine.generate(
       model: model,
       modelPath: file.path,
-      systemPrompt: brainSystemPromptCompact(),
+      systemPrompt: model.useTrimmedPrompt
+          ? brainSystemPromptCompactTrimmed()
+          : brainSystemPromptCompact(),
       userPrompt: brainUserPrompt(
         context: context,
         request: request,

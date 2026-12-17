@@ -556,21 +556,56 @@ void main() {
       expect(quickContext!.candidateCameras.length, 1);
     });
 
-    test('unreadable quick reply fails plainly, eval never runs', () async {
+    test(
+      'unreadable quick reply: repair retry, full test runs anyway',
+      () async {
+        // Gabriel 2026-12-17: Fastest answered invalid and the
+        // full 20 never ran. Unreadable is quality, not wedge.
+        final spoken = <String>[];
+        var evalCalls = 0;
+        var quickCalls = 0;
+        final outcome = await runLocalBrainTest(
+          modelLabel: 'Test model',
+          proposeQuick: (request, context, problems) async {
+            quickCalls++;
+            return 'sure thing!';
+          },
+          proposeEval: (request, context, problems) async {
+            evalCalls++;
+            return '{"actions":[]}';
+          },
+          speak: (text) async => spoken.add(text),
+        );
+        expect(outcome.quickPassed, isFalse);
+        expect(quickCalls, 2); // first + one repair retry
+        expect(evalCalls, greaterThan(0));
+        expect(outcome.eval, isNotNull);
+        expect(spoken.any((t) => t.contains('not a readable plan')), isTrue);
+        expect(
+          spoken.any((t) => t.contains('Running the full test anyway')),
+          isTrue,
+        );
+        expect(spoken.last, contains('test finished'));
+      },
+    );
+
+    test('quick repair retry can pass', () async {
       final spoken = <String>[];
-      var evalCalls = 0;
       final outcome = await runLocalBrainTest(
         modelLabel: 'Test model',
-        proposeQuick: (request, context, problems) async => 'sure thing!',
-        proposeEval: (request, context, problems) async {
-          evalCalls++;
-          return '{"actions":[]}';
-        },
+        proposeQuick: (request, context, problems) async => problems.isEmpty
+            ? 'sure thing!'
+            : '{"actions":[{"action":"explain_risk",'
+                  '"camera":"STATE AND 79TH"}]}',
+        proposeEval: (request, context, problems) async => '{"actions":[]}',
         speak: (text) async => spoken.add(text),
       );
-      expect(outcome.quickPassed, isFalse);
-      expect(evalCalls, 0);
-      expect(spoken.last, contains('not a readable plan'));
+      expect(outcome.quickPassed, isTrue);
+      expect(outcome.eval, isNotNull);
+      expect(
+        spoken.any((t) => t.contains('after one repair retry')),
+        isTrue,
+      );
     });
 
     test(
@@ -752,16 +787,26 @@ void main() {
         );
         expect(r.maxTokens, model.maxTokens, reason: model.id);
         if (model.id == 'smollm2-360m-q8') {
-          // Fastest fix (2026-12-17): shorter cap, explicit
-          // stops + its own GGUF ChatML template.
+          // Fastest tuning (2026-12-17): shorter cap, explicit
+          // stops + its own GGUF ChatML template, grammar-
+          // constrained JSON (VM winner: 11/20 vs 1/20), full
+          // prompt (trimmed prompt measured worse).
           expect(r.maxTokens, 96);
           expect(r.stop, ['<|im_end|>', '<|im_start|>']);
           expect(r.jinjaTemplate, contains('<|im_start|>assistant'));
+          expect(model.useGrammar, isTrue);
+          expect(model.useTrimmedPrompt, isFalse);
+          expect(r.jsonSchema, isNotNull);
+          expect(r.jsonSchema, contains('"explain_risk"'));
+          expect(r.jsonSchema, contains('"additionalProperties":false'));
         } else {
           // Qwen tiers stay pinned to measured run-62 fields.
           expect(r.maxTokens, 160, reason: model.id);
           expect(r.stop, isNull, reason: model.id);
           expect(r.jinjaTemplate, isNull, reason: model.id);
+          expect(model.useGrammar, isFalse, reason: model.id);
+          expect(model.useTrimmedPrompt, isFalse, reason: model.id);
+          expect(r.jsonSchema, isNull, reason: model.id);
         }
         expect(r.temperature, 0, reason: model.id);
         expect(r.contextSize, model.contextSize, reason: model.id);
