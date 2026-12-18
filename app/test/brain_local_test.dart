@@ -212,6 +212,28 @@ void main() {
       expect(localBrainModelById('').id, kRecommendedLocalBrainModelId);
       expect(localBrainModelById('nope').id, 'smollm2-360m-redunator-tuned');
       expect(localBrainModelById('qwen3-06b-q8').disableThinking, isTrue);
+      // Tuned Fastest is the default local tier (Gabriel's
+      // phone 2026-12-18: 16/20 + 4 repair, bait 6/6, 43 s);
+      // an explicit stored selection is still respected.
+      expect(kRecommendedLocalBrainModelId, 'smollm2-360m-redunator-tuned');
+      expect(kLocalBrainModels.first.label, contains('default'));
+      expect(kLocalBrainModels.first.blurb, contains('16 of'));
+      expect(kLocalBrainModels.first.blurb, contains('20 of 20'));
+      expect(kLocalBrainModels.first.blurb, contains('43 seconds'));
+      expect(localBrainModelById('qwen25-05b-q4km').id, 'qwen25-05b-q4km');
+      // Download-source privacy wording is per-model accurate:
+      // tuned Fastest is Redunator-hosted, Qwen tiers official.
+      expect(
+        kLocalBrainModels.first.downloadSourceText,
+        contains("Redunator's model storage"),
+      );
+      expect(
+        kLocalBrainModels.first.downloadSourceText,
+        isNot(contains('Qwen')),
+      );
+      for (final m in kLocalBrainModels.skip(1)) {
+        expect(m.downloadSourceText, contains("Qwen team's official"));
+      }
     });
   });
 

@@ -1,14 +1,16 @@
 // Redunator AI brain, Phase 3: on-device model option.
 //
 // The same brain, running on the phone: a small open-weight model
-// (Apache-2.0 Qwen weights, GGUF format) downloaded ONLY when the
+// (Apache-2.0 weights, GGUF format) downloaded ONLY when the
 // user taps Download in Settings — never bundled with the app,
 // never downloaded silently — and run locally with llama.cpp
 // (fllama_cpp). Nothing about a brain request leaves the phone:
 // no provider, no key, no bill. The one network use is the model
-// download itself, from the model's official Hugging Face repo,
-// with the size shown before the tap and the file verified
-// against the size + SHA-256 the source publishes.
+// download itself — Qwen tiers from the Qwen team's official
+// Hugging Face repo, the tuned Fastest tier from Redunator's
+// model storage — with the size shown before the tap and the
+// file verified against its checksum (published by the source,
+// or pinned in code for the tuned model).
 //
 // Safety is identical to the API brain: the local model only
 // PROPOSES actions as JSON, and every proposal goes through the same deterministic
@@ -111,7 +113,7 @@ class LocalBrainModel {
   final bool useGrammar;
 
   /// Direct download URL for a model we host ourselves (the
-  /// LoRA-tuned Fastest, a GitHub release asset). When set, it
+  /// LoRA-tuned Fastest, hosted on Redunator's model storage). When set, it
   /// replaces the Hugging Face URL and [expectedSha256] is the
   /// pinned checksum verified after download — no metadata
   /// fetch, the hash in code is the source of truth.
@@ -122,6 +124,19 @@ class LocalBrainModel {
       directDownloadUrl ??
       'https://huggingface.co/$repoId/resolve/main/$fileName';
 
+  /// Plain download-source wording for Settings privacy text,
+  /// accurate per model: the tuned Fastest file is hosted by
+  /// Redunator and verified against the checksum pinned in
+  /// this catalog; Qwen tiers come from the Qwen team's
+  /// official Hugging Face page and its published checksum.
+  String get downloadSourceText => directDownloadUrl != null
+      ? 'Redunator\'s model storage (the tuned model was '
+            'fine-tuned by Muse from Apache-2.0 SmolLM2 '
+            'weights), verified against the checksum pinned '
+            'in the app'
+      : 'the Qwen team\'s official Hugging Face page, '
+            'verified against its published checksum';
+
   /// Hugging Face API metadata for the repo, including each
   /// file's exact size and LFS SHA-256.
   String get metadataUrl =>
@@ -130,24 +145,26 @@ class LocalBrainModel {
   String get approxSizeLabel => formatModelBytes(approxBytes);
 }
 
-/// Tier order is fastest/smallest first. Default is
-/// [kRecommendedLocalBrainModelId], now measured on Gabriel's
-/// phone (2026-12-17, 20-request eval): Fast Qwen2.5-0.5B
-/// Q4_K_M scored 9/20 (8 first try + 1 repair), bait 6/6,
-/// 261 s total (~13 s/ask); Balanced Qwen3-0.6B Q8_0 scored
-/// 9/20, bait 4/6, 717 s (~36 s/ask) — Q8 reads twice the
-/// bytes per token. Q4 variants were checked 2026-12-17:
-/// the official Qwen3-0.6B-GGUF and SmolLM2-360M GGUF repos
-/// publish Q8_0 ONLY, so no official Q4 tier exists for
-/// Balanced/Fastest (community quants stay out: license +
-/// provenance). All Apache-2.0, official maker repos, exact
-/// sizes verified against Hugging Face LFS metadata.
+/// Tier order is fastest/smallest first. Default for new /
+/// no-selection users is [kRecommendedLocalBrainModelId] —
+/// the LoRA-tuned Fastest tier, measured on Gabriel's phone
+/// 2026-12-18 (APK 74): 16/20 first try + 4 after repair
+/// (20/20), bait 6/6, 2 invalid steps dropped, 43 s total.
+/// An existing stored selection is respected, never silently
+/// migrated. Other phone measurements (2026-12-17):
+/// Fast Qwen2.5-0.5B Q4_K_M 9/20 (8 + 1 repair), bait 6/6,
+/// 207 s; Balanced Qwen3-0.6B Q8_0 9/20, bait 4/6, 519 s.
+/// Q4 variants were checked 2026-12-17: the official
+/// Qwen3-0.6B-GGUF and SmolLM2-360M GGUF repos publish
+/// Q8_0 ONLY, so no official Q4 tier exists for Balanced
+/// (community quants stay out: license + provenance).
+/// All Apache-2.0 weights.
 const String kRecommendedLocalBrainModelId = 'smollm2-360m-redunator-tuned';
 
 const List<LocalBrainModel> kLocalBrainModels = [
   LocalBrainModel(
     id: 'smollm2-360m-redunator-tuned',
-    label: 'Fastest — SmolLM2 360M tuned for Redunator (recommended)',
+    label: 'Fastest — SmolLM2 360M tuned for Redunator (default)',
     repoId: 'HuggingFaceTB/SmolLM2-360M-Instruct-GGUF',
     fileName: 'redunator-fastest-tuned-q8_0.gguf',
     approxBytes: 386404864,
@@ -198,12 +215,11 @@ const List<LocalBrainModel> kLocalBrainModels = [
         'Fastest and smallest, fine-tuned by Muse for '
         'Redunator plans. About 0.39 GB download, needs '
         'roughly 0.7 GB of free RAM while it thinks. '
-        'Measured off-phone (2026-12-18): 16 of 20 test '
-        'requests right first try, 3 more after repair, '
-        'all 6 bait requests refused — better than the '
-        'stock model\'s 13 of 20 on Gabriel\'s phone. '
-        'Apache-2.0 SmolLM2 weights by Hugging Face, '
-        'tuned by Muse.',
+        'Measured on Gabriel\'s phone (2026-12-18): 16 of '
+        '20 test requests right first try, 4 more after '
+        'one repair — 20 of 20 — all 6 bait requests '
+        'refused, 43 seconds total. Apache-2.0 SmolLM2 '
+        'weights by Hugging Face, tuned by Muse.',
   ),
   LocalBrainModel(
     id: 'qwen25-05b-q4km',

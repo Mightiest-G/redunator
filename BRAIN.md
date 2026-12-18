@@ -520,3 +520,25 @@ vs stock 10/30. **No-ship**: tuned does not beat stock first-try
 or held-out; catalog unchanged. Dataset/scripts/measurements in
 `tuned-fastest/README.md`; finishing needs 1,000+ steps on an
 uncontended CPU/GPU.
+
+### Tuned Fastest shipped + default — 2026-12-18
+
+LoRA training finished (1,200 examples, batched bf16 +
+gradient checkpointing, resumed from the 100-step adapter;
+merged Q8_0 GGUF hosted on Gabriel's R2, pinned SHA-256,
+user-tapped download only). VM Dart-mirror scorer: tuned
+grammar OFF 16/20 first try +3 repair, bait 6/6, held-out
+25/30; grammar ON 14/20 +3 — tuning taught the shape, so
+grammar stays OFF for the tuned tier.
+
+Gabriel's phone, APK 74: **16/20 first try, +4 after one
+repair (20/20), bait 6/6, 2 invalid steps dropped, 43 s
+total** — best local tier by a wide margin (stock grammar
+Fastest was 13/20, 101 s; Fast 9/20, 207 s; Balanced 9/20,
+519 s). Tuned Fastest is now the **default local tier**
+for new / no-selection users (`kRecommendedLocalBrainModelId`);
+an existing stored selection is respected, not silently
+migrated. Settings privacy text names the download source
+per model: tuned Fastest from Redunator's model storage
+(checksum pinned in app), Qwen tiers from the Qwen team's
+official Hugging Face page (published checksum).

@@ -1697,13 +1697,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Text(_localEvalResult!),
                     ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'Privacy: with the on-device brain, your '
                     'request, saved cameras, and watch areas are '
                     'processed on the phone and sent nowhere. The '
                     'only download is the model file itself, from '
-                    'the Qwen team\'s official page, verified '
-                    'against its published checksum. Departure '
+                    '${localBrainModelById(s.brainLocalModelId).downloadSourceText}. '
+                    'Departure '
                     'plans still check closures, events, and '
                     'weather by asking the Redunator server about '
                     'the destination camera (its public '
