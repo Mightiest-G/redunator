@@ -1112,7 +1112,7 @@ void main() {
     // quick request is still in flight, and speech started.
     expect(find.text('Testing on-device brain…'), findsOneWidget);
     expect(tts.spoken.first, contains('Testing the on-device brain'));
-    expect(tts.spoken.first, contains('Qwen2.5 0.5B'));
+    expect(tts.spoken.first, contains('SmolLM2 360M tuned'));
 
     // Quick request fails plainly; full eval never starts.
     engine.fail(

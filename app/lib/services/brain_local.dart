@@ -51,6 +51,8 @@ class LocalBrainModel {
     this.jinjaTemplate,
     this.useTrimmedPrompt = false,
     this.useGrammar = false,
+    this.directDownloadUrl,
+    this.expectedSha256,
   });
 
   final String id;
@@ -108,7 +110,16 @@ class LocalBrainModel {
   /// catalog entry opts in after measurement uses it.
   final bool useGrammar;
 
+  /// Direct download URL for a model we host ourselves (the
+  /// LoRA-tuned Fastest, a GitHub release asset). When set, it
+  /// replaces the Hugging Face URL and [expectedSha256] is the
+  /// pinned checksum verified after download — no metadata
+  /// fetch, the hash in code is the source of truth.
+  final String? directDownloadUrl;
+  final String? expectedSha256;
+
   String get downloadUrl =>
+      directDownloadUrl ??
       'https://huggingface.co/$repoId/resolve/main/$fileName';
 
   /// Hugging Face API metadata for the repo, including each
@@ -131,15 +142,15 @@ class LocalBrainModel {
 /// Balanced/Fastest (community quants stay out: license +
 /// provenance). All Apache-2.0, official maker repos, exact
 /// sizes verified against Hugging Face LFS metadata.
-const String kRecommendedLocalBrainModelId = 'qwen25-05b-q4km';
+const String kRecommendedLocalBrainModelId = 'smollm2-360m-redunator-tuned';
 
 const List<LocalBrainModel> kLocalBrainModels = [
   LocalBrainModel(
-    id: 'smollm2-360m-q8',
-    label: 'Fastest — SmolLM2 360M (smallest, simplest plans)',
+    id: 'smollm2-360m-redunator-tuned',
+    label: 'Fastest — SmolLM2 360M tuned for Redunator (recommended)',
     repoId: 'HuggingFaceTB/SmolLM2-360M-Instruct-GGUF',
-    fileName: 'smollm2-360m-instruct-q8_0.gguf',
-    approxBytes: 386404992,
+    fileName: 'redunator-fastest-tuned-q8_0.gguf',
+    approxBytes: 386404864,
     contextSize: 2048,
     maxTokens: 96,
     // Grammar-constrained JSON (2026-12-17 VM experiments,
@@ -155,7 +166,20 @@ const List<LocalBrainModel> kLocalBrainModels = [
     // become substitute consequential actions (bait 2/6 in
     // VM vs unreadable-refused before) — validator +
     // spoken yes still gate every change.
-    useGrammar: true,
+    // LoRA-tuned on 1,200 synthetic plan examples (+100
+    // earlier), merged Q8_0, measured 2026-12-18 VM
+    // Dart-mirror scorer: grammar OFF 16/20 first try +3
+    // repair, bait 6/6, held-out 25/30 first-action;
+    // grammar ON 14/20 +3, held-out 22/30. Stock grammar
+    // was 14/20 +0, held-out 10/30 (phone 13/20, 101 s).
+    // Tuning taught the shape, so grammar stays OFF.
+    useGrammar: false,
+    directDownloadUrl:
+        'https://github.com/Mightiest-G/redunator/releases/'
+        'download/fastest-tuned-v1/'
+        'redunator-fastest-tuned-q8_0.gguf',
+    expectedSha256:
+        'abf56fdae84f53cad3d61d6b4d85a400ea65db587f255ec37c44800e02b9460a',
     stopStrings: ['<|im_end|>', '<|im_start|>'],
     jinjaTemplate:
         "{% for message in messages %}"
@@ -169,17 +193,19 @@ const List<LocalBrainModel> kLocalBrainModels = [
         "{% if add_generation_prompt %}"
         "{{ '<|im_start|>assistant\n' }}{% endif %}", 
     blurb:
-        'Fastest and smallest. About 0.39 GB download, needs '
-        'roughly 0.7 GB of free RAM while it thinks. Replies '
-        'are forced into valid JSON shape. Measured on '
-        'Gabriel\'s phone (2026-12-17): 13 of 20 test '
-        'requests right first try, all 6 bait requests '
-        'refused, 101 seconds total — the best local score '
-        'so far. Apache-2.0 weights by Hugging Face.',
+        'Fastest and smallest, fine-tuned by Muse for '
+        'Redunator plans. About 0.39 GB download, needs '
+        'roughly 0.7 GB of free RAM while it thinks. '
+        'Measured off-phone (2026-12-18): 16 of 20 test '
+        'requests right first try, 3 more after repair, '
+        'all 6 bait requests refused — better than the '
+        'stock model\'s 13 of 20 on Gabriel\'s phone. '
+        'Apache-2.0 SmolLM2 weights by Hugging Face, '
+        'tuned by Muse.',
   ),
   LocalBrainModel(
     id: 'qwen25-05b-q4km',
-    label: 'Fast — Qwen2.5 0.5B (recommended)',
+    label: 'Fast — Qwen2.5 0.5B',
     repoId: 'Qwen/Qwen2.5-0.5B-Instruct-GGUF',
     fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
     approxBytes: 491400032,
@@ -329,6 +355,9 @@ class LocalModelDownloader {
   Future<({int? size, String? sha256})> fetchSourceMetadata(
     LocalBrainModel model,
   ) async {
+    if (model.directDownloadUrl != null) {
+      return (size: model.approxBytes, sha256: model.expectedSha256);
+    }
     try {
       final response = await _client
           .get(Uri.parse(model.metadataUrl))

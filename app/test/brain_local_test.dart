@@ -192,11 +192,13 @@ void main() {
         expect(m.approxBytes, greaterThan(300000000));
         expect(m.approxBytes, lessThan(1500000000));
         expect(m.blurb, contains('Apache-2.0'));
-        expect(m.downloadUrl, contains(m.repoId));
+        expect(m.downloadUrl, contains(m.directDownloadUrl ?? m.repoId));
       }
       // Fastest/smallest first, smartest/slowest last, sizes grow.
-      expect(kLocalBrainModels.first.id, 'smollm2-360m-q8');
-      expect(kLocalBrainModels.first.approxBytes, 386404992);
+      expect(kLocalBrainModels.first.id, 'smollm2-360m-redunator-tuned');
+      expect(kLocalBrainModels.first.approxBytes, 386404864);
+      expect(kLocalBrainModels.first.useGrammar, isFalse);
+      expect(kLocalBrainModels.first.expectedSha256, hasLength(64));
       expect(kLocalBrainModels.last.id, 'qwen25-15b-q4km');
       for (var i = 1; i < kLocalBrainModels.length; i++) {
         expect(
@@ -208,7 +210,7 @@ void main() {
       expect(kLocalBrainModels.first.label, contains('Fastest'));
       expect(kLocalBrainModels.last.label, contains('Smartest'));
       expect(localBrainModelById('').id, kRecommendedLocalBrainModelId);
-      expect(localBrainModelById('nope').id, 'qwen25-05b-q4km');
+      expect(localBrainModelById('nope').id, 'smollm2-360m-redunator-tuned');
       expect(localBrainModelById('qwen3-06b-q8').disableThinking, isTrue);
     });
   });
@@ -786,19 +788,17 @@ void main() {
           userPrompt: 'USER',
         );
         expect(r.maxTokens, model.maxTokens, reason: model.id);
-        if (model.id == 'smollm2-360m-q8') {
+        if (model.id == 'smollm2-360m-redunator-tuned') {
           // Fastest tuning (2026-12-17): shorter cap, explicit
           // stops + its own GGUF ChatML template, grammar-
-          // constrained JSON (VM winner: 11/20 vs 1/20), full
-          // prompt (trimmed prompt measured worse).
+          // tuned model learned the shape (2026-12-18:
+          // 16/20 grammar OFF vs 14/20 ON), full prompt.
           expect(r.maxTokens, 96);
           expect(r.stop, ['<|im_end|>', '<|im_start|>']);
           expect(r.jinjaTemplate, contains('<|im_start|>assistant'));
-          expect(model.useGrammar, isTrue);
+          expect(model.useGrammar, isFalse);
           expect(model.useTrimmedPrompt, isFalse);
-          expect(r.jsonSchema, isNotNull);
-          expect(r.jsonSchema, contains('"explain_risk"'));
-          expect(r.jsonSchema, contains('"additionalProperties":false'));
+          expect(r.jsonSchema, isNull);
         } else {
           // Qwen tiers stay pinned to measured run-62 fields.
           expect(r.maxTokens, 160, reason: model.id);

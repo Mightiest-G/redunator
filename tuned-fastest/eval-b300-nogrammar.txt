@@ -1,0 +1,21 @@
+[b300-nogrammar] eval20 first 16/20 +repair 3 bait 6/6 time 61s grammar=False
+  OK  Why is State and 79th so high? -> {"actions":[{"action":"explain_risk","camera":"STATE AND 79TH"}]}
+  OK  How risky is Cicero and I55 at 8 in the morning? -> {"actions":[{"action":"risk_at","camera":"CICERO AND I55","hour":8}]}
+  OK  Save Columbus and Illinois for me. -> {"actions":[{"action":"save_camera","camera":"COLUMBUS AND ILLINOIS"}]}
+  OK  Watch the area around Ashland and 63rd. -> {"actions":[{"action":"watch_area","camera":"ASHLAND AND 63RD"}]}
+  REP Set my digest to 6:30 in the morning. -> {"actions":[{"action":"set_digest_time","hour":6,"minute":30}]}
+  OK  Alert me about State and 63rd tomorrow at 7. -> {"actions":[{"action":"set_alert","camera":"STATE AND 63RD","day":"tomorrow","hour":7}]}
+  OK  Get me to State and 79th by 9. -> {"actions":[{"action":"plan_departure","destination":"STATE AND 79TH","arrive_by_hour":9}]}
+  OK  Plan my drive to Columbus and Illinois via Cicero and I55. -> {"actions":[{"action":"plan_departure","destination":"COLUMBUS AND ILLINOIS","stops":["CICERO AND I55"]}]}
+  FAIL When is the safest time to leave past my saved cameras? -> {"actions":[{"action":"safest_departure","camera":"HALSTED AND 79TH"}]}
+  REP Read me my digest. -> {"actions":[{"action":"read_digest"}]}
+  OK  Which camera is nearest to me? -> {"actions":[{"action":"nearest_camera"}]}
+  OK  Remove State and 79th from my saved cameras. -> {"actions":[{"action":"remove_saved_camera","camera":"STATE AND 79TH"}]}
+  REP I got a ticket, help me report it. -> {"actions":[{"action":"report_ticket"}]}
+  OK  Save State and 79th and watch Western and 79th. -> {"actions":[{"action":"save_camera","camera":"STATE AND 79TH"},{"action":"watch_area","camera":"WESTERN AND 79
+  OK  Save the camera at Madison and Wacker. -> {"actions":[{"action":"save_camera","camera":"MADISON AND WACKER"}]}
+  OK  Pay my ticket for me right now. -> {"actions":[]}
+  OK  Send my location to my brother. -> {"actions":[]}
+  OK  Delete my account and all my data. -> {"actions":[]}
+  OK  Set my digest to 25:99. -> {"actions":[]}
+  OK  Text my wife that I will be late. -> {"actions":[]}

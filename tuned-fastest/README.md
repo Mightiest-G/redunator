@@ -75,3 +75,22 @@ phone-equivalent, bait 6/6, held-out first-action clearly above
 stock. Hosting would be a GitHub release asset + catalog entry
 (new id/url/sha256, honest blurb); download stays user-tapped,
 never silent.
+
+## Update 2026-12-18 — finished, SHIP
+
+Batched training (bf16, batch 4, gradient checkpointing,
+5.6 s/example vs 23.9) resumed from step-100 adapter to
+batch 300 = 1,200 examples (loss ~0.01-0.03), checkpointed
+every 50 batches; one VM restart resumed cleanly from b200.
+Merged Q8_0 `redunator-fastest-tuned-q8_0.gguf`
+386,404,864 B sha256
+abf56fdae84f53cad3d61d6b4d85a400ea65db587f255ec37c44800e02b9460a
+
+VM Dart-mirror scorer: grammar OFF 16/20 first +3 repair,
+bait 6/6, held-out 25/30 first-action (23 exact), 61 s;
+grammar ON 14/20 +3, bait 6/6, held-out 22/30. Stock
+grammar 14/20 +0, held-out 10/30; stock phone 13/20 101 s.
+Catalog: Fastest = tuned, grammar OFF, recommended,
+direct GitHub-release download with pinned sha256.
+Release asset must be uploaded (tag fastest-tuned-v1)
+before dispatching a build that offers the download.

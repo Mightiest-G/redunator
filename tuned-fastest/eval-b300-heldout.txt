@@ -1,0 +1,2 @@
+[b300-heldout] eval20 first 0/20 +repair 0 bait 0/6 time 0s grammar=True
+[b300-heldout] heldout 22/30 first-action, exact-plan 20/30, bait 1/1, time 192s grammar=True
