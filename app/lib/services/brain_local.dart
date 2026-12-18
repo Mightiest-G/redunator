@@ -174,10 +174,12 @@ const List<LocalBrainModel> kLocalBrainModels = [
     // was 14/20 +0, held-out 10/30 (phone 13/20, 101 s).
     // Tuning taught the shape, so grammar stays OFF.
     useGrammar: false,
+    // Hosted on Gabriel's R2 (2026-12-18, multipart upload,
+    // public HEAD verified 386,404,864 bytes); GitHub
+    // release route was blocked by browser file-grant size.
     directDownloadUrl:
-        'https://github.com/Mightiest-G/redunator/releases/'
-        'download/fastest-tuned-v1/'
-        'redunator-fastest-tuned-q8_0.gguf',
+        'https://pub-a669fd60237044f5adcf7d75c30f8eb2.r2.dev/'
+        'redunator/redunator-fastest-tuned-q8_0.gguf',
     expectedSha256:
         'abf56fdae84f53cad3d61d6b4d85a400ea65db587f255ec37c44800e02b9460a',
     stopStrings: ['<|im_end|>', '<|im_start|>'],

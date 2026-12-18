@@ -91,6 +91,8 @@ bait 6/6, held-out 25/30 first-action (23 exact), 61 s;
 grammar ON 14/20 +3, bait 6/6, held-out 22/30. Stock
 grammar 14/20 +0, held-out 10/30; stock phone 13/20 101 s.
 Catalog: Fastest = tuned, grammar OFF, recommended,
-direct GitHub-release download with pinned sha256.
-Release asset must be uploaded (tag fastest-tuned-v1)
-before dispatching a build that offers the download.
+direct R2 download with pinned sha256, hosted
+2026-12-18 at https://pub-a669fd60237044f5adcf7d75c30f8eb2.r2.dev/redunator/redunator-fastest-tuned-q8_0.gguf
+(multipart via r2_multipart.py; public HEAD verified
+386,404,864 bytes). GitHub release route blocked by
+browser file-grant size limit.
