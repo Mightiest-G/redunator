@@ -67,7 +67,7 @@ jobs:
 
       - name: Run tests
         working-directory: app
-        run: flutter test --exclude-tags live_backend
+        run: flutter test $(ls test/*_test.dart | grep -v live_backend_test)
 
       # Stable release signing (apk-14): the keystore lives only in
       # GitHub Actions secrets — never in the repo. Without this step
