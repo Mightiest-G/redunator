@@ -1,6 +1,10 @@
 # Offline map tiles — evaluation (2026-12-15)
 
 **Verdict: do not ship an offline tile cache on the current stack.**
+**Update 2026-12-18: shipped via the sane path below** — MapLibre
+(maplibre_gl) + self-hosted Chicago PMTiles extract on R2, opt-in
+61 MB download in Settings, auto-on when offline, Google map remains
+the online fallback. See tools/offline-tiles/README.md.
 Both tile sources available to the app today prohibit exactly this,
 and the current map library has no offline API. The numbers below
 show size is NOT the blocker — licensing is. A sane offline map is

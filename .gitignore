@@ -42,3 +42,4 @@ tuned-fastest/adapter*/
 tuned-fastest/*.gguf
 tuned-fastest/train.jsonl
 tuned-fastest/__pycache__/
+tools/offline-tiles/*.pmtiles

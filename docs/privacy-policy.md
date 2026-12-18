@@ -1,13 +1,20 @@
 # Redunator Privacy Policy
 
 **Effective date:** December 15, 2026
-**Contact:** [CONTACT EMAIL — to be filled in before publishing]
+**Contact:** use the in-app feedback form (Settings → Feedback) or
+open an issue at https://github.com/Mightiest-G/redunator/issues —
+Redunator deliberately publishes no personal email address. For a
+server-data deletion request, send your device ID through the
+in-app feedback form (it goes to the Redunator server, not a public
+page).
 
 > Maintainer note (not part of the policy): `docs/privacy.html` is
 > the same text ready to host; the backend serves it at
-> `GET /privacy`. Keep the two in sync when either changes. Fill in
-> the contact email above and in the HTML before pointing anyone
-> at it.
+> `GET /privacy`. Keep the two in sync when either changes. Contact
+> is in-app feedback + GitHub issues by design (2026-12-18): no
+> personal email is published. A Play Store listing may still need
+> a developer contact email in Play Console — that is a store
+> setting, not this policy.
 
 Redunator shows estimated red-light-camera ticket risk for Chicago
 intersections. This policy explains, in plain language, what
@@ -63,8 +70,14 @@ location, only used if you enable alerts that need it):
   are sent to a routing service to draw the route — the public
   OSRM demo server first, or Google Directions as a fallback.
   Those services have their own privacy policies.
-- **Map display:** the map itself is Google Maps, which handles
-  map data under Google's privacy policy.
+- **Map display:** online, the map itself is Google Maps, which
+  handles map data under Google's privacy policy. If you download
+  the optional offline Chicago map in Settings (61 MB, only when
+  you tap Download), that file comes from Redunator's file storage
+  on Cloudflare — Cloudflare sees the download request like any
+  file host — and is then stored on your phone. The offline map
+  data is OpenStreetMap data (© OpenStreetMap contributors, ODbL)
+  rendered on-device; using it offline sends nothing anywhere.
 
 You can deny or revoke location permission in Android settings;
 the map and camera search still work, but near-you features will
@@ -238,9 +251,10 @@ this policy will be updated before that happens.
   storage in Android settings. This removes the device ID, token,
   saved places, and settings from the phone.
 - **Delete server data:** there is no in-app delete button yet.
-  Contact us at the address at the top and we will delete records
-  tied to a device ID you provide from the app. Anonymous ticket
-  reports cannot be singled out for deletion (see above).
+  Send your device ID through the in-app feedback form
+  (Settings → Feedback) asking for deletion, and records tied to
+  that device ID will be deleted. Anonymous ticket reports cannot
+  be singled out for deletion (see above).
 
 ## Children
 

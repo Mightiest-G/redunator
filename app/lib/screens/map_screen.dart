@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' as ml;
 
 import '../api/client.dart';
 import '../api/models.dart';
@@ -18,6 +19,7 @@ import '../config.dart';
 import '../services/area_watch_service.dart';
 import '../services/cache_service.dart';
 import '../services/map_style.dart';
+import '../services/offline_map_service.dart';
 import '../services/proximity_service.dart';
 import '../services/risk.dart';
 import '../services/saved_service.dart';
@@ -59,6 +61,17 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   GoogleMapController? _mapController;
+  ml.MapLibreMapController? _offlineController;
+  final OfflineMapService _offlineMap = OfflineMapService();
+  bool _packDownloaded = false;
+  String? _packPath;
+
+  /// User toggle: show the downloaded offline pack instead of Google.
+  /// Also auto-on when data came from cache (no connection) and the
+  /// pack is present — that is exactly when Google tiles go blank.
+  bool _useOfflineMap = false;
+  bool get _showOfflineMap =>
+      _packDownloaded && (_useOfflineMap || _offline);
   List<Intersection> _cameras = [];
 
   /// Speed cameras (cameraType 'speed', observed averages — see
@@ -95,6 +108,7 @@ class _MapScreenState extends State<MapScreen> {
     widget.settings.addListener(_onSettingsChanged);
     // Watch-area circles redraw when areas change.
     widget.areaWatch.addListener(_onAreasChanged);
+    _checkPack();
     _load();
   }
 
@@ -104,6 +118,16 @@ class _MapScreenState extends State<MapScreen> {
     widget.settings.removeListener(_onSettingsChanged);
     widget.areaWatch.removeListener(_onAreasChanged);
     super.dispose();
+  }
+
+  Future<void> _checkPack() async {
+    final downloaded = await _offlineMap.isDownloaded();
+    final path = (await _offlineMap.packFile()).path;
+    if (!mounted) return;
+    setState(() {
+      _packDownloaded = downloaded;
+      _packPath = path;
+    });
   }
 
   void _onAreasChanged() {
@@ -413,6 +437,15 @@ class _MapScreenState extends State<MapScreen> {
       );
       return;
     }
+    if (_showOfflineMap) {
+      await _offlineController?.animateCamera(
+        ml.CameraUpdate.newLatLngZoom(
+          ml.LatLng(pos.latitude, pos.longitude),
+          15,
+        ),
+      );
+      return;
+    }
     await _mapController?.animateCamera(
       CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 15),
     );
@@ -420,7 +453,7 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (!hasMapsApiKey) return const MissingKeyView();
+    if (!hasMapsApiKey && !_packDownloaded) return const MissingKeyView();
     return Stack(
       children: [
         if (_loading)
@@ -446,6 +479,38 @@ class _MapScreenState extends State<MapScreen> {
                 ],
               ),
             ),
+          )
+        else if (_showOfflineMap)
+          ml.MapLibreMap(
+            initialCameraPosition: const ml.CameraPosition(
+              target: ml.LatLng(41.8781, -87.6298),
+              zoom: 11,
+            ),
+            styleString: offlineStyleJson(
+              packPath: _packPath!,
+              cameras: [
+                if (_typeFilter != 'speed') ..._cameras,
+                if (_typeFilter != 'red_light') ..._speedCameras,
+              ],
+              predictions: _predictions,
+              watchAreas: widget.areaWatch.areas,
+              dark: widget.settings.isDark(context),
+            ),
+            myLocationEnabled: true,
+            onMapCreated: (c) => _offlineController = c,
+            onMapClick: (point, latLng) {
+              final cam = nearestCamera(
+                [..._cameras, ..._speedCameras],
+                latLng.latitude,
+                latLng.longitude,
+              );
+              if (cam != null) {
+                unawaited(widget.sound.playPin());
+                _showDetail(cam);
+              }
+            },
+            onMapLongClick: (point, latLng) =>
+                _onMapLongPress(LatLng(latLng.latitude, latLng.longitude)),
           )
         else
           GoogleMap(
@@ -510,6 +575,25 @@ class _MapScreenState extends State<MapScreen> {
             ],
           ),
         ),
+        if (_packDownloaded)
+          Positioned(
+            left: 8,
+            bottom: 120,
+            child: FilterChip(
+              label: const Text('Offline map'),
+              selected: _showOfflineMap,
+              onSelected: (v) => setState(() => _useOfflineMap = v),
+            ),
+          ),
+        if (_showOfflineMap)
+          const Positioned(
+            left: 8,
+            bottom: 84,
+            child: Text(
+              '© OpenStreetMap contributors',
+              style: TextStyle(fontSize: 11),
+            ),
+          ),
         Positioned(
           left: 8,
           bottom: 16,

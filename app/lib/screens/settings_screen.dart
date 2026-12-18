@@ -19,6 +19,7 @@ import '../services/brain_local_eval.dart';
 import '../services/cache_service.dart';
 import '../services/geofence_service.dart';
 import '../services/morning_digest.dart';
+import '../services/offline_map_service.dart';
 import '../services/proximity_service.dart';
 import '../services/saved_service.dart';
 import '../services/settings_service.dart';
@@ -108,6 +109,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _bgStatusText;
   bool _bgNeedsSettings = false;
   bool _requestingBgPermissions = false;
+  // Offline Chicago map pack state.
+  final OfflineMapService _offlineMap = OfflineMapService();
+  bool _packDownloaded = false;
+  bool _packBusy = false;
+  double? _packProgress;
+  String? _packResult;
   bool _sendingTestDigest = false;
   String? _testDigestResult;
   bool _sendingTestWeeklyDigest = false;
@@ -134,6 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadVersionLabel();
     _refreshBackgroundStatus();
     unawaited(_refreshDigestDiagnostics());
+    unawaited(_refreshPackState());
   }
 
   Future<void> _refreshLocalModelState() async {
@@ -704,6 +712,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _refreshPackState() async {
+    final downloaded = await _offlineMap.isDownloaded();
+    if (mounted) setState(() => _packDownloaded = downloaded);
+  }
+
+  Future<void> _downloadPack() async {
+    setState(() {
+      _packBusy = true;
+      _packProgress = 0;
+      _packResult = null;
+    });
+    try {
+      await _offlineMap.download(
+        onProgress: (f) {
+          if (mounted) setState(() => _packProgress = f);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _packDownloaded = true;
+        _packResult = 'Offline map downloaded and verified. '
+            'It turns on by itself when you have no connection, '
+            'or tap "Offline map" on the Map tab.';
+      });
+    } catch (e) {
+      if (mounted) setState(() => _packResult = '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _packBusy = false;
+          _packProgress = null;
+        });
+      }
+    }
+  }
+
   Future<void> _sendFeedback() async {
     final text = _feedbackController.text.trim();
     if (text.isEmpty) return;
@@ -1145,6 +1189,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     } catch (_) {}
                     if (mounted) setState(() {});
                     unawaited(_refreshDigestDiagnostics());
+    unawaited(_refreshPackState());
                   },
                 ),
                 const Text(
@@ -1200,6 +1245,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           : () {
                               unawaited(widget.sound.playTap());
                               unawaited(_refreshDigestDiagnostics());
+    unawaited(_refreshPackState());
                             },
                       icon: const Icon(Icons.refresh),
                       label: const Text('Refresh diagnostics'),
@@ -2240,6 +2286,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
+        const Text(
+          'Offline map: download Chicago once (61 MB, OpenStreetMap '
+          'data) and the map keeps working with no connection. '
+          'Without it, only camera data is cached and map tiles can '
+          'go blank offline.',
+        ),
+        const SizedBox(height: 8),
+        if (_packBusy) ...[
+          LinearProgressIndicator(value: _packProgress),
+          const SizedBox(height: 8),
+          Text(
+            'Downloading offline map… '
+            '${((_packProgress ?? 0) * 100).round()}%',
+          ),
+          const SizedBox(height: 8),
+        ],
+        Row(
+          children: [
+            ElevatedButton.icon(
+              onPressed: _packBusy
+                  ? null
+                  : () {
+                      unawaited(widget.sound.playTap());
+                      _downloadPack();
+                    },
+              icon: const Icon(Icons.download),
+              label: Text(
+                _packDownloaded
+                    ? 'Re-download offline map'
+                    : 'Download offline map (61 MB)',
+              ),
+            ),
+            if (_packDownloaded) ...[
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: _packBusy
+                    ? null
+                    : () async {
+                        await _offlineMap.delete();
+                        if (!mounted) return;
+                        setState(() {
+                          _packDownloaded = false;
+                          _packResult = 'Offline map deleted.';
+                        });
+                      },
+                child: const Text('Delete'),
+              ),
+            ],
+          ],
+        ),
+        if (_packDownloaded)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('Offline map is on this phone.'),
+          ),
+        if (_packResult != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(_packResult!),
+          ),
+        const SizedBox(height: 12),
         OutlinedButton(
           onPressed: () async {
             unawaited(widget.sound.playTap());
