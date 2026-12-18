@@ -65,6 +65,10 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      - name: Run tests
+        working-directory: app
+        run: flutter test --exclude-tags live_backend
+
       # Stable release signing (apk-14): the keystore lives only in
       # GitHub Actions secrets — never in the repo. Without this step
       # every build signs with a fresh debug key and Android refuses
