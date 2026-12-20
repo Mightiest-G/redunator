@@ -3,17 +3,17 @@
   "sources": {
     "mlb": 0,
     "nhl": 20,
-    "espn": 22,
+    "espn": 21,
     "city-permits": 0,
     "park-permits": 0,
     "mccormick": 10,
     "seatgeek": 0
   },
   "window": {
-    "start": "2026-12-15",
-    "end": "2027-03-15"
+    "start": "2026-12-20",
+    "end": "2027-03-20"
   },
-  "fetched_at": "2026-12-15T04:14:01.264084-06:00",
+  "fetched_at": "2026-12-20T13:00:48.073091-06:00",
   "venues": {
     "Wrigley Field": {
       "latitude": 41.954102,
@@ -37,52 +37,6 @@
     }
   },
   "events": [
-    {
-      "id": "mcc-32848",
-      "name": "The Midwest Clinic 2026 An International Band and Orchestra Conference",
-      "venue": "McCormick Place",
-      "venue_id": "McCormick Place",
-      "latitude": 41.8519,
-      "longitude": -87.6145,
-      "start": "2026-12-16T08:00:00-06:00",
-      "end": "2026-12-18T17:00:00-06:00",
-      "end_estimated": true,
-      "event_type": "Convention",
-      "status": "normal",
-      "url": "https://www.mccormickplace.com/events/",
-      "source": "mccormick",
-      "building": "WEST BUILDING"
-    },
-    {
-      "id": "espn-401910124",
-      "name": "Utah Jazz at Chicago Bulls",
-      "venue": "United Center",
-      "venue_id": "United Center",
-      "latitude": 41.88124412,
-      "longitude": -87.67427375,
-      "start": "2026-12-16T19:00:00-06:00",
-      "end": "2026-12-16T21:30:00-06:00",
-      "end_estimated": true,
-      "event_type": "NBA",
-      "status": "normal",
-      "url": "",
-      "source": "espn"
-    },
-    {
-      "id": "nhl-2026020577",
-      "name": "Ottawa at Chicago Blackhawks",
-      "venue": "United Center",
-      "venue_id": "United Center",
-      "latitude": 41.88124412,
-      "longitude": -87.67427375,
-      "start": "2026-12-20T07:00:00-06:00",
-      "end": "2026-12-20T09:30:00-06:00",
-      "end_estimated": true,
-      "event_type": "NHL",
-      "status": "normal",
-      "url": "",
-      "source": "nhl"
-    },
     {
       "id": "espn-401873141",
       "name": "Green Bay Packers at Chicago Bears",
@@ -826,6 +780,37 @@
       "status": "normal",
       "url": "",
       "source": "espn"
+    },
+    {
+      "id": "mcc-47460",
+      "name": "ALCC 2027 ",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-03-16T00:00:00-05:00",
+      "end": "2027-03-18T00:00:00-05:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "WEST BUILDING"
+    },
+    {
+      "id": "nhl-2026021151",
+      "name": "San Jose at Chicago Blackhawks",
+      "venue": "United Center",
+      "venue_id": "United Center",
+      "latitude": 41.88124412,
+      "longitude": -87.67427375,
+      "start": "2027-03-16T19:00:00-05:00",
+      "end": "2027-03-16T21:30:00-05:00",
+      "end_estimated": true,
+      "event_type": "NHL",
+      "status": "normal",
+      "url": "",
+      "source": "nhl"
     }
   ]
 }

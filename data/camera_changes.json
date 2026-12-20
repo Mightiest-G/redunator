@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-15T04:13:52.859680-06:00",
+  "checked_at": "2026-12-20T13:00:50.000566-06:00",
   "counts": {
     "new": 0,
     "removed": 0,
@@ -7,6 +7,5 @@
   },
   "new": [],
   "removed": [],
-  "moved": [],
-  "note": "first snapshot \u2014 baseline, no previous to diff"
+  "moved": []
 }
