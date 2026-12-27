@@ -184,6 +184,64 @@ Report back: download time, test score, seconds per answer,
 any dropped steps she reported, battery/heat feel, and your
 phone model + RAM if you know it.
 
+## Brain test (route saving, being built — run when the build lands)
+
+Routes live in the **Saved tab**. Freda speaks the camera
+intersections a route crosses and their risk; **Maps still does
+the navigation**. Saving needs network once (the destination
+place is looked up and the route drawn); checking a saved route
+works offline from its saved intersections.
+
+1. "Hey Freda, save a route to Chicago Heights." — she should
+   speak the route preview first: where it starts (the nearest
+   camera intersection to you, named as an intersection — never
+   your exact address or GPS point), the destination place she
+   resolved, the camera intersections it crosses with their
+   risk, "hourly numbers are estimates", and the OpenStreetMap
+   credit should show with the route in the Saved tab. Then
+   "say yes to save it, or no to cancel." Say **no** first:
+   nothing may appear in the Saved tab.
+2. Ask again, say **yes**. The route is saved and listed in the
+   Saved tab with its intersections.
+3. "Hey Freda, check my Chicago Heights route." (or whatever
+   name she saved it under) — read-only, no confirmation; she
+   speaks the risk on its saved intersections. Then turn on
+   airplane mode and check again: it must still answer from
+   the saved intersections, offline.
+4. "Hey Freda, rename my Chicago Heights route to South run."
+   Confirm yes; the Saved tab shows the new name. "Undo that"
+   renames it back.
+5. "Hey Freda, remove my South run route." (use its current
+   name) Confirm yes; it leaves the Saved tab. "Undo that"
+   brings it back with its intersections.
+6. Named origin: "Save a route from State and 79th to Chicago
+   Heights" — the preview should start at that camera, not
+   near you. A saved watch area named as the start or the
+   destination should be used as that saved place.
+7. Bad place check: "Save a route to Atlantis" — she must fail
+   plainly or name what she actually resolved; she must never
+   invent intersections or save a route to a place she could
+   not find. Same-name trap: a destination that resolves to
+   the wrong town must be audible in the preview so your "no"
+   stops it.
+8. Offline save check: airplane mode, "save a route to
+   Cicero" (a place you have not saved before) — she should
+   say she could not look it up / draw the route and save
+   nothing, not hang or guess. Checking an already-saved
+   route (step 3) still works offline.
+9. Privacy listen: the preview names intersections and places,
+   never your street address or coordinates. What leaves the
+   phone for a save is the destination words you said (looked
+   up in OpenStreetMap/Nominatim, then cached on the phone)
+   and the start/end points for routing (OSRM, or Google as
+   fallback) — the start point is the snapped camera
+   intersection or named place, not your raw GPS.
+
+Report back: whether the resolved destination was the place
+you meant, whether the intersections spoken match the drive
+you know, how long the save preview took, and any route that
+saved, renamed, or removed without your yes.
+
 ## What to listen for / report back
 
 - Recognition in real car noise: road noise, radio, passengers.

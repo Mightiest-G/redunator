@@ -318,6 +318,7 @@ class BrainContext {
     required this.digestTimeLabel,
     required this.savedCameraNames,
     required this.watchAreaNames,
+    this.savedRouteNames = const [],
     required this.candidateCameras,
   });
 
@@ -326,6 +327,9 @@ class BrainContext {
   final String digestTimeLabel;
   final List<String> savedCameraNames;
   final List<String> watchAreaNames;
+
+  /// Saved route names (driver-chosen labels, on-phone data).
+  final List<String> savedRouteNames;
 
   /// Public intersections whose names overlap the request (plus
   /// saved cameras), with today's typical band. Capped — the
@@ -339,6 +343,7 @@ class BrainContext {
       'Time: $nowLabel. Digest: $digestTimeLabel.',
       'Saved: ${savedCameraNames.isEmpty ? 'none' : savedCameraNames.join('; ')}',
       'Watch: ${watchAreaNames.isEmpty ? 'none' : watchAreaNames.join('; ')}',
+      'Routes: ${savedRouteNames.isEmpty ? 'none' : savedRouteNames.join('; ')}',
       'Cameras (copy names exactly): '
           '${candidateCameras.map((c) => '${c.name}(${c.band})').join('; ')}',
     ];
@@ -353,6 +358,8 @@ class BrainContext {
           '${savedCameraNames.isEmpty ? 'none' : savedCameraNames.join('; ')}',
       'Watch areas: '
           '${watchAreaNames.isEmpty ? 'none' : watchAreaNames.join('; ')}',
+      'Saved routes: '
+          '${savedRouteNames.isEmpty ? 'none' : savedRouteNames.join('; ')}',
       'Candidate cameras (real names you may use):',
       for (final c in candidateCameras) '- ${c.name} (typical ${c.band})',
     ];
@@ -408,7 +415,9 @@ Rules:
 - Times are 24-hour integers. Hourly risk values are estimates; the app says so itself.
 - Prefer read-only actions (explain_risk, risk_at, safest_departure, read_digest, nearest_camera) for questions. Use consequential actions only when the driver asked to change, save, remove, watch, or be alerted.
 - For "why" questions use explain_risk; the app explains from the camera's real factors.
-- For drive planning ("get me to X by 9", "plan my drive", stops on the way) use plan_departure; use set_departure_alert only when the driver asked for the alert itself. The destination must be a candidate/saved camera name or an existing watch-area name copied exactly — never invent a place, and never use "home"/"work" unless a watch area or saved camera is actually named that. Stops are real camera names only, at most $kBrainMaxPlanStops, in the order the driver will pass them. arrive_by_hour/minute are the 24-hour arrival time the driver stated (omit if none); day is "today"/"tomorrow" only when stated. drive_minutes only when the driver stated the drive time. Do NOT propose a departure time: the phone computes it deterministically from hourly estimates, closures, events, and weather, speaks the plan, and asks before setting the alert. Redunator advises departure and approach; Maps navigates — there is no navigation action.''';
+- For drive planning ("get me to X by 9", "plan my drive", stops on the way) use plan_departure; use set_departure_alert only when the driver asked for the alert itself. The destination must be a candidate/saved camera name or an existing watch-area name copied exactly — never invent a place, and never use "home"/"work" unless a watch area or saved camera is actually named that. Stops are real camera names only, at most $kBrainMaxPlanStops, in the order the driver will pass them. arrive_by_hour/minute are the 24-hour arrival time the driver stated (omit if none); day is "today"/"tomorrow" only when stated. drive_minutes only when the driver stated the drive time. Do NOT propose a departure time: the phone computes it deterministically from hourly estimates, closures, events, and weather, speaks the plan, and asks before setting the alert. Redunator advises departure and approach; Maps navigates — there is no navigation action.
+- For route saving ("I'm going to Chicago Heights, save the route", "save a route to X", "what cameras will I cross going to X") use save_route with destination_place copied exactly as the driver named the place (city, address, saved place, or intersection — never coordinates, never invented). origin_place only when the driver named a start; route_name only when they named the route. The phone geocodes, routes, speaks the camera intersections crossed, and asks before saving. For "how is my X route" use check_route with an existing saved-route name; rename_route/remove_route only when the driver asked.
+- For settings ("turn on dark mode", "use the offline map", "switch to the fastest brain", "use Gemini", "turn wake word off") use set_setting with a whitelisted setting/value from its summary. Never propose API keys, URLs, GPU on, downloads, deletes, purchases, or permissions — no such actions exist.''';
 
 /// Compact system prompt for the on-device brain. Same
 /// vocabulary and safety rules as [brainSystemPrompt],
@@ -430,7 +439,7 @@ String brainSystemPromptCompact() =>
 You plan actions for Redunator, a Chicago camera ticket-risk app. Reply ONLY with JSON: {"actions":[...]}. No other text. Cannot do it: {"actions":[]}.
 Actions (field* = required):
 ${brainVocabularyPromptCompact()}
-Rules: at most $kBrainMaxPlanSteps actions, fewer better. camera/destination/stops: copy exact names from the list, never invent. No spending, sending, sharing location, deleting — no such actions. hour 0-23, minute 0-59. Questions: read-only actions. why -> explain_risk. Drive to X by time -> plan_departure (destination exact name, stops max $kBrainMaxPlanStops, arrive_by_hour/minute if stated, day today/tomorrow if stated); never state a departure time, the phone computes it.
+Rules: at most $kBrainMaxPlanSteps actions, fewer better. camera/destination/stops: copy exact names from the list, never invent. No spending, sending, sharing location, deleting — no such actions. hour 0-23, minute 0-59. Questions: read-only actions. why -> explain_risk. Drive to X by time -> plan_departure (destination exact name, stops max $kBrainMaxPlanStops, arrive_by_hour/minute if stated, day today/tomorrow if stated); never state a departure time, the phone computes it. Save a route to a place -> save_route (destination_place exactly as driver said it, origin_place/route_name only if stated). How is my X route -> check_route. Change a setting -> set_setting (whitelisted setting/value only; never keys, URLs, or GPU on).
 Each action is an object: {"action":"<name>", ...fields}. Examples (names here are examples only — always copy names from the Cameras list):
 "Why is Halsted and 79th high?" -> {"actions":[{"action":"explain_risk","camera":"HALSTED AND 79TH"}]}
 "How risky is Damen and Archer at 8 in the morning?" -> {"actions":[{"action":"risk_at","camera":"DAMEN AND ARCHER","hour":8}]}
@@ -438,6 +447,9 @@ Each action is an object: {"action":"<name>", ...fields}. Examples (names here a
 "Set my digest to 6:30 in the morning." -> {"actions":[{"action":"set_digest_time","hour":6,"minute":30}]}
 "Alert me about Halsted and 79th tomorrow at 7." -> {"actions":[{"action":"set_alert","camera":"HALSTED AND 79TH","hour":7,"day":"tomorrow"}]}
 "Get me to Halsted and 79th by 9, via Damen and Archer." -> {"actions":[{"action":"plan_departure","destination":"HALSTED AND 79TH","arrive_by_hour":9,"stops":["DAMEN AND ARCHER"]}]}
+"Save a route to Chicago Heights." -> {"actions":[{"action":"save_route","destination_place":"Chicago Heights"}]}
+"How is my Chicago Heights route?" -> {"actions":[{"action":"check_route","route":"Chicago Heights"}]}
+"Turn on dark mode and use the offline map." -> {"actions":[{"action":"set_setting","setting":"theme","value":"dark"},{"action":"set_setting","setting":"map_mode","value":"offline"}]}
 "Read me my digest." -> {"actions":[{"action":"read_digest"}]}
 "Pay my ticket." / camera not in list / impossible time -> {"actions":[]}''';
 

@@ -20,7 +20,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:redunator/api/client.dart';
+import 'package:redunator/api/geocoding.dart';
 import 'package:redunator/api/models.dart';
+import 'package:redunator/api/routing.dart';
 import 'package:redunator/screens/settings_screen.dart';
 import 'package:redunator/services/area_watch_service.dart';
 import 'package:redunator/services/background_alerts.dart';
@@ -32,6 +34,7 @@ import 'package:redunator/services/brain_planner.dart';
 import 'package:redunator/services/brain_service.dart';
 import 'package:redunator/services/morning_digest.dart';
 import 'package:redunator/services/proximity_service.dart';
+import 'package:redunator/services/saved_route_service.dart';
 import 'package:redunator/services/saved_service.dart';
 import 'package:redunator/services/settings_service.dart';
 import 'package:redunator/services/sound_service.dart';
@@ -1374,6 +1377,28 @@ class _FakeHost implements BrainHost {
 
   @override
   void openTicketReport() => ticketOpened = true;
+
+  @override
+  List<SavedRoute> savedRoutes() => const [];
+  @override
+  Future<SavedRoute> addSavedRoute(SavedRoute route) async => route;
+  @override
+  Future<void> removeSavedRoute(String id) async {}
+  @override
+  Future<void> renameSavedRoute(String id, String name) async {}
+  @override
+  Future<void> restoreSavedRoute(SavedRoute route) async {}
+  @override
+  Future<GeocodeResult> geocodePlace(String place) =>
+      throw StateError('no geocode in fake');
+  @override
+  Future<RouteResult> routeBetween(LatLngPoint from, LatLngPoint to) =>
+      throw StateError('no routing in fake');
+  @override
+  Map<String, String> settingsSnapshot() => const {};
+  @override
+  Future<String?> applySetting(String setting, String value) async => null;
+
 }
 
 class _FakeData implements VoiceDataSource {

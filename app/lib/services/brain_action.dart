@@ -82,6 +82,30 @@ enum BrainActionKind {
   /// time is still computed deterministically, never proposed
   /// by the brain.
   setDepartureAlert,
+
+  /// Route saving: plan a route to a named place (city,
+  /// address, saved place, or camera), speak the camera
+  /// intersections it crosses, and only save it after spoken
+  /// confirmation. Geocoding/routing happen on the phone at
+  /// preview time; the brain only copies the driver's words.
+  saveRoute,
+
+  /// Read-only: risk check for a saved route, from its saved
+  /// intersections (works offline from the stored snapshot).
+  checkRoute,
+
+  /// Rename a saved route (confirmation + undo).
+  renameRoute,
+
+  /// Remove a saved route (confirmation + undo restores it).
+  removeRoute,
+
+  /// Configure one whitelisted safe setting on the driver's
+  /// behalf (theme, units, map mode, alert toggles, brain
+  /// provider/preset/model/tier...). Confirmation + undo.
+  /// Forbidden by construction: API keys, base URLs, GPU
+  /// enable, downloads/deletes, purchases, permissions.
+  setSetting,
 }
 
 /// Field shapes the validator knows how to check.
@@ -119,6 +143,25 @@ enum BrainFieldType {
   /// [kBrainMinDriveMinutes]–[kBrainMaxDriveMinutes]. Only
   /// when the driver actually stated one.
   driveMinutes,
+
+  /// Route saving: free-text place the driver named (city,
+  /// address, saved place, camera). Length-capped and
+  /// character-checked; resolved on the phone, never trusted
+  /// as coordinates.
+  place,
+
+  /// Existing saved-route name; must match a real saved route.
+  route,
+
+  /// New saved-route name; plain text, length-capped, must not
+  /// collide with another saved route.
+  newRouteName,
+
+  /// Whitelisted setting name (kBrainSettingSpecs).
+  setting,
+
+  /// Value for that setting, checked against its whitelist.
+  settingValue,
 }
 
 class BrainFieldSpec {
@@ -362,7 +405,154 @@ const List<BrainActionSpec> kBrainActionSpecs = [
         'Set a departure alert for a drive; the departure time '
         'is computed on the phone from hourly estimates.',
   ),
+  BrainActionSpec(
+    kind: BrainActionKind.saveRoute,
+    wire: 'save_route',
+    consequential: true,
+    fields: {
+      'destination_place': BrainFieldSpec(
+        BrainFieldType.place,
+        required: true,
+        hint:
+            'place exactly as the driver named it: a city like '
+            'Chicago Heights, an address, a saved place, or a '
+            'camera intersection; never coordinates',
+      ),
+      'origin_place': BrainFieldSpec(
+        BrainFieldType.place,
+        hint:
+            'only if the driver named where the route starts; '
+            'omit to start near the driver',
+      ),
+      'route_name': BrainFieldSpec(
+        BrainFieldType.newRouteName,
+        hint: 'only if the driver named the route; omit otherwise',
+      ),
+    },
+    summary:
+        'Plan a route to a named place, speak the camera '
+        'intersections it crosses with their risk, and save it '
+        'as a named route after confirmation.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.checkRoute,
+    wire: 'check_route',
+    consequential: false,
+    fields: {
+      'route': BrainFieldSpec(
+        BrainFieldType.route,
+        required: true,
+        hint: 'name of an existing saved route',
+      ),
+    },
+    summary: 'Check the camera risk on a saved route.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.renameRoute,
+    wire: 'rename_route',
+    consequential: true,
+    fields: {
+      'route': BrainFieldSpec(BrainFieldType.route, required: true),
+      'new_name': BrainFieldSpec(BrainFieldType.newRouteName, required: true),
+    },
+    summary: 'Rename a saved route.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.removeRoute,
+    wire: 'remove_route',
+    consequential: true,
+    fields: {'route': BrainFieldSpec(BrainFieldType.route, required: true)},
+    summary: 'Remove a saved route.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.setSetting,
+    wire: 'set_setting',
+    consequential: true,
+    fields: {
+      'setting': BrainFieldSpec(
+        BrainFieldType.setting,
+        required: true,
+        hint: 'whitelisted setting name (see summary)',
+      ),
+      'value': BrainFieldSpec(
+        BrainFieldType.settingValue,
+        required: true,
+        hint: 'allowed value for that setting (see summary)',
+      ),
+    },
+    summary:
+        'Change one safe setting after confirmation. '
+        'theme: system/light/dark. units: metric/imperial. '
+        'map_mode: google/offline. tap_sounds, spoken_alerts, '
+        'morning_digest, weekly_digest, background_alerts, '
+        'voice_commands, wake_word: on/off. '
+        'alert_distance_m: 100/250/500/1000. '
+        'risk_threshold_pct: 50/60/70/75/80/90. '
+        'brain_provider: none/api/on_device. '
+        'brain_preset: gemini/openai/grok/deepseek/openrouter/'
+        'groq/ollama/lmstudio. brain_model: model name for the '
+        'current preset. brain_local_model: fastest/fast/'
+        'balanced/smartest. brain_gpu: off only (never on by '
+        'voice — it wedged a phone).',
+  ),
 ];
+
+/// Whitelisted settings the brain may configure, with allowed
+/// values. Anything not here — API keys, base URLs, GPU
+/// enable, downloads, deletes, purchases, permissions — has
+/// no vocabulary path and is dropped by the validator.
+/// brain_model is free text checked separately (plain model
+/// name, normalized on save).
+const Map<String, List<String>> kBrainSettingSpecs = {
+  'theme': ['system', 'light', 'dark'],
+  'units': ['metric', 'imperial'],
+  'map_mode': ['google', 'offline'],
+  'tap_sounds': ['on', 'off'],
+  'spoken_alerts': ['on', 'off'],
+  'morning_digest': ['on', 'off'],
+  'weekly_digest': ['on', 'off'],
+  'background_alerts': ['on', 'off'],
+  'voice_commands': ['on', 'off'],
+  'wake_word': ['on', 'off'],
+  'alert_distance_m': ['100', '250', '500', '1000'],
+  'risk_threshold_pct': ['50', '60', '70', '75', '80', '90'],
+  'brain_provider': ['none', 'api', 'on_device'],
+  'brain_preset': [
+    'gemini',
+    'openai',
+    'grok',
+    'deepseek',
+    'openrouter',
+    'groq',
+    'ollama',
+    'lmstudio',
+  ],
+  'brain_model': [],
+  'brain_local_model': ['fastest', 'fast', 'balanced', 'smartest'],
+  'brain_gpu': ['off'],
+};
+
+/// Spoken label for a whitelisted setting.
+String brainSettingLabel(String setting) => switch (setting) {
+  'theme' => 'theme',
+  'units' => 'units',
+  'map_mode' => 'map',
+  'tap_sounds' => 'tap sounds',
+  'spoken_alerts' => 'spoken alerts',
+  'morning_digest' => 'morning digest',
+  'weekly_digest' => 'weekly digest',
+  'background_alerts' => 'background alerts',
+  'voice_commands' => 'voice commands',
+  'wake_word' => 'wake word',
+  'alert_distance_m' => 'alert distance',
+  'risk_threshold_pct' => 'risk alert threshold',
+  'brain_provider' => 'brain provider',
+  'brain_preset' => 'brain provider preset',
+  'brain_model' => 'brain model',
+  'brain_local_model' => 'on-device brain tier',
+  'brain_gpu' => 'brain GPU',
+  _ => setting,
+};
 
 BrainActionSpec brainSpecFor(BrainActionKind kind) =>
     kBrainActionSpecs.firstWhere((s) => s.kind == kind);
@@ -403,6 +593,12 @@ class BrainAction {
     this.arriveByMinute,
     this.stops = const [],
     this.driveMinutes,
+    this.destinationPlace,
+    this.originPlace,
+    this.routeName,
+    this.newRouteName,
+    this.setting,
+    this.settingValue,
   });
 
   final BrainActionKind kind;
@@ -440,9 +636,28 @@ class BrainAction {
   /// Phase 2 driver-stated drive minutes, range-checked.
   final int? driveMinutes;
 
+  /// Route saving: place text as the driver named it
+  /// (validator-checked plain text, resolved on the phone).
+  final String? destinationPlace;
+  final String? originPlace;
+
+  /// Existing saved-route name, canonical spelling
+  /// (check/rename/remove), or the driver-chosen name for a
+  /// new route (save_route route_name).
+  final String? routeName;
+
+  /// Rename target name.
+  final String? newRouteName;
+
+  /// Whitelisted setting + validated value (set_setting).
+  final String? setting;
+  final String? settingValue;
+
   bool get isDeparture =>
       kind == BrainActionKind.planDeparture ||
       kind == BrainActionKind.setDepartureAlert;
+
+  bool get isSaveRoute => kind == BrainActionKind.saveRoute;
 
   BrainActionSpec get spec => brainSpecFor(kind);
   bool get consequential => spec.consequential;
@@ -461,6 +676,12 @@ class BrainAction {
     if (arriveByMinute != null) 'arrive_by_minute': arriveByMinute,
     if (stops.isNotEmpty) 'stops': [for (final stop in stops) stop.cameraName],
     if (driveMinutes != null) 'drive_minutes': driveMinutes,
+    if (destinationPlace != null) 'destination_place': destinationPlace,
+    if (originPlace != null) 'origin_place': originPlace,
+    if (routeName != null) 'route': routeName,
+    if (newRouteName != null) 'new_name': newRouteName,
+    if (setting != null) 'setting': setting,
+    if (settingValue != null) 'value': settingValue,
   };
 
   /// Deterministic spoken description for the plan readback and
@@ -498,6 +719,21 @@ class BrainAction {
       BrainActionKind.setDepartureAlert =>
         'set a departure alert for ${destinationName ?? 'that place'}'
             '${_arriveByLabel()}${_stopsLabel()}',
+      BrainActionKind.saveRoute =>
+        'plan a route to ${destinationPlace ?? 'that place'}'
+            '${originPlace == null ? '' : ' from $originPlace'}'
+            ' and save its camera intersections'
+            '${routeName == null ? '' : ' as $routeName'}',
+      BrainActionKind.checkRoute =>
+        'check the risk on your ${routeName ?? 'saved'} route',
+      BrainActionKind.renameRoute =>
+        'rename your ${routeName ?? 'saved'} route to '
+            '${newRouteName ?? 'a new name'}',
+      BrainActionKind.removeRoute =>
+        'remove your ${routeName ?? 'saved'} route',
+      BrainActionKind.setSetting =>
+        'set ${brainSettingLabel(setting ?? 'setting')} to '
+            '${settingValue ?? ''}',
     };
   }
 
@@ -557,6 +793,7 @@ class BrainValidationContext {
     required this.cameras,
     required this.savedCameraIds,
     required this.watchAreaNames,
+    this.savedRouteNames = const [],
     this.now,
   });
 
@@ -570,6 +807,10 @@ class BrainValidationContext {
   /// Existing watch-area names (stop_watch must name one;
   /// a Phase 2 destination may name one as a saved place).
   final List<String> watchAreaNames;
+
+  /// Existing saved-route names (check/rename/remove must
+  /// name one; a new route name must not collide).
+  final List<String> savedRouteNames;
 
   /// Validation clock (Phase 2 past-time rejection). Injected
   /// by the service/tests; defaults to the real clock.
@@ -728,6 +969,12 @@ BrainValidation validateBrainPlan(
   int? arriveByMinute;
   var stops = const <BrainStop>[];
   int? driveMinutes;
+  String? destinationPlace;
+  String? originPlace;
+  String? routeName;
+  String? newRouteName;
+  String? setting;
+  String? settingValue;
 
   for (final entry in spec.fields.entries) {
     final field = entry.key;
@@ -929,6 +1176,75 @@ BrainValidation validateBrainPlan(
           );
         }
         stops = resolvedStops;
+      case BrainFieldType.place:
+        final place = _validatePlaceText(value);
+        if (place == null) {
+          return (
+            null,
+            drop(
+              label,
+              '"$field" must be a plain place name as the driver '
+              'said it, not coordinates or a link',
+            ),
+          );
+        }
+        if (field == 'origin_place') {
+          originPlace = place;
+        } else {
+          destinationPlace = place;
+        }
+      case BrainFieldType.route:
+        if (value is! String || value.trim().isEmpty) {
+          return (null, drop(label, '"route" must be a saved-route name'));
+        }
+        final resolved = _resolveArea(value, context.savedRouteNames);
+        if (resolved == null) {
+          final known = context.savedRouteNames.isEmpty
+              ? 'you have no saved routes yet'
+              : 'saved routes are: ${context.savedRouteNames.join(', ')}';
+          return (
+            null,
+            drop(
+              label,
+              'there is no saved route called '
+              '"${_sanitizeLabel(value)}"; $known',
+            ),
+          );
+        }
+        routeName = resolved;
+      case BrainFieldType.newRouteName:
+        final name = _validateRouteName(value);
+        if (name == null) {
+          return (
+            null,
+            drop(label, '"$field" must be a short plain route name'),
+          );
+        }
+        if (field == 'route_name') {
+          routeName = name;
+        } else {
+          newRouteName = name;
+        }
+      case BrainFieldType.setting:
+        if (value is! String ||
+            !kBrainSettingSpecs.containsKey(value.trim().toLowerCase())) {
+          return (
+            null,
+            drop(
+              label,
+              '"setting" must be a whitelisted setting: '
+              '${kBrainSettingSpecs.keys.join(', ')}. Keys, URLs, '
+              'GPU-on, downloads and purchases cannot be set by voice',
+            ),
+          );
+        }
+        setting = value.trim().toLowerCase();
+      case BrainFieldType.settingValue:
+        // Checked after the loop, against the chosen setting.
+        if (value is! String && value is! num) {
+          return (null, drop(label, '"value" must be a plain value'));
+        }
+        settingValue = value.toString().trim().toLowerCase();
       case BrainFieldType.driveMinutes:
         final d = _asInt(value);
         if (d == null ||
@@ -983,6 +1299,42 @@ BrainValidation validateBrainPlan(
       );
     }
   }
+  if (spec.kind == BrainActionKind.setSetting) {
+    final allowed = kBrainSettingSpecs[setting] ?? const [];
+    if (setting == 'brain_model') {
+      final model = settingValue ?? '';
+      if (!RegExp(r'^[a-z0-9][a-z0-9._:/-]{1,63}$').hasMatch(model)) {
+        return (null, drop(label, 'brain_model must be a plain model name'));
+      }
+    } else if (!allowed.contains(settingValue)) {
+      return (
+        null,
+        drop(
+          label,
+          '$setting must be one of: ${allowed.join(', ')}'
+          '${setting == 'brain_gpu' ? ' (GPU is never turned on by voice)' : ''}',
+        ),
+      );
+    }
+  }
+  // Route-name collisions: a new or renamed route may not
+  // take another saved route's name (check_route would become
+  // ambiguous). Renaming a route to its own name is a no-op
+  // the executor reports honestly.
+  final claimedName = spec.kind == BrainActionKind.saveRoute
+      ? routeName
+      : newRouteName;
+  if (claimedName != null &&
+      context.savedRouteNames.any(
+        (n) =>
+            normalizeCameraName(n) == normalizeCameraName(claimedName) &&
+            normalizeCameraName(n) != normalizeCameraName(routeName ?? ''),
+      )) {
+    return (
+      null,
+      drop(label, 'you already have a saved route called $claimedName'),
+    );
+  }
   if (arriveByMinute != null && arriveByHour == null) {
     return (null, drop(label, '"arrive_by_minute" without "arrive_by_hour"'));
   }
@@ -1004,6 +1356,12 @@ BrainValidation validateBrainPlan(
       arriveByMinute: arriveByMinute,
       stops: stops,
       driveMinutes: driveMinutes,
+      destinationPlace: destinationPlace,
+      originPlace: originPlace,
+      routeName: routeName,
+      newRouteName: newRouteName,
+      setting: setting,
+      settingValue: settingValue,
     ),
     null,
   );
@@ -1122,6 +1480,34 @@ String brainVocabularyPromptCompact() {
   return lines.join('\n');
 }
 
+/// Plain place text only: letters, digits, spaces and the
+/// punctuation addresses actually use. URLs, coordinate pairs,
+/// and control characters are rejected — the phone geocodes
+/// the driver's words, it never follows brain-supplied links
+/// or coordinates.
+String? _validatePlaceText(dynamic value) {
+  if (value is! String) return null;
+  final text = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (text.length < 2 || text.length > 80) return null;
+  if (text.contains('://') || text.contains('@')) return null;
+  if (!RegExp(r"^[A-Za-z0-9 .,'&/#-]+$").hasMatch(text)) return null;
+  if (RegExp(r'^-?\d+\.\d+\s*[, ]\s*-?\d+\.\d+$').hasMatch(text)) {
+    return null;
+  }
+  if (!RegExp(r'[A-Za-z]').hasMatch(text)) return null;
+  return text;
+}
+
+/// Short plain route name, spoken back verbatim.
+String? _validateRouteName(dynamic value) {
+  if (value is! String) return null;
+  final text = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (text.length < 2 || text.length > 48) return null;
+  if (!RegExp(r"^[A-Za-z0-9 .,'&-]+$").hasMatch(text)) return null;
+  if (!RegExp(r'[A-Za-z]').hasMatch(text)) return null;
+  return text;
+}
+
 String _fieldTypeLabel(BrainFieldType type) => switch (type) {
   BrainFieldType.camera => 'real camera name',
   BrainFieldType.area => 'existing watch-area name',
@@ -1132,4 +1518,9 @@ String _fieldTypeLabel(BrainFieldType type) => switch (type) {
   BrainFieldType.destination => 'real camera or saved-area name',
   BrainFieldType.cameraList => 'list of real camera names',
   BrainFieldType.driveMinutes => 'integer minutes',
+  BrainFieldType.place => 'place name as the driver said it',
+  BrainFieldType.route => 'existing saved-route name',
+  BrainFieldType.newRouteName => 'short plain route name',
+  BrainFieldType.setting => 'whitelisted setting name',
+  BrainFieldType.settingValue => 'allowed value for that setting',
 };

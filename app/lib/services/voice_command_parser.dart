@@ -632,6 +632,26 @@ bool isExplicitBrainRequest(List<String> tokens) {
     ['when', 'should', 'i', 'head'],
     ['set', 'a', 'departure'],
     ['departure', 'alert'],
+    // Route saving forms.
+    ['save', 'a', 'route'],
+    ['save', 'the', 'route'],
+    ['save', 'my', 'route'],
+    ['plan', 'a', 'route'],
+    ['check', 'my'],
+    ['rename', 'my'],
+    ['remove', 'my'],
+    ['how', 'is', 'my'],
+    ['how', 's', 'my'],
+    ['turn', 'on'],
+    ['turn', 'off'],
+    ['switch', 'to'],
+    ['use', 'the'],
+    ['use', 'dark'],
+    ['use', 'light'],
+    ['set', 'the', 'theme'],
+    ['change', 'the', 'theme'],
+    ['dark', 'mode'],
+    ['light', 'mode'],
   ];
   if (leadIns.any(startsWith)) return true;
   // "can you save...", "could you watch...", "I want you to
@@ -683,7 +703,14 @@ bool isExplicitBrainRequest(List<String> tokens) {
       containsPhrase(['arrive', 'by']) ||
       containsPhrase(['need', 'to', 'leave']) ||
       containsPhrase(['leave', 'for']) ||
-      containsPhrase(['departure', 'alert']);
+      containsPhrase(['departure', 'alert']) ||
+      containsPhrase(['save', 'the', 'route']) ||
+      containsPhrase(['save', 'a', 'route']) ||
+      containsPhrase(['route', 'to']) ||
+      containsPhrase(['going', 'to']) ||
+      containsPhrase(['dark', 'mode']) ||
+      containsPhrase(['offline', 'map']) ||
+      containsPhrase(['google', 'map']);
 }
 
 /// Spoken guidance for an unrecognized command. Short, driving-safe.
@@ -692,7 +719,7 @@ const String kVoiceHelpText =
     'Safest time to leave. Read my digest. Report a ticket. '
     'Undo that. Repeat that. Or stop. '
     'With the brain set up, you can also ask me to plan, '
-    'like: plan my morning, or get me to State and 79th by 9. '
+    'like: plan my morning, get me to State and 79th by 9, '
     'I advise departure and approach; Maps does the navigation.';
 
 const String kVoiceUnknownText =

@@ -18,7 +18,7 @@
 <body>
 <main>
 <h1>Redunator Privacy Policy</h1>
-<p><strong>Effective date:</strong> December 15, 2026<br>
+<p><strong>Effective date:</strong> December 27, 2026<br>
 <strong>Contact:</strong> use the in-app feedback form
 (Settings → Feedback) or open an issue at
 <a href="https://github.com/Mightiest-G/redunator/issues">github.com/Mightiest-G/redunator/issues</a>
@@ -48,6 +48,12 @@ risk near you.</li>
 <li><strong>&ldquo;I got a ticket&rdquo; reports</strong> contain only
 the camera, the date and time, and the ticket type. Nothing that
 identifies you or your phone is sent or stored with a report.</li>
+<li><strong>Saved routes</strong> live on your phone. When you ask
+to save a route, the destination place you named is looked up in
+OpenStreetMap (Nominatim) and the route is drawn by a routing
+service (OSRM, or Google as a fallback) from a snapped camera
+intersection or named place — your raw GPS position is never sent
+for this.</li>
 <li>Data is <strong>never sold</strong> and never shared for
 advertising.</li>
 </ul>
@@ -82,8 +88,34 @@ stores&rdquo; below).</li>
 end points are sent to a routing service to draw the route — the
 public OSRM demo server first, or Google Directions as a fallback.
 Those services have their own privacy policies.</li>
-<li><strong>Map display:</strong> the map itself is Google Maps, which
-handles map data under Google&rsquo;s privacy policy.</li>
+<li><strong>Saved routes:</strong> if you ask to save a route to a
+named place (&ldquo;save a route to Chicago Heights&rdquo;), the
+destination words you said are sent to <strong>Nominatim</strong>,
+the OpenStreetMap place lookup, to find that place — only when you
+ask, never as you type, and the result is cached on your phone so
+the same place is not looked up again. The route itself is drawn by
+the routing service above (OSRM first, Google Directions fallback)
+from a start point that is either a place/camera you named or the
+<strong>nearest public camera intersection</strong> to you, worked
+out on your phone. <strong>Your raw GPS position is never
+sent</strong> to Nominatim or the routing service for a saved route;
+they see the destination words/point, that snapped or named start
+point, and your internet address, like any web request. The saved
+route — its name and the camera intersections it crosses — is
+stored <strong>on your phone only</strong>, shown in the Saved tab
+with the credit &ldquo;&copy; OpenStreetMap contributors&rdquo; (the
+geocoding/routing data is OpenStreetMap data, ODbL), and checking a
+saved route later works offline from those saved intersections,
+sending nothing anywhere.</li>
+<li><strong>Map display:</strong> online, the map itself is Google
+Maps, which handles map data under Google&rsquo;s privacy policy. If
+you download the optional offline Chicago map in Settings (61 MB,
+only when you tap Download), that file comes from Redunator&rsquo;s
+file storage on Cloudflare — Cloudflare sees the download request
+like any file host — and is then stored on your phone. The offline
+map data is OpenStreetMap data (&copy; OpenStreetMap contributors,
+ODbL) rendered on-device; using it offline sends nothing
+anywhere.</li>
 </ul>
 <p>You can deny or revoke location permission in Android settings;
 the map and camera search still work, but near-you features will
@@ -104,7 +136,9 @@ time. Everything it hears that is not the wake phrase is discarded
 immediately.</li>
 <li><strong>Nothing is recorded or stored.</strong> Audio is never
 saved, and the text of a command exists only long enough to act on
-it. It is not sent to the Redunator server. The one exception is
+it. It is not sent to the Redunator server (the server only sees
+the same camera/risk lookups the touch interface makes). The one
+exception is
 the optional AI brain below, which sends the text of a planning
 request to a provider <strong>you</strong> choose and pay for.</li>
 <li>Microphone permission is asked at first use, never at install.
@@ -116,7 +150,8 @@ works by touch.</li>
 <p>Exclusive users can optionally set up an &ldquo;AI brain&rdquo; for
 planning and explaining by voice (&ldquo;plan my morning&rdquo;,
 &ldquo;why is State and 79th high&rdquo;, &ldquo;watch Columbus and
-Illinois&rdquo;). It is <strong>off by default</strong> and uses
+Illinois&rdquo;, &ldquo;get me to State and 79th by 9&rdquo;,
+&ldquo;save a route to Chicago Heights&rdquo;). It is <strong>off by default</strong> and uses
 <strong>your own</strong> AI provider account: you pick the provider,
 paste your own API key in Settings, and pay that provider directly.
 Redunator ships no key, runs no brain server, and never sees your
@@ -153,8 +188,13 @@ provider. Redunator advises departure and approach; your maps app
 does the navigation.</li>
 <li><strong>What the brain can do:</strong> it only <em>proposes</em>
 actions from a fixed list (save/remove a camera, set an alert, watch
-an area, change the digest time, explain risk, plan a departure, and
-similar). Every
+an area, change the digest time, explain risk, plan a departure,
+save/check/rename/remove a saved route, and similar). For a saved
+route, the destination and route-name words reach your provider only
+as part of the spoken request above; the place lookup (Nominatim)
+and routing (OSRM/Google) described under Location are separate,
+happen on your phone, and never include your raw GPS position.
+Every
 proposal is checked on the phone against the real camera list;
 invalid actions are dropped and reported to you. Changes need your
 spoken &ldquo;yes&rdquo; first, every executed action is logged on
@@ -175,7 +215,11 @@ provider, no key, works offline. The model file stays in the
 app&rsquo;s private storage until you delete it in Settings or remove
 the app. Departure planning still asks the Redunator server about the
 destination camera&rsquo;s public coordinates for closures, events,
-and weather, exactly as described above.</li>
+and weather, exactly as described above, and saving a route still
+does the Nominatim place lookup and OSRM/Google routing described
+under Location (destination words and snapped/named start point
+only, never raw GPS) — checking a saved route stays fully
+offline.</li>
 </ul>
 
 <h2>&ldquo;I got a ticket&rdquo; reports</h2>
@@ -202,7 +246,8 @@ write one — please do not put personal details in notes),</li>
 <li>app settings you sync.</li>
 </ul>
 <p>Ticket reports are stored separately with no device ID (above).
-Saved intersections and most settings also live on your phone.</p>
+Saved intersections, saved routes (name and camera intersections),
+and most settings live on your phone, not on the server.</p>
 <p><strong>Honest limit — storage today:</strong> the server currently
 runs on temporary (ephemeral) storage. Server-side records above can
 be wiped when the server is redeployed, until permanent database
@@ -253,11 +298,15 @@ settings at any time.</li>
 Settings.</li>
 <li><strong>Delete on-phone data:</strong> uninstall the app, or
 clear its storage in Android settings. This removes the device ID,
-token, saved places, and settings from the phone.</li>
+token, saved places, saved routes, and settings from the phone. A
+saved route can also be removed in the app (Saved tab, or
+&ldquo;remove my &hellip; route&rdquo; by voice with
+confirmation).</li>
 <li><strong>Delete server data:</strong> there is no in-app delete
-button yet. Send your device ID through the in-app feedback form (Settings → Feedback) asking for deletion, and we will delete
-records tied to a device ID you provide from the app. Anonymous
-ticket reports cannot be singled out for deletion (see above).</li>
+button yet. Send your device ID through the in-app feedback form
+(Settings &rarr; Feedback) asking for deletion, and records tied to
+that device ID will be deleted. Anonymous ticket reports cannot be
+singled out for deletion (see above).</li>
 </ul>
 
 <h2>Children</h2>

@@ -198,6 +198,151 @@ List<RouteSegment> colorRouteSegments(
   return segments;
 }
 
+/// One camera near a route, as found by [camerasAlongRoute]: the
+/// camera itself, how far it sits from the route line ([distanceM],
+/// measured to the nearest point on the nearest segment — not just
+/// to a route vertex), and how far along the route that nearest
+/// point is ([progressM] metres from the route start, so a list
+/// sorted by it reads in driving order).
+class CameraAlongRoute {
+  const CameraAlongRoute({
+    required this.camera,
+    required this.distanceM,
+    required this.progressM,
+  });
+
+  final Intersection camera;
+
+  /// Metres from the camera to the closest point on the route.
+  final double distanceM;
+
+  /// Metres along the route (from its first point) to that closest
+  /// point.
+  final double progressM;
+
+  // Convenience pass-throughs for building a saved-route camera
+  // snapshot (SavedRouteCamera in lib/services/saved_route_service.dart)
+  // without reaching through [camera] every time.
+  String get cameraId => camera.cameraId;
+  String get name => camera.intersection;
+
+  /// Typical-weekday band (LOW / MEDIUM / HIGH) — the same band the
+  /// route screen's near-route list is scored from.
+  String get band => camera.typicalWeekdayBand;
+
+  /// Typical-weekday 0–1 risk score.
+  double get score => camera.typicalWeekdayScore;
+}
+
+/// Cameras within [nearM] metres of [route], in driving order
+/// (ascending [CameraAlongRoute.progressM]).
+///
+/// Distance is measured to the route SEGMENTS, not just its
+/// vertices: a camera beside the middle of a long straight stretch
+/// counts even when both endpoints are kilometres away. (The older
+/// vertex-sampling in [scoreRoute]/[colorRouteSegments] can miss
+/// exactly that case; this function is the precise version, used
+/// when a route is saved so its camera list is right.)
+///
+/// Each camera appears at most once: duplicates in [cameras] (same
+/// cameraId) collapse to the entry closest to the route, and a
+/// camera near several segments keeps its closest approach (ties go
+/// to the earlier progress). Cameras without coordinates are
+/// skipped. An empty route returns []; a single-point route measures
+/// distance to that point with progress 0.
+///
+/// Geometry: points are projected to local metres (equirectangular
+/// around the route's first point — accurate to well under a metre
+/// at Chicago route scales) and each camera is projected onto every
+/// segment. Cost is O(cameras × segments), fine for the app's ~300
+/// cameras against an OSRM/Google polyline.
+List<CameraAlongRoute> camerasAlongRoute(
+  RouteResult route,
+  List<Intersection> cameras, {
+  double nearM = 200,
+}) {
+  final points = route.points;
+  if (points.isEmpty || cameras.isEmpty || nearM < 0) return [];
+
+  // Local metre projection around the first route point.
+  final origin = points.first;
+  final cosLat = math.cos(origin.latitude * math.pi / 180);
+  const earthR = 6371000.0;
+  ({double x, double y}) project(double lat, double lng) => (
+    x: (lng - origin.longitude) * math.pi / 180 * earthR * cosLat,
+    y: (lat - origin.latitude) * math.pi / 180 * earthR,
+  );
+
+  final projected = [for (final p in points) project(p.latitude, p.longitude)];
+  // Cumulative length at each vertex, for progress along the route.
+  final cumulative = List<double>.filled(points.length, 0);
+  for (var i = 1; i < points.length; i++) {
+    final dx = projected[i].x - projected[i - 1].x;
+    final dy = projected[i].y - projected[i - 1].y;
+    cumulative[i] = cumulative[i - 1] + math.sqrt(dx * dx + dy * dy);
+  }
+
+  final best = <String, CameraAlongRoute>{};
+  for (final cam in cameras) {
+    if (cam.latitude == null || cam.longitude == null) continue;
+    final c = project(cam.latitude!, cam.longitude!);
+    var bestDistance = double.infinity;
+    var bestProgress = 0.0;
+    if (points.length == 1) {
+      final dx = c.x - projected[0].x;
+      final dy = c.y - projected[0].y;
+      bestDistance = math.sqrt(dx * dx + dy * dy);
+    } else {
+      for (var i = 0; i < points.length - 1; i++) {
+        final a = projected[i];
+        final b = projected[i + 1];
+        final abx = b.x - a.x;
+        final aby = b.y - a.y;
+        final lenSq = abx * abx + aby * aby;
+        // Closest point on segment a→b: t clamped to [0, 1] so the
+        // projection never runs past the segment ends. A zero-length
+        // segment (duplicate consecutive points) collapses to a.
+        final t = lenSq == 0
+            ? 0.0
+            : (((c.x - a.x) * abx + (c.y - a.y) * aby) / lenSq).clamp(0.0, 1.0);
+        final dx = c.x - (a.x + t * abx);
+        final dy = c.y - (a.y + t * aby);
+        final distance = math.sqrt(dx * dx + dy * dy);
+        final progress =
+            cumulative[i] + t * (cumulative[i + 1] - cumulative[i]);
+        if (distance < bestDistance ||
+            (distance == bestDistance && progress < bestProgress)) {
+          bestDistance = distance;
+          bestProgress = progress;
+        }
+      }
+    }
+    if (bestDistance > nearM) continue;
+    final found = CameraAlongRoute(
+      camera: cam,
+      distanceM: bestDistance,
+      progressM: bestProgress,
+    );
+    final existing = best[cam.cameraId];
+    if (existing == null ||
+        found.distanceM < existing.distanceM ||
+        (found.distanceM == existing.distanceM &&
+            found.progressM < existing.progressM)) {
+      best[cam.cameraId] = found;
+    }
+  }
+
+  final out = best.values.toList()
+    ..sort((a, b) {
+      final byProgress = a.progressM.compareTo(b.progressM);
+      if (byProgress != 0) return byProgress;
+      final byDistance = a.distanceM.compareTo(b.distanceM);
+      if (byDistance != 0) return byDistance;
+      return a.cameraId.compareTo(b.cameraId);
+    });
+  return out;
+}
+
 class RoutingException implements Exception {
   RoutingException(this.message);
   final String message;
@@ -207,7 +352,7 @@ class RoutingException implements Exception {
 
 class RouteService {
   RouteService({http.Client? httpClient, this.googleMapsApiKey = ''})
-      : _http = httpClient ?? http.Client();
+    : _http = httpClient ?? http.Client();
 
   final http.Client _http;
   final String googleMapsApiKey;
@@ -278,8 +423,8 @@ class RouteService {
     final out = <RouteResult>[];
     for (var i = 0; i < routes.length; i++) {
       final Map<String, dynamic> route = routes[i] as Map<String, dynamic>;
-      final Map<String, dynamic> geometry =
-          (route['geometry'] as Map).cast<String, dynamic>();
+      final Map<String, dynamic> geometry = (route['geometry'] as Map)
+          .cast<String, dynamic>();
       final List<dynamic> coords = (geometry['coordinates'] as List?) ?? [];
       final points = coords.map((c) {
         final List<dynamic> pair = c as List<dynamic>;
@@ -399,7 +544,8 @@ class RouteService {
     final dLon = (b.longitude - a.longitude) * math.pi / 180;
     final la1 = a.latitude * math.pi / 180;
     final la2 = b.latitude * math.pi / 180;
-    final h = math.sin(dLat / 2) * math.sin(dLat / 2) +
+    final h =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
         math.cos(la1) * math.cos(la2) * math.sin(dLon / 2) * math.sin(dLon / 2);
     return 2 * r * math.asin(math.sqrt(h));
   }

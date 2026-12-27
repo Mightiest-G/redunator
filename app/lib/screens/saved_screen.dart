@@ -12,6 +12,7 @@ import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 
 import '../api/client.dart';
 import '../api/models.dart';
+import '../services/saved_route_service.dart';
 import '../services/saved_service.dart';
 import '../services/settings_service.dart';
 import '../services/sound_service.dart';
@@ -28,6 +29,7 @@ class SavedScreen extends StatelessWidget {
     required this.sound,
     required this.subscription,
     required this.saved,
+    this.savedRoutes,
   });
 
   final RedunatorApiClient client;
@@ -35,6 +37,7 @@ class SavedScreen extends StatelessWidget {
   final SoundService sound;
   final SubscriptionService subscription;
   final SavedService saved;
+  final SavedRouteService? savedRoutes;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +53,7 @@ class SavedScreen extends StatelessWidget {
           sound: sound,
           subscription: subscription,
           saved: saved,
+          savedRoutes: savedRoutes,
         );
       },
     );
@@ -79,6 +83,7 @@ class _SavedListView extends StatefulWidget {
     required this.sound,
     required this.subscription,
     required this.saved,
+    this.savedRoutes,
   });
 
   final RedunatorApiClient client;
@@ -86,6 +91,7 @@ class _SavedListView extends StatefulWidget {
   final SoundService sound;
   final SubscriptionService subscription;
   final SavedService saved;
+  final SavedRouteService? savedRoutes;
 
   @override
   State<_SavedListView> createState() => _SavedListViewState();
@@ -206,6 +212,60 @@ class _SavedListViewState extends State<_SavedListView> {
     );
   }
 
+  Future<void> _renameRoute(SavedRoute route) async {
+    final controller = TextEditingController(text: route.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rename route'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Route name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+    if (name != null && name.isNotEmpty && name != route.name) {
+      await widget.savedRoutes?.rename(route.id, name);
+    }
+  }
+
+  Future<void> _removeRoute(SavedRoute route) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${route.name} route?'),
+        content: const Text(
+          'Its saved camera intersections will be removed from '
+          'this phone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep route'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.savedRoutes?.remove(route.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -296,6 +356,68 @@ class _SavedListViewState extends State<_SavedListView> {
               ),
             );
           }),
+          if (widget.savedRoutes != null) ...[
+            const SizedBox(height: 16),
+            const Text(
+              'Saved routes',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            AnimatedBuilder(
+              animation: widget.savedRoutes!,
+              builder: (context, _) {
+                final routes = widget.savedRoutes!.routes;
+                if (routes.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'No saved routes yet. With the brain set up, say '
+                      '"save a route to Chicago Heights" — Freda will '
+                      'read the camera intersections it crosses and '
+                      'ask before saving. Saved routes work offline.',
+                    ),
+                  );
+                }
+                return Column(
+                  children: [
+                    for (final route in routes)
+                      Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.route),
+                          title: Text(route.name),
+                          subtitle: Text(
+                            '${route.originLabel} to '
+                            '${route.destinationLabel} · '
+                            '${route.cameras.length} camera '
+                            'intersection${route.cameras.length == 1 ? '' : 's'}'
+                            '${route.cameras.isEmpty ? '' : ': ${route.cameras.map((c) => c.name).join(', ')}'}',
+                          ),
+                          trailing: PopupMenuButton<String>(
+                            tooltip: 'Route options',
+                            onSelected: (choice) async {
+                              if (choice == 'rename') {
+                                await _renameRoute(route);
+                              } else if (choice == 'remove') {
+                                await _removeRoute(route);
+                              }
+                            },
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                value: 'rename',
+                                child: Text('Rename route'),
+                              ),
+                              PopupMenuItem(
+                                value: 'remove',
+                                child: Text('Remove route'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
           const SizedBox(height: 8),
           // Weekly risk report (Exclusive): one week in review per
           // saved intersection, plus the Sunday digest.

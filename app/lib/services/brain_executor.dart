@@ -16,12 +16,14 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/geocoding.dart';
 import '../api/models.dart';
 import '../api/routing.dart';
 import 'area_watch_service.dart';
 import 'brain_action.dart';
 import 'brain_planner.dart';
 import 'route_risk.dart';
+import 'saved_route_service.dart';
 import 'saved_service.dart';
 
 /// App services the executor may touch, injected so tests fake
@@ -71,6 +73,115 @@ abstract class BrainHost {
   });
   Future<String> digestText();
   void openTicketReport();
+
+  /// Route saving: saved routes on this phone.
+  List<SavedRoute> savedRoutes();
+  Future<SavedRoute> addSavedRoute(SavedRoute route);
+  Future<void> removeSavedRoute(String id);
+  Future<void> renameSavedRoute(String id, String name);
+  Future<void> restoreSavedRoute(SavedRoute route);
+
+  /// Route saving: geocode a driver-named place. Only the
+  /// place text leaves the phone (OpenStreetMap Nominatim,
+  /// user-triggered, cached); never GPS or device ID.
+  Future<GeocodeResult> geocodePlace(String place);
+
+  /// Route saving: driving route between two public points
+  /// (existing OSRM/Google routing). Points are a snapped
+  /// public intersection / saved place and the geocoded
+  /// destination — raw GPS is never sent.
+  Future<RouteResult> routeBetween(LatLngPoint from, LatLngPoint to);
+
+  /// Settings on the driver's behalf: current whitelisted
+  /// values (for undo), and apply one validated setting with
+  /// its real side effects (reschedule, wake service, map).
+  /// Returns a plain note/warning to speak, or null. Throws
+  /// StateError with a plain reason when it cannot apply
+  /// (offline pack missing, brain key/model missing).
+  Map<String, String> settingsSnapshot();
+  Future<String?> applySetting(String setting, String value);
+}
+
+/// A computed route-saving preview: the real route, the
+/// camera intersections it crosses in driving order, and the
+/// deterministic spoken readback. Computed at propose time so
+/// the driver hears exactly what would be saved BEFORE
+/// confirming; refusing saves nothing.
+class RoutePreview {
+  const RoutePreview({
+    required this.name,
+    required this.originLabel,
+    required this.destinationLabel,
+    required this.origin,
+    required this.destination,
+    required this.route,
+    required this.cameras,
+  });
+
+  final String name;
+  final String originLabel;
+  final String destinationLabel;
+  final LatLngPoint origin;
+  final LatLngPoint destination;
+  final RouteResult route;
+
+  /// Cameras crossed, in driving order.
+  final List<Intersection> cameras;
+
+  String spoken() {
+    final miles = route.distanceM / 1609.34;
+    final minutes = (route.durationS / 60).round();
+    final head =
+        'Route to $destinationLabel from $originLabel: '
+        '${miles.toStringAsFixed(miles < 10 ? 1 : 0)} miles, '
+        'about $minutes minutes. ';
+    if (cameras.isEmpty) {
+      return '${head}It crosses no camera intersections I know of. '
+          'Say yes to save it as $name, or no to cancel.';
+    }
+    final listed = cameras
+        .take(8)
+        .map((c) {
+          final band =
+              (c.typicalWeekdayBand.isEmpty ? 'unknown' : c.typicalWeekdayBand)
+                  .toLowerCase();
+          return '${c.intersection}, $band';
+        })
+        .join('; ');
+    final more = cameras.length > 8 ? '; and ${cameras.length - 8} more' : '';
+    final high = cameras
+        .where((c) => c.typicalWeekdayBand.toUpperCase() == 'HIGH')
+        .length;
+    return '$head It crosses ${cameras.length} camera '
+        'intersection${cameras.length == 1 ? '' : 's'}'
+        '${high == 0 ? '' : ', $high usually high risk'}: '
+        '$listed$more. Typical risk shown. '
+        'Say yes to save this route as $name, or no to cancel.';
+  }
+
+  SavedRoute toSavedRoute(DateTime now) => SavedRoute(
+    id: now.millisecondsSinceEpoch.toString(),
+    name: name,
+    destinationLabel: destinationLabel,
+    originLabel: originLabel,
+    destinationLat: destination.latitude,
+    destinationLng: destination.longitude,
+    originLat: origin.latitude,
+    originLng: origin.longitude,
+    distanceM: route.distanceM,
+    durationS: route.durationS,
+    source: route.source,
+    cameras: [
+      for (final c in cameras)
+        SavedRouteCamera(
+          cameraId: c.cameraId,
+          name: c.intersection,
+          band: c.typicalWeekdayBand,
+          score: c.typicalWeekdayScore,
+        ),
+    ],
+    createdAtIso: now.toIso8601String(),
+  );
 }
 
 /// One executed action in the persisted log.
@@ -230,6 +341,7 @@ class BrainExecutor {
   Future<List<String>> executePlan(
     List<BrainAction> actions, {
     Map<int, DeparturePlan> departurePlans = const {},
+    Map<int, RoutePreview> routePreviews = const {},
   }) async {
     final spoken = <String>[];
     for (var i = 0; i < actions.length; i++) {
@@ -238,7 +350,9 @@ class BrainExecutor {
         final result = await executeOne(
           action,
           departurePlan: departurePlans[i],
-          planAlreadySpoken: departurePlans.containsKey(i),
+          planAlreadySpoken:
+              departurePlans.containsKey(i) || routePreviews.containsKey(i),
+          routePreview: routePreviews[i],
         );
         await log.append(
           BrainLogEntry(
@@ -270,6 +384,7 @@ class BrainExecutor {
     BrainAction action, {
     DeparturePlan? departurePlan,
     bool planAlreadySpoken = false,
+    RoutePreview? routePreview,
   }) async {
     switch (action.kind) {
       case BrainActionKind.setDigestTime:
@@ -459,7 +574,253 @@ class BrainExecutor {
               : '${plan.spoken(now)} $alertLine',
           undo: {'op': 'cancel_alert', 'notification_id': id},
         );
+      case BrainActionKind.saveRoute:
+        final preview = routePreview ?? await computeRoutePreviewFor(action);
+        final saved = await host.addSavedRoute(preview.toSavedRoute(_now()));
+        return BrainExecution(
+          spoken:
+              '${planAlreadySpoken ? '' : '${preview.spoken()} '}'
+              'Saved route ${saved.name} with '
+              '${saved.cameras.length} camera intersection'
+              '${saved.cameras.length == 1 ? '' : 's'}. '
+              'Ask how your ${saved.name} route is any time, '
+              'even offline. Say undo that to remove it.',
+          undo: {'op': 'remove_saved_route', 'route_id': saved.id},
+        );
+      case BrainActionKind.checkRoute:
+        return BrainExecution(
+          spoken: await _checkRoute(action),
+          undoUnavailableReason: 'that was a read-only answer',
+        );
+      case BrainActionKind.renameRoute:
+        final route = _savedRouteByName(action.routeName);
+        if (route == null) {
+          return BrainExecution(
+            spoken: 'There is no saved route called ${action.routeName}.',
+            undoUnavailableReason: 'nothing was changed',
+          );
+        }
+        final newName = action.newRouteName ?? route.name;
+        if (newName == route.name) {
+          return BrainExecution(
+            spoken: 'Your route is already called ${route.name}.',
+            undoUnavailableReason: 'nothing was changed',
+          );
+        }
+        await host.renameSavedRoute(route.id, newName);
+        return BrainExecution(
+          spoken:
+              'Renamed your ${route.name} route to $newName. '
+              'Say undo that to put the old name back.',
+          undo: {
+            'op': 'rename_saved_route',
+            'route_id': route.id,
+            'name': route.name,
+          },
+        );
+      case BrainActionKind.setSetting:
+        final setting = action.setting!;
+        final value = action.settingValue!;
+        final before = host.settingsSnapshot();
+        final note = await host.applySetting(setting, value);
+        final after = host.settingsSnapshot();
+        // Undo restores every whitelisted key this change
+        // touched (preset also moves base URL/model).
+        final restore = <String, String>{
+          for (final e in before.entries)
+            if (after[e.key] != e.value) e.key: e.value,
+        };
+        if (restore.isEmpty) {
+          return BrainExecution(
+            spoken:
+                '${brainSettingLabel(setting)} is already $value.'
+                '${note == null ? '' : ' $note'}',
+            undoUnavailableReason: 'nothing was changed',
+          );
+        }
+        return BrainExecution(
+          spoken:
+              'Set ${brainSettingLabel(setting)} to $value.'
+              '${note == null ? '' : ' $note'} '
+              'Say undo that to put it back.',
+          undo: {'op': 'restore_settings', 'values': restore},
+        );
+      case BrainActionKind.removeRoute:
+        final route = _savedRouteByName(action.routeName);
+        if (route == null) {
+          return BrainExecution(
+            spoken: 'There is no saved route called ${action.routeName}.',
+            undoUnavailableReason: 'nothing was changed',
+          );
+        }
+        await host.removeSavedRoute(route.id);
+        return BrainExecution(
+          spoken:
+              'Removed your ${route.name} route. '
+              'Say undo that to bring it back.',
+          undo: {'op': 'restore_saved_route', 'route': route.toJson()},
+        );
     }
+  }
+
+  SavedRoute? _savedRouteByName(String? name) {
+    if (name == null) return null;
+    for (final route in host.savedRoutes()) {
+      if (route.name == name) return route;
+    }
+    return null;
+  }
+
+  /// Route preview: resolve origin/destination to public
+  /// points, fetch the driving route, match crossed cameras.
+  /// Origin: driver-named place, else the nearest public
+  /// camera intersection to the driver (computed on-phone;
+  /// raw GPS never leaves). Destination: saved area/camera
+  /// match first (no network), else geocoded place text.
+  Future<RoutePreview> computeRoutePreviewFor(BrainAction action) async {
+    final cameras = await host.cameras();
+    final destination = await _resolvePlace(
+      action.destinationPlace ?? '',
+      cameras,
+    );
+    final ({String label, LatLngPoint point}) origin;
+    if (action.originPlace != null) {
+      origin = await _resolvePlace(action.originPlace!, cameras);
+    } else {
+      final position = await host.position();
+      if (position == null) {
+        throw StateError(
+          'I need your location, or a starting place, to plan that route',
+        );
+      }
+      Intersection? nearest;
+      var bestM = double.infinity;
+      for (final camera in cameras) {
+        if (camera.latitude == null || camera.longitude == null) continue;
+        final d = RouteService.distanceM(
+          LatLngPoint(position.latitude, position.longitude),
+          LatLngPoint(camera.latitude!, camera.longitude!),
+        );
+        if (d < bestM) {
+          bestM = d;
+          nearest = camera;
+        }
+      }
+      if (nearest == null) {
+        throw StateError('I could not load the camera list');
+      }
+      origin = (
+        label: 'near ${nearest.intersection}',
+        point: LatLngPoint(nearest.latitude!, nearest.longitude!),
+      );
+    }
+    final route = await host.routeBetween(origin.point, destination.point);
+    final crossed = camerasAlongRoute(
+      route,
+      cameras,
+    ).map((e) => e.camera).toList();
+    final name = action.routeName ?? _defaultRouteName(destination.label);
+    return RoutePreview(
+      name: name,
+      originLabel: origin.label,
+      destinationLabel: destination.label,
+      origin: origin.point,
+      destination: destination.point,
+      route: route,
+      cameras: crossed,
+    );
+  }
+
+  String _defaultRouteName(String destinationLabel) {
+    // Short spoken name: first segment of the geocoded label
+    // ("Chicago Heights, Cook County, Illinois" -> "Chicago
+    // Heights"), uniquified against existing routes.
+    var base = destinationLabel.split(',').first.trim();
+    if (base.isEmpty) base = 'Saved route';
+    if (base.length > 48) base = base.substring(0, 48).trim();
+    final taken = host.savedRoutes().map((r) => r.name.toLowerCase()).toSet();
+    if (!taken.contains(base.toLowerCase())) return base;
+    for (var i = 2; i < 100; i++) {
+      final candidate = '$base $i';
+      if (!taken.contains(candidate.toLowerCase())) return candidate;
+    }
+    return base;
+  }
+
+  /// Saved area / real camera first (offline, exact), else
+  /// geocode the driver's place text.
+  Future<({String label, LatLngPoint point})> _resolvePlace(
+    String place,
+    List<Intersection> cameras,
+  ) async {
+    final wanted = place.trim().toLowerCase();
+    for (final area in host.watchAreas()) {
+      if (area.name.toLowerCase() == wanted) {
+        return (
+          label: area.name,
+          point: LatLngPoint(area.latitude, area.longitude),
+        );
+      }
+    }
+    for (final camera in cameras) {
+      if (camera.intersection.toLowerCase() == wanted &&
+          camera.latitude != null &&
+          camera.longitude != null) {
+        return (
+          label: camera.intersection,
+          point: LatLngPoint(camera.latitude!, camera.longitude!),
+        );
+      }
+    }
+    final result = await host.geocodePlace(place);
+    return (label: result.label, point: LatLngPoint(result.lat, result.lng));
+  }
+
+  /// Saved-route risk from the stored intersections. Today's
+  /// predictions when reachable; the stored typical snapshot
+  /// offline — labelled either way, never silently stale.
+  Future<String> _checkRoute(BrainAction action) async {
+    final route = _savedRouteByName(action.routeName);
+    if (route == null) {
+      return 'There is no saved route called ${action.routeName}.';
+    }
+    if (route.cameras.isEmpty) {
+      return 'Your ${route.name} route to ${route.destinationLabel} '
+          'crosses no camera intersections I know of.';
+    }
+    final predictions = <String, Prediction>{};
+    for (final camera in route.cameras) {
+      try {
+        predictions[camera.cameraId] = await host.predict(camera.cameraId);
+      } catch (_) {
+        break;
+      }
+    }
+    if (predictions.length == route.cameras.length) {
+      final high =
+          predictions.values.where((p) => p.riskLevel == 'HIGH').toList()
+            ..sort((a, b) => b.dailyPrediction.compareTo(a.dailyPrediction));
+      final worst = predictions.values.reduce(
+        (a, b) => a.dailyPrediction >= b.dailyPrediction ? a : b,
+      );
+      return 'Your ${route.name} route crosses '
+          '${route.cameras.length} camera intersections. '
+          'Today ${high.length} '
+          '${high.length == 1 ? 'is' : 'are'} high risk. '
+          'Worst is ${worst.intersection ?? worst.cameraId}, '
+          '${worst.riskLevel.toLowerCase()}, about '
+          '${worst.dailyPrediction.round()} tickets expected today.';
+    }
+    final high = route.cameras
+        .where((c) => c.band.toUpperCase() == 'HIGH')
+        .length;
+    final worst = route.cameras.reduce((a, b) => a.score >= b.score ? a : b);
+    return 'Your ${route.name} route crosses '
+        '${route.cameras.length} camera intersections: '
+        '${route.cameras.map((c) => c.name).join('; ')}. '
+        'Offline, so this is typical risk: $high usually high, '
+        'worst ${worst.name}, '
+        '${worst.band.isEmpty ? 'unknown' : worst.band.toLowerCase()}.';
   }
 
   /// Phase 2 preview: computes the departure plan for a
@@ -709,6 +1070,41 @@ class BrainExecutor {
       case 'remove_watch_area':
         await host.removeWatchArea(undo['area_id'].toString());
         return 'Undone. Stopped watching that area.';
+      case 'restore_settings':
+        final values = (undo['values'] as Map).cast<String, dynamic>();
+        // Preset first (it fills URL/model), then explicit
+        // model/provider/tier, then the rest.
+        final order = [
+          'brain_preset',
+          'brain_model',
+          'brain_provider',
+          'brain_local_model',
+        ];
+        final keys = values.keys.toList()
+          ..sort((a, b) {
+            final ia = order.indexOf(a);
+            final ib = order.indexOf(b);
+            return (ia < 0 ? 99 : ia).compareTo(ib < 0 ? 99 : ib);
+          });
+        for (final key in keys) {
+          await host.applySetting(key, values[key].toString());
+        }
+        return 'Undone. Settings are back how they were.';
+      case 'remove_saved_route':
+        await host.removeSavedRoute(undo['route_id'].toString());
+        return 'Undone. Removed that saved route.';
+      case 'restore_saved_route':
+        final route = SavedRoute.fromJson(
+          (undo['route'] as Map).cast<String, dynamic>(),
+        );
+        await host.restoreSavedRoute(route);
+        return 'Undone. Your ${route.name} route is back.';
+      case 'rename_saved_route':
+        await host.renameSavedRoute(
+          undo['route_id'].toString(),
+          undo['name'].toString(),
+        );
+        return 'Undone. Route name is back to ${undo['name']}.';
       case 'add_watch_area':
         await host.addWatchArea(
           name: undo['name'].toString(),

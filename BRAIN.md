@@ -1,10 +1,13 @@
-# Redunator AI brain — Phase 1 (vocabulary/validator/confirm/undo) + Phase 2 (departure planning) + Phase 3 (on-device model)
+# Redunator AI brain — Phase 1 (vocabulary/validator/confirm/undo) + Phase 2 (departure planning) + Phase 3 (on-device model) + route saving
 
 Built 2026-12-15, Exclusive tier (same gate as voice commands and
 spoken alerts). Gabriel approved all three phases. Phase 1 is the
 safety core; Phase 2 (same day) adds departure/route-approach
 planning on top of it; Phase 3 (same day) adds the on-device
-model option behind the same interface.
+model option behind the same interface. Route saving (below) is
+being built on top of the same vocabulary/validator/confirm/undo
+core; its four actions are in `kBrainActionSpecs`, and the rest of
+this document marks what is designed versus already wired.
 
 ## The rule
 
@@ -49,11 +52,18 @@ request.
 | `risk_at` | `camera` req, `hour` opt | read-only | Today's risk / hourly estimate |
 | `plan_departure` | `destination` req (real camera or saved watch area), `arrive_by_hour/minute`, `day`, `stops` ≤4 real cameras, `drive_minutes` 5–240 | consequential | Spoken departure plan; confirm sets departure alert |
 | `set_departure_alert` | same fields | consequential | Same plan, asked for as an alert directly |
+| `save_route` | `destination_place` req (place text as named), `origin_place`, `route_name` | consequential | Route preview spoken; confirm saves the named route + its camera intersections on the phone |
+| `check_route` | `route` req (existing saved route) | read-only | Risk check from the route's saved intersections; works offline |
+| `rename_route` | `route` req (existing), `new_name` req | consequential | Rename a saved route |
+| `remove_route` | `route` req (existing saved route) | consequential | Remove a saved route |
+| `set_setting` | `setting` + `value` req (whitelist below) | consequential | Change one safe setting; verbal or tap Yes/No confirmation, undoable |
 
 There are **no** spend, send, share-location, or delete-account
 verbs, and the validator rejects any action outside this table.
-Consequential actions require spoken confirmation ("Say yes to do
-it, or no to cancel"); read-only answers are immediate. Plans are
+Consequential actions require confirmation — spoken yes/no OR
+tap Yes/No on the popup (screen-reader labelled, 30-second
+timeout = cancelled, nothing done); read-only answers are
+immediate. Plans are
 capped at **8 steps**.
 
 ## Validator (`brain_action.dart`)
@@ -69,6 +79,14 @@ capped at **8 steps**.
   {today, tomorrow}; integral numbers only.
 - State checks: `remove_saved_camera` must name a saved camera;
   `stop_watch` must name an existing watch area.
+- Route saving: `destination_place`/`origin_place` are plain place
+  text as the driver named it (2–80 chars, letters/digits/spaces
+  and `&'.,-` only — never coordinates; a coordinate or URL-shaped
+  value drops). `check_route`/`rename_route`/`remove_route` must
+  name a real saved route; a new route name (2–48 plain chars)
+  must not collide with an existing saved route. The brain never
+  proposes coordinates, route geometry, or the camera list — those
+  are resolved/computed on the phone (route-saving section below).
 - Steps beyond 8 drop with the limit named.
 
 ## Confirm, log, undo (`brain_executor.dart`)
@@ -79,7 +97,8 @@ Every executed action is appended to a persisted on-phone log
 command — instant, offline, works even with no brain configured —
 and restores the prior state: digest time back, camera unsaved /
 re-saved, alert cancelled, watch area removed / re-added with its
-old radius. Repeated "undo that" walks back a plan step by step.
+old radius, saved route removed / restored / renamed back.
+Repeated "undo that" walks back a plan step by step.
 Read-only answers and opening the ticket screen cannot be undone and
 say so honestly; undo never silently skips to an older action.
 Execution stops at the first failure and reports how many steps
@@ -118,8 +137,13 @@ watch-area names, and up to 40 candidate camera names (public
 intersections overlapping the request, with typical band). One
 repair retry re-sends the same plus the invalid-step list. **Never
 sent:** GPS coordinates/trails, device ID, ticket reports, audio.
-Recognition stays on-device. Full text in `docs/privacy-policy.md`
-and `docs/privacy.html`; summary copy in Settings.
+Recognition stays on-device. Route saving adds no new provider
+flow — the destination/origin/route-name words reach the provider
+only as part of that spoken request; geocoding and routing are
+separate phone-side flows to Nominatim/OSRM/Google, detailed in
+the route-saving section below. Full text in
+`docs/privacy-policy.md` and `docs/privacy.html`; summary copy in
+Settings.
 
 ## Phase 2 — departure / route-approach planning
 
@@ -389,6 +413,123 @@ queue:
 - A 0.6–1.5B model will drop more steps than an API brain.
   The readback says what was dropped; nothing invalid runs.
 
+## Settings on the driver's behalf (`set_setting`, 2026-12-27)
+
+Gabriel: the brain may configure settings, verbal or tap
+Yes/No confirmation, undoable and logged like every action.
+Whitelist only (`kBrainSettingSpecs`); validator drops
+anything else. Audit of every Settings-screen item:
+
+**Safe with confirmation:** theme (system/light/dark), units,
+map_mode (google/offline — offline only when the pack is
+already downloaded, else plain refusal), tap sounds, spoken
+alerts, morning/weekly digest, background alerts, voice
+commands (off warns it must be re-enabled in Settings), wake
+word (on warns mic/battery), alert distance
+(100/250/500/1000 m), risk threshold (50–90%), digest time
+(existing `set_digest_time`), brain provider
+(none/api/on_device — api needs a saved key, on_device needs
+the model downloaded, else plain refusal), brain preset
+(gemini/openai/grok/deepseek/openrouter/groq/ollama/lmstudio;
+key unchanged, undo restores preset+URL+model), brain model
+(plain name, normalized), on-device tier
+(fastest/fast/balanced/smartest — only if downloaded).
+
+**Forbidden by voice, no vocabulary path:** API key entry or
+removal, backend base URL, brain base URL (would redirect
+the key), GPU **on** (`brain_gpu` allows `off` only — it
+wedged Gabriel's phone; never enable by voice), offline-map
+or model download/delete (storage/spend/delete), subscription
+purchase/restore, permissions, feedback send, account/data
+deletion. Those stay touch-only in Settings.
+
+Side effects run for real: digests/background reschedule,
+wake service starts/stops, map switches, theme applies.
+Undo restores every touched key from the pre-change snapshot.
+
+## Route saving — being built (2026-12-27)
+
+"Save a route to Chicago Heights", "save a route to Cicero
+as South run", "check my South run route", "rename my South
+run route to Job run", "remove my Job run route." The brain only copies the driver's words
+into the four validated actions above; everything geographic
+happens deterministically on the phone at preview time. Routes
+show in the **Saved tab**; no other new UI is claimed here.
+
+- **Destination**: `destination_place` is the place text exactly
+  as named (city, address, saved place, or camera intersection).
+  A named saved place or real camera resolves locally to its
+  saved/public coordinates. Any other destination text is
+  geocoded via **Nominatim** (OpenStreetMap) — **user-triggered
+  only**, one lookup for the explicit save request, never
+  autocomplete, periodic, or bulk; results are **cached on the
+  phone** so the same destination is not re-queried. The resolved
+  place is spoken in the preview, so a wrong same-name match is
+  caught by the driver's "no", never saved silently.
+- **Origin**: a named saved place or camera is used as named.
+  With no origin named, the phone **snaps the current position
+  to the nearest public camera intersection on-device** and
+  routes from there. **Raw GPS is never sent** — not to
+  Nominatim, not to the routing service, not to the brain
+  provider. What leaves the phone is the snapped public
+  intersection (or the named place/camera) and the geocoded
+  destination point.
+- **Route**: the existing routing path — the public **OSRM demo
+  server first, Google Directions as fallback** (same
+  `RouteService` as the Route screen). The camera intersections
+  the route crosses and their risk are computed on the phone
+  against the public camera list and spoken in the preview,
+  with hourly numbers labelled estimates and the standing line
+  that Maps does the navigation — no turn-by-turn claims.
+- **Confirm, save, undo**: `save_route`, `rename_route`, and
+  `remove_route` are consequential — spoken preview/readback,
+  "say yes… or no", refusal changes nothing, and every executed
+  step goes through the Phase 1 log so "undo that" removes a
+  just-saved route, restores a removed one, or renames back.
+  A saved route (name, origin/destination labels, and its
+  camera intersections snapshot) lives **on the phone** and is
+  listed in the Saved tab.
+- **Check offline**: `check_route` is read-only and answers
+  from the saved intersections snapshot — no geocoding, no
+  routing, no network needed. The snapshot can go stale if
+  cameras change; the answer is from the stored intersections,
+  labelled as estimates like every hourly number.
+- **Attribution**: geocoding/routing data is OpenStreetMap
+  data — "© OpenStreetMap contributors" (ODbL) shows with the
+  saved routes in the Saved tab, same credit as the offline
+  map. Nominatim's policy also requires an identifying
+  User-Agent/Referer, caching (above), attribution, and at most
+  1 request/second **summed over the whole application** — a
+  phone-side cache keeps one driver honest, but only a
+  server-side proxy can enforce the app-wide limit.
+
+### Production risk: demo/public endpoints, and the TomTom route
+
+The OSRM public demo server is restricted to **reasonable,
+non-commercial use, at most 1 request/second, with no
+guarantees on uptime, latency, or data freshness** (OSRM demo
+server wiki, checked 2026-12-27) — and Nominatim's public
+instance carries the same 1 req/s app-wide ceiling. That is
+fine for building and for Gabriel's own use, but it is a real
+production risk for a paid tier at scale: either service can
+throttle, block, or go down, and route saving must fail plainly
+(spoken, nothing saved) when it does — `check_route` from the
+saved snapshot is the offline floor that keeps working.
+
+Future production route: **TomTom routing + geocoding**, whose
+free allowance is **20,000 routing and 20,000 geocoding
+requests/month** per API (TomTom pricing page, checked
+2026-12-27; re-check before relying on it, and check its
+caching/storage terms for saved intersections). The TomTom key
+must live **server-side only**, behind a Redunator backend
+proxy — never in the app, where anyone could extract and spend
+it. The proxy also centralizes rate limiting and caching and
+keeps the driver's IP from the provider (the backend then sees
+the destination text/endpoints instead). Switching providers
+changes the data flows, so `docs/privacy-policy.md` +
+`docs/privacy.html` and Settings copy must be updated **before**
+any TomTom route is enabled, not after.
+
 ## Interface for future work
 
 - Add an action: one `BrainActionSpec` in `kBrainActionSpecs`
@@ -426,6 +567,13 @@ queue:
   (fake transport + fake host). No key was sought or used.
 - Serving, model, and digest logic are untouched; hourly values stay
   labelled estimates everywhere the brain speaks them.
+- Route saving is being built, not shipped: the four actions and
+  their validator rules are in `brain_action.dart`, with the
+  geocoding/routing preview, Saved-tab routes, and executor
+  wiring landing in the same feature build. The voice test
+  steps in VOICE_COMMANDS.md are the phone check when that
+  build reaches Gabriel; until then, nothing above should be
+  read as live, phone-verified behavior.
 
 ### Fastest (SmolLM2) hang — investigated 2026-12-17
 

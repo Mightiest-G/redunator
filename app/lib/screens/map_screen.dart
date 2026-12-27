@@ -69,9 +69,8 @@ class _MapScreenState extends State<MapScreen> {
   /// User toggle: show the downloaded offline pack instead of Google.
   /// Also auto-on when data came from cache (no connection) and the
   /// pack is present — that is exactly when Google tiles go blank.
-  bool _useOfflineMap = false;
-  bool get _showOfflineMap =>
-      _packDownloaded && (_useOfflineMap || _offline);
+  bool get _useOfflineMap => widget.settings.mapMode == 'offline';
+  bool get _showOfflineMap => _packDownloaded && (_useOfflineMap || _offline);
   List<Intersection> _cameras = [];
 
   /// Speed cameras (cameraType 'speed', observed averages — see
@@ -364,7 +363,9 @@ class _MapScreenState extends State<MapScreen> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Area added — the background check watches it.')),
+      const SnackBar(
+        content: Text('Area added — the background check watches it.'),
+      ),
     );
   }
 
@@ -582,7 +583,8 @@ class _MapScreenState extends State<MapScreen> {
             child: FilterChip(
               label: const Text('Offline map'),
               selected: _showOfflineMap,
-              onSelected: (v) => setState(() => _useOfflineMap = v),
+              onSelected: (v) =>
+                  widget.settings.setMapMode(v ? 'offline' : 'google'),
             ),
           ),
         if (_showOfflineMap)
@@ -664,10 +666,7 @@ class _LegendCard extends StatelessWidget {
           _LegendRow(Colors.green, 'Low <40%'),
           _LegendRow(Colors.amber, 'Medium 40–70%'),
           _LegendRow(Colors.red, 'High >70%'),
-          Text(
-            'Faded pin = speed camera',
-            style: TextStyle(fontSize: 12),
-          ),
+          Text('Faded pin = speed camera', style: TextStyle(fontSize: 12)),
         ],
       ),
     ),

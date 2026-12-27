@@ -13,7 +13,9 @@ import 'package:crypto/crypto.dart';
 import 'package:fllama_cpp/fllama_cpp.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:redunator/api/geocoding.dart';
 import 'package:redunator/api/models.dart';
+import 'package:redunator/api/routing.dart';
 import 'package:redunator/services/area_watch_service.dart';
 import 'package:redunator/services/brain_action.dart';
 import 'package:redunator/services/brain_client.dart';
@@ -21,6 +23,7 @@ import 'package:redunator/services/brain_executor.dart';
 import 'package:redunator/services/brain_local.dart';
 import 'package:redunator/services/brain_local_eval.dart';
 import 'package:redunator/services/brain_service.dart';
+import 'package:redunator/services/saved_route_service.dart';
 import 'package:redunator/services/saved_service.dart';
 import 'package:redunator/services/settings_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -164,6 +167,8 @@ class _FakeHost implements BrainHost {
   ];
   @override
   List<WatchArea> watchAreas() => const [];
+  @override
+  List<SavedRoute> savedRoutes() => const [];
   @override
   ({int hour, int minute}) digestTime() => (hour: 7, minute: 0);
   @override
@@ -626,10 +631,7 @@ void main() {
       );
       expect(outcome.quickPassed, isTrue);
       expect(outcome.eval, isNotNull);
-      expect(
-        spoken.any((t) => t.contains('after one repair retry')),
-        isTrue,
-      );
+      expect(spoken.any((t) => t.contains('after one repair retry')), isTrue);
     });
 
     test(

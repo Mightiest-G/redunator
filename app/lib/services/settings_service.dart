@@ -18,6 +18,7 @@ class AppSettings extends ChangeNotifier {
   static const String _kBaseUrl = 'base_url';
   static const String _kUnits = 'units';
   static const String _kThemeMode = 'theme_mode';
+  static const String _kMapMode = 'map_mode';
   static const String _kSoundEnabled = 'sound_enabled';
   static const String _kBackgroundAlertsEnabled = 'background_alerts_enabled';
   static const String _kMorningDigestEnabled = 'morning_digest_enabled';
@@ -54,6 +55,12 @@ class AppSettings extends ChangeNotifier {
   String baseUrl = defaultBaseUrl;
   String units = 'metric'; // metric | imperial
   String themeMode = 'system'; // system | light | dark
+
+  /// Map display: 'google' (online Google map) or 'offline'
+  /// (downloaded Chicago pack; only takes effect when the pack
+  /// is on the phone — the map falls back to Google and says so
+  /// otherwise). Persisted so voice/brain changes stick.
+  String mapMode = 'google';
 
   /// Tap sounds on/off (UI feedback clicks only — the proximity alert
   /// sound is separate and always plays when an alert fires).
@@ -149,6 +156,7 @@ class AppSettings extends ChangeNotifier {
     s.baseUrl = prefs.getString(_kBaseUrl) ?? defaultBaseUrl;
     s.units = prefs.getString(_kUnits) ?? 'metric';
     s.themeMode = prefs.getString(_kThemeMode) ?? 'system';
+    s.mapMode = prefs.getString(_kMapMode) == 'offline' ? 'offline' : 'google';
     s.soundEnabled = prefs.getBool(_kSoundEnabled) ?? true;
     s.backgroundAlertsEnabled =
         prefs.getBool(_kBackgroundAlertsEnabled) ?? true;
@@ -190,6 +198,7 @@ class AppSettings extends ChangeNotifier {
     String baseUrl = defaultBaseUrl,
     String units = 'metric',
     String themeMode = 'system',
+    String mapMode = 'google',
     bool soundEnabled = true,
     bool backgroundAlertsEnabled = true,
     bool morningDigestEnabled = true,
@@ -213,6 +222,7 @@ class AppSettings extends ChangeNotifier {
       ..baseUrl = baseUrl
       ..units = units
       ..themeMode = themeMode
+      ..mapMode = mapMode
       ..soundEnabled = soundEnabled
       ..backgroundAlertsEnabled = backgroundAlertsEnabled
       ..morningDigestEnabled = morningDigestEnabled
@@ -263,6 +273,7 @@ class AppSettings extends ChangeNotifier {
     await prefs.setString(_kBaseUrl, baseUrl);
     await prefs.setString(_kUnits, units);
     await prefs.setString(_kThemeMode, themeMode);
+    await prefs.setString(_kMapMode, mapMode);
     await prefs.setBool(_kSoundEnabled, soundEnabled);
     await prefs.setBool(_kBackgroundAlertsEnabled, backgroundAlertsEnabled);
     await prefs.setBool(_kMorningDigestEnabled, morningDigestEnabled);
@@ -322,6 +333,12 @@ class AppSettings extends ChangeNotifier {
   /// Anything else falls back to 'system'.
   Future<void> setThemeMode(String v) async {
     themeMode = (v == 'light' || v == 'dark') ? v : 'system';
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> setMapMode(String v) async {
+    mapMode = v == 'offline' ? 'offline' : 'google';
     await _save();
     notifyListeners();
   }

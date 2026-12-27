@@ -8,32 +8,24 @@ import 'package:redunator/api/models.dart';
 import 'package:redunator/api/routing.dart';
 import 'package:redunator/services/risk.dart';
 
-Intersection _camera(
-  String id,
-  double lat,
-  double lng,
-  double score,
-) => Intersection(
-  cameraId: id,
-  intersection: id,
-  latitude: lat,
-  longitude: lng,
-  typicalWeekdayPred: score * 35,
-  typicalWeekendPred: 0,
-  typicalWeekdayBand: '',
-  typicalWeekendBand: '',
-  typicalWeekdayScore: score,
-  typicalWeekendScore: 0,
-  actualTestMean: null,
-  camMeanPreTest: null,
-);
+Intersection _camera(String id, double lat, double lng, double score) =>
+    Intersection(
+      cameraId: id,
+      intersection: id,
+      latitude: lat,
+      longitude: lng,
+      typicalWeekdayPred: score * 35,
+      typicalWeekendPred: 0,
+      typicalWeekdayBand: '',
+      typicalWeekendBand: '',
+      typicalWeekdayScore: score,
+      typicalWeekendScore: 0,
+      actualTestMean: null,
+      camMeanPreTest: null,
+    );
 
-RouteResult _route(List<LatLngPoint> points) => RouteResult(
-  points: points,
-  distanceM: 1000,
-  durationS: 60,
-  source: 'OSRM',
-);
+RouteResult _route(List<LatLngPoint> points) =>
+    RouteResult(points: points, distanceM: 1000, durationS: 60, source: 'OSRM');
 
 void main() {
   group('RouteService', () {
@@ -117,27 +109,29 @@ void main() {
       expect(calls, 2);
     });
 
-    test('OSRM failure without a key throws a helpful RoutingException',
-        () async {
-      final service = RouteService(
-        httpClient: MockClient((req) async {
-          return http.Response('Service Unavailable', 503);
-        }),
-      );
-      expect(
-        () => service.getRoute(
-          const LatLngPoint(41.8781, -87.6298),
-          const LatLngPoint(41.9402, -87.6396),
-        ),
-        throwsA(
-          isA<RoutingException>().having(
-            (e) => e.message,
-            'message',
-            contains('Google Maps API key'),
+    test(
+      'OSRM failure without a key throws a helpful RoutingException',
+      () async {
+        final service = RouteService(
+          httpClient: MockClient((req) async {
+            return http.Response('Service Unavailable', 503);
+          }),
+        );
+        expect(
+          () => service.getRoute(
+            const LatLngPoint(41.8781, -87.6298),
+            const LatLngPoint(41.9402, -87.6396),
           ),
-        ),
-      );
-    });
+          throwsA(
+            isA<RoutingException>().having(
+              (e) => e.message,
+              'message',
+              contains('Google Maps API key'),
+            ),
+          ),
+        );
+      },
+    );
 
     test('getRoutes returns labelled alternatives from OSRM', () async {
       final service = RouteService(
@@ -245,10 +239,8 @@ void main() {
     // 30 points stepping ~1.1 km apart in latitude, so each 10-point
     // chunk sits kilometres from the next: a camera placed on one
     // chunk cannot bleed into another (300 m rule).
-    List<LatLngPoint> longRoute() => List.generate(
-      30,
-      (i) => LatLngPoint(41.8781 + i * 0.01, -87.6298),
-    );
+    List<LatLngPoint> longRoute() =>
+        List.generate(30, (i) => LatLngPoint(41.8781 + i * 0.01, -87.6298));
 
     test('segment thresholds match the marker cut-offs in risk.dart', () {
       // Guards the documented mapping: segments must use the same
@@ -276,10 +268,11 @@ void main() {
       ];
       final segments = colorRouteSegments(_route(longRoute()), cameras);
       expect(segments.length, 3);
-      expect(
-        segments.map((s) => s.level).toList(),
-        [HazardLevel.safe, HazardLevel.caution, HazardLevel.extreme],
-      );
+      expect(segments.map((s) => s.level).toList(), [
+        HazardLevel.safe,
+        HazardLevel.caution,
+        HazardLevel.extreme,
+      ]);
       expect(segments[0].worstScore, closeTo(0.20, 1e-9));
       expect(segments[1].worstScore, closeTo(0.50, 1e-9));
       expect(segments[2].worstScore, closeTo(0.85, 1e-9));
@@ -321,19 +314,17 @@ void main() {
         expect(s.worstScore, 0.0);
       }
       // Same for a route far from every camera.
-      final far = colorRouteSegments(
-        _route(longRoute()),
-        [_camera('elsewhere', 41.0, -87.0, 1.0)],
-      );
+      final far = colorRouteSegments(_route(longRoute()), [
+        _camera('elsewhere', 41.0, -87.0, 1.0),
+      ]);
       expect(far.every((s) => s.level == HazardLevel.safe), isTrue);
     });
 
     test('single-point and empty routes return no segments', () {
       expect(
-        colorRouteSegments(
-          _route(const [LatLngPoint(41.8781, -87.6298)]),
-          [_camera('x', 41.8781, -87.6298, 1.0)],
-        ),
+        colorRouteSegments(_route(const [LatLngPoint(41.8781, -87.6298)]), [
+          _camera('x', 41.8781, -87.6298, 1.0),
+        ]),
         isEmpty,
       );
       expect(colorRouteSegments(_route(const []), const []), isEmpty);
@@ -361,10 +352,9 @@ void main() {
     test('works for both route sources: OSRM shape and Google shape', () {
       // OSRM full overview: many points. Google overview_polyline:
       // few points (3 here) — still one valid segment.
-      final osrm = colorRouteSegments(
-        _route(longRoute()),
-        [_camera('high', 41.8781 + 25 * 0.01, -87.6298, 0.85)],
-      );
+      final osrm = colorRouteSegments(_route(longRoute()), [
+        _camera('high', 41.8781 + 25 * 0.01, -87.6298, 0.85),
+      ]);
       expect(osrm.length, 3);
       expect(osrm.last.level, HazardLevel.extreme);
 
@@ -379,19 +369,16 @@ void main() {
         source: 'Google Directions',
         label: 'Fastest',
       );
-      final googleSegs = colorRouteSegments(
-        google,
-        [_camera('mid', 39.1, -120.95, 0.5)],
-      );
+      final googleSegs = colorRouteSegments(google, [
+        _camera('mid', 39.1, -120.95, 0.5),
+      ]);
       expect(googleSegs.length, 1);
       expect(googleSegs.first.level, HazardLevel.caution);
       expect(googleSegs.first.points.length, 3);
     });
 
     test('each compared route keeps its own segments', () {
-      final cameras = [
-        _camera('hot', 41.8781 + 25 * 0.01, -87.6298, 0.9),
-      ];
+      final cameras = [_camera('hot', 41.8781 + 25 * 0.01, -87.6298, 0.9)];
       final fast = _route(longRoute());
       // Alternative route that stays far from the hot camera.
       final alt = _route(
@@ -401,6 +388,118 @@ void main() {
       final altSegs = colorRouteSegments(alt, cameras);
       expect(fastSegs.last.level, HazardLevel.extreme);
       expect(altSegs.every((s) => s.level == HazardLevel.safe), isTrue);
+    });
+  });
+
+  group('camerasAlongRoute', () {
+    // One long eastbound segment, ~3.3 km: (41.8781,-87.6298) →
+    // (41.8781,-87.5898). 0.001° latitude ≈ 111 m; 0.01° longitude
+    // at Chicago ≈ 827 m.
+    final eastbound = _route(const [
+      LatLngPoint(41.8781, -87.6298),
+      LatLngPoint(41.8781, -87.5898),
+    ]);
+
+    test('camera beside a segment midpoint counts, not just vertices', () {
+      // ~111 m north of the midpoint: within 200 m of the SEGMENT,
+      // but ~1.65 km from either vertex — vertex sampling misses it.
+      final found = camerasAlongRoute(eastbound, [
+        _camera('mid', 41.8791, -87.6098, 0.5),
+      ]);
+      expect(found.length, 1);
+      expect(found.single.cameraId, 'mid');
+      expect(found.single.distanceM, closeTo(111, 5));
+      expect(found.single.progressM, closeTo(1650, 60));
+      expect(found.single.score, 0.5);
+    });
+
+    test('ordered by progress along the route, not input order', () {
+      final found = camerasAlongRoute(eastbound, [
+        _camera('late', 41.8781, -87.5998, 0.5), // ~2.48 km in
+        _camera('early', 41.8781, -87.6198, 0.5), // ~0.83 km in
+        _camera('middle', 41.8781, -87.6098, 0.5), // ~1.65 km in
+      ]);
+      expect(found.map((c) => c.cameraId), ['early', 'middle', 'late']);
+      expect(found[0].progressM, lessThan(found[1].progressM));
+      expect(found[1].progressM, lessThan(found[2].progressM));
+    });
+
+    test('progress accumulates across segments (L-shaped route)', () {
+      // North ~1.11 km, then east ~0.83 km. A camera at the far end
+      // must report progress past the corner, not its straight-line
+      // distance from the start.
+      final ell = _route(const [
+        LatLngPoint(41.8781, -87.6298),
+        LatLngPoint(41.8881, -87.6298),
+        LatLngPoint(41.8881, -87.6198),
+      ]);
+      final found = camerasAlongRoute(ell, [
+        _camera('end', 41.8881, -87.6198, 0.5),
+        _camera('corner', 41.8881, -87.6298, 0.5),
+      ]);
+      expect(found.map((c) => c.cameraId), ['corner', 'end']);
+      expect(found[0].progressM, closeTo(1112, 30));
+      expect(found[1].progressM, closeTo(1112 + 827, 40));
+    });
+
+    test('duplicate cameraIds collapse to the closest entry', () {
+      final found = camerasAlongRoute(eastbound, [
+        _camera('dup', 41.8796, -87.6098, 0.5), // ~167 m away
+        _camera('dup', 41.8786, -87.6098, 0.5), // ~56 m away
+      ]);
+      expect(found.length, 1);
+      expect(found.single.distanceM, closeTo(56, 5));
+    });
+
+    test('nearM defaults to 200 and can be widened/narrowed', () {
+      // ~278 m north of the midpoint (0.0025° latitude).
+      final cameras = [_camera('off', 41.8806, -87.6098, 0.5)];
+      expect(camerasAlongRoute(eastbound, cameras), isEmpty);
+      expect(camerasAlongRoute(eastbound, cameras, nearM: 300).length, 1);
+      // ~111 m away is out when nearM is 100.
+      final closer = [_camera('near', 41.8791, -87.6098, 0.5)];
+      expect(camerasAlongRoute(eastbound, closer, nearM: 100), isEmpty);
+    });
+
+    test('camera past the route end measures to the endpoint', () {
+      // ~111 m east of the final point: closest route point is the
+      // endpoint itself, progress = full route length.
+      final found = camerasAlongRoute(eastbound, [
+        _camera('past', 41.8781, -87.58845, 0.5),
+      ]);
+      expect(found.length, 1);
+      expect(found.single.distanceM, closeTo(111, 10));
+      expect(found.single.progressM, closeTo(3300, 80));
+    });
+
+    test('empty route, single point, and coord-less cameras', () {
+      final cam = _camera('x', 41.8781, -87.6298, 0.5);
+      expect(camerasAlongRoute(_route(const []), [cam]), isEmpty);
+      expect(camerasAlongRoute(eastbound, const []), isEmpty);
+
+      final single = camerasAlongRoute(
+        _route(const [LatLngPoint(41.8781, -87.6298)]),
+        [_camera('here', 41.8791, -87.6298, 0.5)],
+      );
+      expect(single.length, 1);
+      expect(single.single.progressM, 0);
+      expect(single.single.distanceM, closeTo(111, 5));
+
+      final ghost = Intersection(
+        cameraId: 'ghost',
+        intersection: 'ghost',
+        latitude: null,
+        longitude: null,
+        typicalWeekdayPred: 0,
+        typicalWeekendPred: 0,
+        typicalWeekdayBand: '',
+        typicalWeekendBand: '',
+        typicalWeekdayScore: 0.5,
+        typicalWeekendScore: 0,
+        actualTestMean: null,
+        camMeanPreTest: null,
+      );
+      expect(camerasAlongRoute(eastbound, [ghost]), isEmpty);
     });
   });
 }

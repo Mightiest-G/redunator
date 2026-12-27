@@ -176,6 +176,44 @@ abstract class VoiceDataSource {
 
 enum VoicePhase { idle, listening, thinking, speaking, confirming }
 
+/// What a pending yes/no decision is about.
+enum VoiceConfirmationKind { brainPlan, ambiguousCamera }
+
+/// A pending yes/no decision, shown as a tap Yes/No popup in
+/// main.dart AND answerable by voice ("yes"/"no") — Gabriel's
+/// rule: confirmation/decline must work both ways, because a
+/// screen-reader user may not reach the buttons before the
+/// recognizer times out, and a driver may not be heard in car
+/// noise. [body] is the readback text, shown verbatim in the
+/// popup so what is tapped is exactly what was spoken.
+/// No answer within [timeout] resolves as No: nothing executes
+/// or saves on silence.
+class VoiceConfirmationRequest {
+  const VoiceConfirmationRequest({
+    required this.kind,
+    required this.title,
+    required this.body,
+    required this.yesLabel,
+    required this.noLabel,
+    required this.timeout,
+  });
+
+  final VoiceConfirmationKind kind;
+  final String title;
+
+  /// Readback shown in the popup (plus the say/tap instruction).
+  final String body;
+  final String yesLabel;
+  final String noLabel;
+
+  /// How long the driver has to answer once the readback has
+  /// finished and the service is listening for yes/no.
+  final Duration timeout;
+
+  /// The readback text (alias of [body]).
+  String get readback => body;
+}
+
 class VoiceCommandService extends ChangeNotifier {
   VoiceCommandService({
     required this._engine,
@@ -184,6 +222,7 @@ class VoiceCommandService extends ChangeNotifier {
     this.onReportTicket,
     this.enabled = false,
     this.brain,
+    this.confirmationTimeout = const Duration(seconds: 30),
   }) {
     _sub = _engine.events.listen(_onEvent);
   }
@@ -207,6 +246,13 @@ class VoiceCommandService extends ChangeNotifier {
   /// main.dart off SubscriptionService.isExclusive.
   bool enabled;
 
+  /// Answer window for a confirmation popup, counted from when
+  /// the readback finishes and yes/no listening starts (the
+  /// driver gets the full window to decide, not whatever is
+  /// left after a long plan readback). Expiry resolves as No.
+  /// Injectable for tests.
+  final Duration confirmationTimeout;
+
   VoicePhase _phase = VoicePhase.idle;
   VoicePhase get phase => _phase;
 
@@ -221,9 +267,24 @@ class VoiceCommandService extends ChangeNotifier {
 
   CameraMatch? _pendingMatch;
 
-  /// Validated brain plan waiting for spoken yes/no. Mutually
+  /// Validated brain plan waiting for yes/no. Mutually
   /// exclusive with [_pendingMatch].
   BrainProposal? _pendingBrainPlan;
+
+  /// The pending yes/no decision, or null. Non-null is the
+  /// single source of truth for "popup showing": main.dart
+  /// renders it, and verbal yes/no, tap Yes/No, timeout, and
+  /// stop/barge-in all resolve through one claim on it (see
+  /// [_resolveConfirmation]), so exactly one of them wins.
+  VoiceConfirmationRequest? _confirmationRequest;
+  VoiceConfirmationRequest? get confirmationRequest => _confirmationRequest;
+
+  Timer? _confirmationTimer;
+
+  /// Bumped when speech is cut (barge-in / tap during readback)
+  /// so the cut utterance's completion cannot stomp the phase
+  /// of whatever replaced it.
+  int _speechGeneration = 0;
 
   /// Bumped when the driver barges in during brain thinking, so
   /// a late brain answer is dropped instead of spoken.
@@ -233,6 +294,103 @@ class VoiceCommandService extends ChangeNotifier {
 
   void _setPhase(VoicePhase p) {
     _phase = p;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Shows the confirmation popup for [request] and stashes the
+  /// pending brain plan / camera match it decides. The answer
+  /// timer is armed later, when the readback finishes and
+  /// yes/no listening starts ([_armConfirmationTimer]).
+  void _beginConfirmation(
+    VoiceConfirmationRequest request, {
+    BrainProposal? plan,
+    CameraMatch? match,
+  }) {
+    _confirmationTimer?.cancel();
+    _confirmationTimer = null;
+    _pendingBrainPlan = plan;
+    _pendingMatch = match;
+    _confirmationRequest = request;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Starts the no-answer countdown (once per request; a
+  /// recognizer error or a re-prompt does not extend it).
+  /// Expiry is a No: the plan/match is dropped, never executed.
+  void _armConfirmationTimer() {
+    if (_confirmationRequest == null) return;
+    if (_confirmationTimer?.isActive ?? false) return;
+    _confirmationTimer = Timer(confirmationTimeout, () {
+      unawaited(_resolveConfirmation(false, timedOut: true));
+    });
+  }
+
+  /// Tap path for the popup's Yes/No buttons. Races verbal
+  /// yes/no, the timeout, and stop/barge-in through the same
+  /// single claim in [_resolveConfirmation]: the first one
+  /// wins, the rest are no-ops. Safe to call with no popup up.
+  Future<void> confirmByTap(bool yes) => _resolveConfirmation(yes);
+
+  /// Resolves the pending confirmation exactly once. The claim
+  /// (clearing the request + pending plan/match) happens
+  /// synchronously, before any await, so a verbal "yes"
+  /// arriving while a tap-No is mid-resolution — or the timer
+  /// firing during either — finds nothing pending and does
+  /// nothing. Returns false when there was nothing to resolve.
+  Future<bool> _resolveConfirmation(bool yes, {bool timedOut = false}) async {
+    if (_confirmationRequest == null) return false;
+    _confirmationRequest = null;
+    _confirmationTimer?.cancel();
+    _confirmationTimer = null;
+    final plan = _pendingBrainPlan;
+    _pendingBrainPlan = null;
+    final match = _pendingMatch;
+    _pendingMatch = null;
+    // A tap can land during the readback: cut the speech so the
+    // result summary is not talked over. Verbal answers arrive
+    // while listening, when nothing is speaking.
+    _speechGeneration++;
+    if (!_disposed) notifyListeners();
+    await _engine.stopCommand();
+    if (_phase == VoicePhase.speaking) await _tts.stop();
+    if (yes) {
+      if (plan != null) {
+        await _executeBrainPlan(plan);
+      } else if (match != null) {
+        await _answerRisk(match);
+      } else {
+        await _speak(kVoiceUnknownText);
+      }
+    } else if (timedOut) {
+      await _speak('I did not hear yes, so I cancelled. Nothing was done.');
+    } else {
+      await _speak(
+        plan != null
+            ? 'Okay, cancelled. Nothing was done.'
+            : 'Okay, cancelled. Say the intersection again, '
+                  'like risk at State and 79th.',
+      );
+    }
+    await _resumeWakeIfEnabled();
+    return true;
+  }
+
+  /// Drops a pending confirmation without executing and
+  /// without speaking (stop / barge-in: the driver cut in, so
+  /// silence is the acknowledgement). Same single claim as
+  /// [_resolveConfirmation], minus the spoken outcome.
+  void _cancelConfirmationSilently() {
+    if (_confirmationRequest == null &&
+        _pendingBrainPlan == null &&
+        _pendingMatch == null) {
+      return;
+    }
+    _confirmationRequest = null;
+    _confirmationTimer?.cancel();
+    _confirmationTimer = null;
+    _pendingBrainPlan = null;
+    _pendingMatch = null;
+    _speechGeneration++;
     if (!_disposed) notifyListeners();
   }
 
@@ -248,18 +406,19 @@ class VoiceCommandService extends ChangeNotifier {
     }
     switch (_phase) {
       case VoicePhase.speaking:
-        // Barge-in: cut the speech. A plan whose readback was
-        // cut is cancelled too — the driver never heard it, so
-        // a later "yes" must not execute it.
+        // Barge-in: cut the speech. A confirmation whose
+        // readback was cut is cancelled too (popup and all) —
+        // the driver never heard it, so a later "yes" must not
+        // execute it.
+        _cancelConfirmationSilently();
         await _tts.stop();
-        _pendingBrainPlan = null;
         _setPhase(VoicePhase.idle);
         return;
       case VoicePhase.listening:
       case VoicePhase.confirming:
+        // Tap while the popup is up is a cancel, same as stop.
+        _cancelConfirmationSilently();
         await _engine.stopCommand();
-        _pendingMatch = null;
-        _pendingBrainPlan = null;
         _setPhase(VoicePhase.idle);
         await _resumeWakeIfEnabled();
         return;
@@ -277,31 +436,69 @@ class VoiceCommandService extends ChangeNotifier {
   }
 
   Future<void> _listen({bool confirming = false}) async {
+    // A tap/timeout/stop may resolve the confirmation while the
+    // awaits below are in flight; never start (or keep) a
+    // yes/no session for a decision that is already made.
+    bool confirmationGone() => confirming && _confirmationRequest == null;
     if (!await _engine.isAvailable()) {
+      if (confirmationGone()) return;
       await _speak(
-        'Voice recognition is not available on this phone. '
-        'Everything still works by touch.',
+        confirming
+            ? 'Voice recognition is not available on this phone. '
+                  'Tap Yes or No on screen.'
+            : 'Voice recognition is not available on this phone. '
+                  'Everything still works by touch.',
       );
+      _keepConfirmationAwaitingTap(confirming);
       return;
     }
     if (!await _engine.requestPermission()) {
+      if (confirmationGone()) return;
       await _speak(
-        'Redunator needs microphone permission for voice commands. '
-        'You can allow it in Settings. Nothing is recorded or sent '
-        'anywhere.',
+        confirming
+            ? 'Microphone permission is off, so I cannot hear yes '
+                  'or no. Tap Yes or No on screen.'
+            : 'Redunator needs microphone permission for voice '
+                  'commands. You can allow it in Settings. Nothing '
+                  'is recorded or sent anywhere.',
       );
+      _keepConfirmationAwaitingTap(confirming);
       return;
     }
+    if (confirmationGone()) return;
     // The wake loop and a command session share one recognizer;
     // wake pauses while a command runs, resumes after.
     if (_wakeEnabled) await _engine.stopWake();
+    if (confirmationGone()) return;
     _setPhase(confirming ? VoicePhase.confirming : VoicePhase.listening);
     final started = await _engine.startCommand();
+    if (confirmationGone()) {
+      if (started) await _engine.stopCommand();
+      return;
+    }
     if (!started) {
+      if (confirming) {
+        await _speak('I could not start listening. Tap Yes or No on screen.');
+        _keepConfirmationAwaitingTap(confirming);
+        return;
+      }
       _setPhase(VoicePhase.idle);
       await _speak('I could not start listening. Try again.');
       await _resumeWakeIfEnabled();
+      return;
     }
+    // Listening for yes/no: the answer window starts now.
+    if (confirming) _armConfirmationTimer();
+  }
+
+  /// Verbal answering is unavailable (no recognizer, no mic
+  /// permission, session failed to start) but the popup is up:
+  /// stay in confirming, arm the timeout, and let tap Yes/No
+  /// or expiry resolve it. Wake stays paused meanwhile.
+  void _keepConfirmationAwaitingTap(bool confirming) {
+    if (!confirming || _confirmationRequest == null) return;
+    _setPhase(VoicePhase.confirming);
+    _armConfirmationTimer();
   }
 
   /// Wake-word opt-in toggle (Settings). Default OFF. Turning it on
@@ -349,11 +546,24 @@ class VoiceCommandService extends ChangeNotifier {
 
   Future<void> _handleWake(String trailingCommand) async {
     if (!enabled || !_wakeEnabled) return;
+    if (_confirmationRequest != null && _phase != VoicePhase.speaking) {
+      // Popup is up: "hey Freda, yes/no" answers it; a bare
+      // wake word just re-opens the yes/no session. Anything
+      // else re-prompts (see execute) instead of clobbering
+      // the pending decision.
+      if (trailingCommand.trim().isEmpty) {
+        await _listen(confirming: true);
+      } else {
+        await _handleTranscript(trailingCommand);
+      }
+      return;
+    }
     if (_phase == VoicePhase.speaking) {
-      // Barge-in by wake word: cut speech, then listen. A plan
-      // whose readback was cut is cancelled with it.
+      // Barge-in by wake word: cut speech, then listen. A
+      // confirmation whose readback was cut is cancelled
+      // with it.
+      _cancelConfirmationSilently();
       await _tts.stop();
-      _pendingBrainPlan = null;
       _setPhase(VoicePhase.idle);
     }
     if (trailingCommand.trim().isEmpty) {
@@ -365,9 +575,27 @@ class VoiceCommandService extends ChangeNotifier {
   }
 
   Future<void> _handleError(String code, String message) async {
+    if (_confirmationRequest != null) {
+      // Recognizer died while confirming (no-match, speech
+      // timeout, car noise): the verbal path is gone but the
+      // popup stays up for tap Yes/No until the answer window
+      // expires, and expiry is a No. Nothing executes, wake
+      // stays paused, and the countdown is not extended.
+      if (_phase == VoicePhase.confirming) {
+        final readback = _lastSpoken;
+        await _speak(
+          'I could not hear you. Tap Yes or No on screen. '
+          'If you do nothing, I will cancel.',
+        );
+        _lastSpoken = readback; // "repeat" still means the plan
+        if (_confirmationRequest != null) {
+          _setPhase(VoicePhase.confirming);
+          _armConfirmationTimer();
+        }
+      }
+      return;
+    }
     if (_phase == VoicePhase.idle) return; // wake-loop noise
-    _pendingMatch = null;
-    _pendingBrainPlan = null;
     _setPhase(VoicePhase.idle);
     final spoken = switch (code) {
       'no_match' || 'speech_timeout' =>
@@ -390,11 +618,16 @@ class VoiceCommandService extends ChangeNotifier {
         heard.isNotEmpty &&
         normalizeVoiceText(_lastSpoken).contains(heard) &&
         heard.split(' ').length > 2) {
-      _setPhase(VoicePhase.idle);
-      await _resumeWakeIfEnabled();
+      // Echo of our own readback while confirming must not
+      // dismiss the popup; it stays for tap/verbal/timeout.
+      if (_confirmationRequest == null) {
+        _setPhase(VoicePhase.idle);
+        await _resumeWakeIfEnabled();
+      }
       return;
     }
-    final confirming = _phase == VoicePhase.confirming;
+    final confirming =
+        _confirmationRequest != null || _phase == VoicePhase.confirming;
     final command = parseVoiceCommand(
       transcript,
       awaitingConfirmation: confirming,
@@ -404,11 +637,31 @@ class VoiceCommandService extends ChangeNotifier {
 
   /// Executes one parsed command. Public for tests.
   Future<void> execute(VoiceCommand command) async {
+    // While the popup is up, only yes/no/stop (and repeat of
+    // the readback) may act. Anything else — a new brain
+    // request, a deterministic command — would clobber or
+    // bypass the pending decision, so re-prompt and keep
+    // listening; tap and timeout still resolve it.
+    if (_confirmationRequest != null &&
+        command.kind != VoiceCommandKind.confirmYes &&
+        command.kind != VoiceCommandKind.confirmNo &&
+        command.kind != VoiceCommandKind.stop &&
+        command.kind != VoiceCommandKind.repeat) {
+      final readback = _lastSpoken;
+      await _speak('Please say yes or no, or tap Yes or No on screen.');
+      _lastSpoken = readback;
+      if (_confirmationRequest != null) {
+        await _listen(confirming: true);
+      }
+      return;
+    }
     switch (command.kind) {
       case VoiceCommandKind.stop:
+        // Stop cancels a pending confirmation too (popup,
+        // timer, plan) — it must never execute afterwards.
+        _cancelConfirmationSilently();
         await _tts.stop();
-        _pendingMatch = null;
-        _pendingBrainPlan = null;
+        await _engine.stopCommand();
         _brainGeneration++;
         _setPhase(VoicePhase.idle);
         await _resumeWakeIfEnabled();
@@ -418,37 +671,31 @@ class VoiceCommandService extends ChangeNotifier {
         } else {
           await _speak(_lastSpoken);
         }
-        await _resumeWakeIfEnabled();
+        if (_confirmationRequest != null) {
+          // Repeated the readback; back to waiting for yes/no.
+          await _listen(confirming: true);
+        } else {
+          await _resumeWakeIfEnabled();
+        }
       case VoiceCommandKind.help:
         await _speak(kVoiceHelpText);
         await _resumeWakeIfEnabled();
       case VoiceCommandKind.confirmYes:
-        final plan = _pendingBrainPlan;
-        _pendingBrainPlan = null;
-        if (plan != null) {
-          await _executeBrainPlan(plan);
-          await _resumeWakeIfEnabled();
-          return;
-        }
-        final match = _pendingMatch;
-        _pendingMatch = null;
-        if (match == null) {
+        // Same single claim as tap Yes: if a tap/timeout/stop
+        // already resolved it, this late "yes" is a no-op —
+        // it must not execute (or re-propose) anything.
+        if (!await _resolveConfirmation(true)) {
           await _speak(kVoiceUnknownText);
-        } else {
-          await _answerRisk(match);
+          await _resumeWakeIfEnabled();
         }
-        await _resumeWakeIfEnabled();
       case VoiceCommandKind.confirmNo:
-        final hadPlan = _pendingBrainPlan != null;
-        _pendingBrainPlan = null;
-        _pendingMatch = null;
-        await _speak(
-          hadPlan
-              ? 'Okay, cancelled. Nothing was done.'
-              : 'Okay, cancelled. Say the intersection again, '
-                    'like risk at State and 79th.',
-        );
-        await _resumeWakeIfEnabled();
+        if (!await _resolveConfirmation(false)) {
+          await _speak(
+            'Okay, cancelled. Say the intersection again, '
+            'like risk at State and 79th.',
+          );
+          await _resumeWakeIfEnabled();
+        }
       case VoiceCommandKind.undoThat:
         // Deterministic and offline: the action log is local,
         // so undo works even when the brain is not configured.
@@ -494,6 +741,21 @@ class VoiceCommandService extends ChangeNotifier {
         }
         await _resumeWakeIfEnabled();
       case VoiceCommandKind.unknown:
+        // A bare yes/no with nothing pending is a stray answer
+        // (e.g. the verbal "yes" that lost the race to a tap,
+        // or arrived after the timeout). It must not fall
+        // through to the brain and re-propose the very plan
+        // that was just declined/expired.
+        final stray = parseVoiceCommand(
+          command.rawText,
+          awaitingConfirmation: true,
+        );
+        if (stray.kind == VoiceCommandKind.confirmYes ||
+            stray.kind == VoiceCommandKind.confirmNo) {
+          _setPhase(VoicePhase.idle);
+          await _resumeWakeIfEnabled();
+          return;
+        }
         // Fallback: speech the deterministic parser cannot
         // handle goes to the brain when one is configured, with
         // a spoken handoff. Without a brain, the plain guidance
@@ -558,12 +820,27 @@ class VoiceCommandService extends ChangeNotifier {
       await _resumeWakeIfEnabled();
       return;
     }
-    // Consequential: read the plan back and wait for yes/no.
-    // Nothing executes on refusal, timeout, or barge-in.
-    _pendingBrainPlan = proposal;
-    _pendingMatch = null;
-    await _speak(proposal.readback());
-    if (_pendingBrainPlan == proposal) {
+    // Consequential: show the tap Yes/No popup with the
+    // readback, speak the readback, then listen for verbal
+    // yes/no. Either path resolves it; nothing executes on
+    // refusal, timeout, or barge-in. The popup goes up before
+    // the readback so a tap can answer (or cancel) mid-speech.
+    final readback = proposal.readback();
+    _beginConfirmation(
+      VoiceConfirmationRequest(
+        kind: VoiceConfirmationKind.brainPlan,
+        title: 'Confirm: do this plan?',
+        body:
+            '$readback\n\nSay yes or no, or tap a button below. '
+            'No answer cancels — nothing is done.',
+        yesLabel: 'Yes, do it',
+        noLabel: 'No, cancel',
+        timeout: confirmationTimeout,
+      ),
+      plan: proposal,
+    );
+    await _speak(readback);
+    if (_confirmationRequest != null && _pendingBrainPlan == proposal) {
       await _listen(confirming: true);
     }
   }
@@ -580,9 +857,15 @@ class VoiceCommandService extends ChangeNotifier {
 
   Future<void> _speak(String text) async {
     _lastSpoken = text;
+    final generation = ++_speechGeneration;
     _setPhase(VoicePhase.speaking);
     await _tts.speak(text);
-    if (_phase == VoicePhase.speaking) _setPhase(VoicePhase.idle);
+    // If this utterance was cut (barge-in, tap during the
+    // readback), its completion must not idle whatever
+    // replaced it (e.g. the execution summary).
+    if (generation == _speechGeneration && _phase == VoicePhase.speaking) {
+      _setPhase(VoicePhase.idle);
+    }
   }
 
   Future<void> _answerNearest() async {
@@ -659,10 +942,26 @@ class VoiceCommandService extends ChangeNotifier {
         await _resumeWakeIfEnabled();
         return;
       }
-      // Close call: ask, never guess silently.
-      _pendingMatch = top;
-      await _speak('Did you mean ${top.intersection}? Say yes or no.');
-      await _listen(confirming: true);
+      // Close call: ask, never guess silently. Same popup +
+      // verbal yes/no + timeout-as-no as brain confirmations.
+      final question = 'Did you mean ${top.intersection}? Say yes or no.';
+      _beginConfirmation(
+        VoiceConfirmationRequest(
+          kind: VoiceConfirmationKind.ambiguousCamera,
+          title: 'Did you mean this camera?',
+          body:
+              '$question\n\nOr tap a button below. '
+              'No answer cancels.',
+          yesLabel: 'Yes, that camera',
+          noLabel: 'No, not that one',
+          timeout: confirmationTimeout,
+        ),
+        match: top,
+      );
+      await _speak(question);
+      if (_confirmationRequest != null && _pendingMatch == top) {
+        await _listen(confirming: true);
+      }
     } catch (_) {
       await _speak('I could not check that camera right now.');
       await _resumeWakeIfEnabled();
@@ -785,6 +1084,9 @@ class VoiceCommandService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _confirmationTimer?.cancel();
+    _confirmationTimer = null;
+    _confirmationRequest = null;
     unawaited(_sub?.cancel());
     unawaited(_engine.stopCommand());
     if (_wakeEnabled) unawaited(_engine.stopWake());

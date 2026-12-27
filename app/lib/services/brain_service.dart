@@ -30,6 +30,7 @@ class BrainProposal {
     required this.actions,
     required this.dropped,
     this.departurePlans = const {},
+    this.routePreviews = const {},
     this.now,
   });
 
@@ -45,6 +46,11 @@ class BrainProposal {
   /// nothing — the plan was still heard. The brain never sees
   /// or writes these numbers.
   final Map<int, DeparturePlan> departurePlans;
+
+  /// Route-saving previews by action index, computed at
+  /// propose time (geocode + route + crossed cameras) so the
+  /// readback speaks the intersections BEFORE confirmation.
+  final Map<int, RoutePreview> routePreviews;
 
   /// Proposal clock, for spoken day labels in plan readbacks.
   final DateTime? now;
@@ -80,25 +86,30 @@ class BrainProposal {
       // still comes first when present.
       return parts.join(' ');
     }
-    if (departurePlans.isNotEmpty) {
+    if (departurePlans.isNotEmpty || routePreviews.isNotEmpty) {
       // Phase 2: speak each computed departure plan in full
       // (one breath each), other steps by description, then
       // one confirmation for the whole proposal.
       for (var i = 0; i < actions.length; i++) {
         final plan = departurePlans[i];
+        final route = routePreviews[i];
         if (plan != null) {
           parts.add(plan.spoken(now ?? DateTime.now()));
+        } else if (route != null) {
+          parts.add(route.spoken());
         } else {
           parts.add('Step ${i + 1}: ${actions[i].describe()}.');
         }
       }
-      if (needsConfirmation) {
+      if (needsConfirmation && routePreviews.isEmpty) {
         parts.add(
           actions.length == 1
               ? 'Say yes to set a departure alert for that '
                     'leaving time, or no to keep just the plan.'
               : 'Say yes to do it, or no to cancel.',
         );
+      } else if (needsConfirmation && actions.length > 1) {
+        parts.add('Say yes to do it, or no to cancel.');
       }
       return parts.join(' ');
     }
@@ -209,6 +220,7 @@ class BrainService {
       digestTimeLabel: _digestTimeLabel(),
       savedCameraNames: saved.map((s) => s.intersection).toList(),
       watchAreaNames: host.watchAreas().map((a) => a.name).toList(),
+      savedRouteNames: host.savedRoutes().map((r) => r.name).toList(),
       candidateCameras: brainCandidateCameras(
         request: request,
         cameras: cameras
@@ -235,6 +247,7 @@ class BrainService {
           .toList(),
       savedCameraIds: saved.map((s) => s.cameraId).toSet(),
       watchAreaNames: host.watchAreas().map((a) => a.name).toList(),
+      savedRouteNames: host.savedRoutes().map((r) => r.name).toList(),
       now: _now(),
     );
 
@@ -288,8 +301,25 @@ class BrainService {
     final actions = <BrainAction>[];
     final dropped = [...validation.dropped];
     final plans = <int, DeparturePlan>{};
+    final routes = <int, RoutePreview>{};
     for (final action in validation.actions) {
-      if (action.isDeparture) {
+      if (action.isSaveRoute) {
+        try {
+          final preview = await executor.computeRoutePreviewFor(action);
+          routes[actions.length] = preview;
+          actions.add(action);
+        } catch (e) {
+          dropped.add(
+            DroppedBrainAction(
+              label: action.spec.wire,
+              reason:
+                  'I could not plan a route to '
+                  '${action.destinationPlace ?? 'that place'}: '
+                  '${_plainRouteError(e)}',
+            ),
+          );
+        }
+      } else if (action.isDeparture) {
         try {
           final plan = await executor.computeDeparturePlanFor(action);
           plans[actions.length] = plan;
@@ -313,6 +343,7 @@ class BrainService {
       actions: actions,
       dropped: dropped,
       departurePlans: plans,
+      routePreviews: routes,
       now: _now(),
     );
   }
@@ -352,7 +383,20 @@ class BrainService {
   Future<List<String>> execute(BrainProposal proposal) => executor.executePlan(
     proposal.actions,
     departurePlans: proposal.departurePlans,
+    routePreviews: proposal.routePreviews,
   );
+
+  static String _plainRouteError(Object e) {
+    final text = e.toString();
+    for (final prefix in [
+      'StateError: ',
+      'GeocodingException: ',
+      'RoutingException: ',
+    ]) {
+      if (text.startsWith(prefix)) return text.substring(prefix.length);
+    }
+    return 'routing is unavailable right now';
+  }
 
   /// "Undo that" — works whether or not the brain is configured,
   /// because the log is local.

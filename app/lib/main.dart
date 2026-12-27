@@ -10,6 +10,8 @@ import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api/client.dart';
+import 'api/geocoding.dart';
+import 'api/routing.dart';
 import 'api/models.dart';
 import 'config.dart';
 import 'screens/map_screen.dart';
@@ -30,6 +32,8 @@ import 'services/geofence_service.dart';
 import 'services/local_notifications.dart';
 import 'services/morning_digest.dart';
 import 'services/proximity_service.dart';
+import 'services/offline_map_service.dart';
+import 'services/saved_route_service.dart';
 import 'services/saved_service.dart';
 import 'services/settings_service.dart';
 import 'services/sound_service.dart';
@@ -111,6 +115,7 @@ class _HomePageState extends State<_HomePage> {
   late final BackgroundAlertsService _bgAlerts;
   late final MorningDigestService _digest;
   late final AreaWatchService _areaWatch;
+  final SavedRouteService _savedRoutes = SavedRouteService();
   late final SpokenAlertService _spoken;
   late final VoiceCommandService _voice;
   late final BrainService _brain;
@@ -140,6 +145,7 @@ class _HomePageState extends State<_HomePage> {
     _digest = MorningDigestService(notifications: _notifications);
     _areaWatch = AreaWatchService();
     unawaited(_areaWatch.load());
+    unawaited(_savedRoutes.load());
     _spoken = SpokenAlertService(enabled: widget.settings.spokenAlertsEnabled);
     // AI brain (Exclusive, Phase 1): planning/explaining/multi-
     // step requests propose validated actions; deterministic
@@ -155,7 +161,14 @@ class _HomePageState extends State<_HomePage> {
         settings: widget.settings,
         savedService: () => _saved,
         areaWatch: _areaWatch,
+        savedRouteService: _savedRoutes,
         notifications: _notifications,
+        brainKeyStore: _brainKeyStore,
+        localModelStore: _localModelStore,
+        onSettingsSideEffects: () async {
+          await _syncProFeatures();
+          await _syncVoice();
+        },
         onDigestTimeChanged: () async {
           final client = _client;
           final sub = _subscription;
@@ -476,6 +489,7 @@ class _HomePageState extends State<_HomePage> {
         sound: _sound,
         subscription: _subscription!,
         saved: _saved!,
+        savedRoutes: _savedRoutes,
       ),
       RouteScreen(
         client: client,
@@ -528,7 +542,126 @@ class _HomePageState extends State<_HomePage> {
             ),
         ],
       ),
-      body: IndexedStack(index: _tab, children: screens),
+      // Confirmation popup overlay: when a voice/brain yes/no
+      // decision is pending, it sits over whichever tab is
+      // showing, with a barrier that blocks taps behind it.
+      // Answerable by tap here or by voice; no answer within
+      // the timeout cancels (see VoiceCommandService).
+      body: AnimatedBuilder(
+        animation: _voice,
+        builder: (context, _) {
+          final request = _voice.confirmationRequest;
+          return Stack(
+            children: [
+              // Behind the popup: no taps, and no screen-reader
+              // traversal into the tab underneath.
+              ExcludeSemantics(
+                excluding: request != null,
+                child: IgnorePointer(
+                  ignoring: request != null,
+                  child: IndexedStack(index: _tab, children: screens),
+                ),
+              ),
+              if (request != null)
+                Positioned.fill(
+                  child: Stack(
+                    children: [
+                      const ModalBarrier(
+                        color: Colors.black54,
+                        dismissible: false,
+                      ),
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: 560,
+                              maxHeight:
+                                  MediaQuery.sizeOf(context).height * 0.85,
+                            ),
+                            // Screen reader: the live region
+                            // announces title + readback when the
+                            // popup appears; the buttons stay
+                            // separate, reachable nodes.
+                            child: Semantics(
+                              key: const ValueKey('voice-confirmation-popup'),
+                              liveRegion: true,
+                              container: true,
+                              explicitChildNodes: true,
+                              label: '${request.title} ${request.body}',
+                              child: Card(
+                                elevation: 8,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        request.title,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .headlineSmall,
+                                      ),
+                                      const SizedBox(height: 16),
+                                      Flexible(
+                                        child: SingleChildScrollView(
+                                          child: Text(
+                                            request.body,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodyLarge,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 24),
+                                      FilledButton(
+                                        key: const ValueKey(
+                                          'voice-confirmation-yes',
+                                        ),
+                                        style: FilledButton.styleFrom(
+                                          minimumSize: const Size(0, 64),
+                                          textStyle: const TextStyle(
+                                            fontSize: 20,
+                                          ),
+                                        ),
+                                        onPressed: () => unawaited(
+                                          _voice.confirmByTap(true),
+                                        ),
+                                        child: Text(request.yesLabel),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      OutlinedButton(
+                                        key: const ValueKey(
+                                          'voice-confirmation-no',
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          minimumSize: const Size(0, 64),
+                                          textStyle: const TextStyle(
+                                            fontSize: 20,
+                                          ),
+                                        ),
+                                        onPressed: () => unawaited(
+                                          _voice.confirmByTap(false),
+                                        ),
+                                        child: Text(request.noLabel),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
       // Tap-to-talk (Exclusive voice commands): prominent mic
       // button on every tab. While listening it pulses via the
       // phase icon; while speaking a tap cuts the speech
@@ -683,7 +816,11 @@ class _BrainHost implements BrainHost {
     required this.settings,
     required this.savedService,
     required this.areaWatch,
+    required this.savedRouteService,
     required this.notifications,
+    required this.brainKeyStore,
+    required this.localModelStore,
+    required this.onSettingsSideEffects,
     required this.onDigestTimeChanged,
     required this.onReportTicket,
   });
@@ -692,7 +829,11 @@ class _BrainHost implements BrainHost {
   final AppSettings settings;
   final SavedService? Function() savedService;
   final AreaWatchService areaWatch;
+  final SavedRouteService savedRouteService;
   final LocalNotifications notifications;
+  final BrainKeyStore brainKeyStore;
+  final LocalModelStore localModelStore;
+  final Future<void> Function() onSettingsSideEffects;
   final Future<void> Function() onDigestTimeChanged;
   final void Function() onReportTicket;
 
@@ -801,4 +942,178 @@ class _BrainHost implements BrainHost {
 
   @override
   void openTicketReport() => onReportTicket();
+
+  @override
+  List<SavedRoute> savedRoutes() => savedRouteService.routes;
+
+  @override
+  Future<SavedRoute> addSavedRoute(SavedRoute route) => savedRouteService.add(
+    name: route.name,
+    destinationLabel: route.destinationLabel,
+    originLabel: route.originLabel,
+    destinationLat: route.destinationLat,
+    destinationLng: route.destinationLng,
+    originLat: route.originLat,
+    originLng: route.originLng,
+    distanceM: route.distanceM,
+    durationS: route.durationS,
+    source: route.source,
+    cameras: route.cameras,
+  );
+
+  @override
+  Future<void> removeSavedRoute(String id) => savedRouteService.remove(id);
+
+  @override
+  Future<void> renameSavedRoute(String id, String name) =>
+      savedRouteService.rename(id, name);
+
+  @override
+  Future<void> restoreSavedRoute(SavedRoute route) =>
+      savedRouteService.restore(route);
+
+  @override
+  Future<GeocodeResult> geocodePlace(String place) async {
+    final results = await GeocodeService().search(place);
+    final picked = pickChicagoAreaResult(results);
+    if (picked == null) {
+      throw GeocodingException('I could not find $place in the Chicago area');
+    }
+    return picked;
+  }
+
+  @override
+  Future<RouteResult> routeBetween(LatLngPoint from, LatLngPoint to) =>
+      RouteService(googleMapsApiKey: googleMapsApiKey).getRoute(from, to);
+
+  static const _localTierIds = {
+    'fastest': 'smollm2-360m-redunator-tuned',
+    'fast': 'qwen25-05b-q4km',
+    'balanced': 'qwen3-06b-q8',
+    'smartest': 'qwen25-15b-q4km',
+  };
+
+  @override
+  Map<String, String> settingsSnapshot() => {
+    'theme': settings.themeMode,
+    'units': settings.units,
+    'map_mode': settings.mapMode,
+    'tap_sounds': settings.soundEnabled ? 'on' : 'off',
+    'spoken_alerts': settings.spokenAlertsEnabled ? 'on' : 'off',
+    'morning_digest': settings.morningDigestEnabled ? 'on' : 'off',
+    'weekly_digest': settings.weeklyDigestEnabled ? 'on' : 'off',
+    'background_alerts': settings.backgroundAlertsEnabled ? 'on' : 'off',
+    'voice_commands': settings.voiceCommandsEnabled ? 'on' : 'off',
+    'wake_word': settings.wakeWordEnabled ? 'on' : 'off',
+    'alert_distance_m': settings.proAlertDistanceM.round().toString(),
+    'risk_threshold_pct': settings.riskThresholdPct.round().toString(),
+    'brain_provider': brainProviderName(settings.brainProvider),
+    'brain_preset': settings.brainPresetId,
+    'brain_model': settings.brainModel,
+    'brain_local_model': _localTierIds.entries
+        .firstWhere(
+          (e) => e.value == localBrainModelById(settings.brainLocalModelId).id,
+          orElse: () => const MapEntry('fastest', ''),
+        )
+        .key,
+    'brain_gpu': settings.brainLocalGpuEnabled ? 'on' : 'off',
+    // Internal undo-only key: the validator never lets the
+    // brain propose it; it exists so undoing a preset change
+    // restores the exact prior base URL.
+    'brain_base_url': settings.brainBaseUrl,
+  };
+
+  @override
+  Future<String?> applySetting(String setting, String value) async {
+    final on = value == 'on';
+    String? note;
+    switch (setting) {
+      case 'theme':
+        await settings.setThemeMode(value);
+      case 'units':
+        await settings.setUnits(value);
+      case 'map_mode':
+        if (value == 'offline' && !await OfflineMapService().isDownloaded()) {
+          throw StateError(
+            'the offline map is not downloaded yet; download it '
+            'in Settings under Offline cache first',
+          );
+        }
+        await settings.setMapMode(value);
+      case 'tap_sounds':
+        await settings.setSoundEnabled(on);
+      case 'spoken_alerts':
+        await settings.setSpokenAlertsEnabled(on);
+      case 'morning_digest':
+        await settings.setMorningDigestEnabled(on);
+      case 'weekly_digest':
+        await settings.setWeeklyDigestEnabled(on);
+      case 'background_alerts':
+        await settings.setBackgroundAlertsEnabled(on);
+      case 'voice_commands':
+        await settings.setVoiceCommandsEnabled(on);
+        if (!on) {
+          note =
+              'Voice commands are off; turn them back on in '
+              'Settings, under Voice.';
+        }
+      case 'wake_word':
+        await settings.setWakeWordEnabled(on);
+        if (on) {
+          note =
+              'Wake word holds the microphone and costs battery '
+              'while it is on.';
+        }
+      case 'alert_distance_m':
+        await settings.setProAlertDistanceM(double.parse(value));
+        await settings.setAlertDistanceM(double.parse(value));
+      case 'risk_threshold_pct':
+        await settings.setRiskThresholdPct(double.parse(value));
+      case 'brain_provider':
+        if (value == 'api' &&
+            brainPresetById(settings.brainPresetId).needsKey &&
+            !await brainKeyStore.hasKey()) {
+          throw StateError(
+            'no brain API key is saved yet; add your key in '
+            'Settings under Brain first',
+          );
+        }
+        if (value == 'on_device' &&
+            !await localModelStore.isReady(
+              localBrainModelById(settings.brainLocalModelId),
+            )) {
+          throw StateError(
+            'the on-device brain model is not downloaded yet; '
+            'download it in Settings under Brain first',
+          );
+        }
+        await settings.setBrainProvider(brainProviderFromName(value));
+      case 'brain_preset':
+        await settings.setBrainPreset(value);
+        note =
+            'Provider is ${brainPresetById(value).label}; your '
+            'saved key is unchanged.';
+      case 'brain_model':
+        note = await settings.setBrainModel(value);
+      case 'brain_local_model':
+        final model = localBrainModelById(_localTierIds[value]);
+        if (!await localModelStore.isReady(model)) {
+          throw StateError(
+            'the $value on-device tier is not downloaded yet; '
+            'download it in Settings under Brain first',
+          );
+        }
+        await settings.setBrainLocalModelId(model.id);
+      case 'brain_gpu':
+        // Validator allows 'off' only. Never enable by voice.
+        await settings.setBrainLocalGpuEnabled(false);
+      case 'brain_base_url':
+        // Undo-restore only; never brain-proposed.
+        await settings.setBrainBaseUrl(value);
+      default:
+        throw StateError('that setting cannot be changed by voice');
+    }
+    await onSettingsSideEffects();
+    return note;
+  }
 }
