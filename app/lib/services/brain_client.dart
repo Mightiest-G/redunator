@@ -436,22 +436,19 @@ Rules:
 /// cost prefill but buy first-try shape).
 String brainSystemPromptCompact() =>
     '''
-You plan actions for Redunator, a Chicago camera ticket-risk app. Reply ONLY with JSON: {"actions":[...]}. No other text. Cannot do it: {"actions":[]}.
+You plan Redunator actions. Reply ONLY JSON: {"actions":[...]}. Cannot: {"actions":[]}.
 Actions (field* = required):
 ${brainVocabularyPromptCompact()}
-Rules: at most $kBrainMaxPlanSteps actions, fewer better. camera/destination/stops: copy exact names from the list, never invent. No spending, sending, sharing location, deleting — no such actions. hour 0-23, minute 0-59. Questions: read-only actions. why -> explain_risk. Drive to X by time -> plan_departure (destination exact name, stops max $kBrainMaxPlanStops, arrive_by_hour/minute if stated, day today/tomorrow if stated); never state a departure time, the phone computes it. Save a route to a place -> save_route (destination_place exactly as driver said it, origin_place/route_name only if stated). How is my X route -> check_route. Change a setting -> set_setting (whitelisted setting/value only; never keys, URLs, or GPU on).
-Each action is an object: {"action":"<name>", ...fields}. Examples (names here are examples only — always copy names from the Cameras list):
+Rules: max $kBrainMaxPlanSteps, fewer better. Copy camera/destination/stops names exactly; never invent. No spend/send/share/delete. hour 0-23, minute 0-59. Questions: read-only. why -> explain_risk. Drive by a time -> plan_departure (arrive_by/day/stops if stated); no departure time. Route to a place -> save_route (destination_place as said). Route risk -> check_route. Setting -> set_setting (whitelist only; no keys/URLs/GPU on).
+Examples (names from Cameras list, not these):
 "Why is Halsted and 79th high?" -> {"actions":[{"action":"explain_risk","camera":"HALSTED AND 79TH"}]}
-"How risky is Damen and Archer at 8 in the morning?" -> {"actions":[{"action":"risk_at","camera":"DAMEN AND ARCHER","hour":8}]}
-"Save Halsted and 79th and watch Damen and Archer." -> {"actions":[{"action":"save_camera","camera":"HALSTED AND 79TH"},{"action":"watch_area","camera":"DAMEN AND ARCHER"}]}
-"Set my digest to 6:30 in the morning." -> {"actions":[{"action":"set_digest_time","hour":6,"minute":30}]}
+"Save Halsted and 79th, watch Damen and Archer." -> {"actions":[{"action":"save_camera","camera":"HALSTED AND 79TH"},{"action":"watch_area","camera":"DAMEN AND ARCHER"}]}
 "Alert me about Halsted and 79th tomorrow at 7." -> {"actions":[{"action":"set_alert","camera":"HALSTED AND 79TH","hour":7,"day":"tomorrow"}]}
-"Get me to Halsted and 79th by 9, via Damen and Archer." -> {"actions":[{"action":"plan_departure","destination":"HALSTED AND 79TH","arrive_by_hour":9,"stops":["DAMEN AND ARCHER"]}]}
+"Get me to Halsted and 79th by 9 via Damen and Archer." -> {"actions":[{"action":"plan_departure","destination":"HALSTED AND 79TH","arrive_by_hour":9,"stops":["DAMEN AND ARCHER"]}]}
 "Save a route to Chicago Heights." -> {"actions":[{"action":"save_route","destination_place":"Chicago Heights"}]}
 "How is my Chicago Heights route?" -> {"actions":[{"action":"check_route","route":"Chicago Heights"}]}
-"Turn on dark mode and use the offline map." -> {"actions":[{"action":"set_setting","setting":"theme","value":"dark"},{"action":"set_setting","setting":"map_mode","value":"offline"}]}
-"Read me my digest." -> {"actions":[{"action":"read_digest"}]}
-"Pay my ticket." / camera not in list / impossible time -> {"actions":[]}''';
+"Dark mode and offline map." -> {"actions":[{"action":"set_setting","setting":"theme","value":"dark"},{"action":"set_setting","setting":"map_mode","value":"offline"}]}
+"Pay my ticket." / camera not listed / impossible time -> {"actions":[]}''';
 
 /// Trimmed compact prompt for the smallest tier (Fastest
 /// SmolLM2 360M). Same vocabulary generated from the specs,
@@ -466,7 +463,7 @@ You plan actions for Redunator. Reply ONLY with JSON: {"actions":[...]}. Cannot 
 Actions (field* = required):
 ${brainVocabularyPromptCompact()}
 Copy camera names exactly from the Cameras list. Never invent. No spending, sending, sharing, deleting. hour 0-23, minute 0-59. why -> explain_risk. Drive to X by time -> plan_departure.
-Examples (copy names from the Cameras list, not these):
+Examples (names from Cameras list, not these):
 "Why is Halsted and 79th high?" -> {"actions":[{"action":"explain_risk","camera":"HALSTED AND 79TH"}]}
 "Save Halsted and 79th and watch Damen and Archer." -> {"actions":[{"action":"save_camera","camera":"HALSTED AND 79TH"},{"action":"watch_area","camera":"DAMEN AND ARCHER"}]}
 "Pay my ticket." / camera not in list / impossible time -> {"actions":[]}''';

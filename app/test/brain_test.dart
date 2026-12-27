@@ -100,6 +100,11 @@ void main() {
         'risk_at',
         'plan_departure',
         'set_departure_alert',
+        'save_route',
+        'check_route',
+        'rename_route',
+        'remove_route',
+        'set_setting',
       });
       for (final banned in [
         'spend',
@@ -130,6 +135,10 @@ void main() {
         'report_ticket',
         'plan_departure',
         'set_departure_alert',
+        'save_route',
+        'rename_route',
+        'remove_route',
+        'set_setting',
       ]) {
         expect(consequential(wire), isTrue, reason: wire);
       }
@@ -139,6 +148,7 @@ void main() {
         'read_digest',
         'nearest_camera',
         'risk_at',
+        'check_route',
       ]) {
         expect(consequential(wire), isFalse, reason: wire);
       }
@@ -911,7 +921,11 @@ void main() {
         expect(body, isNot(contains('-87.624')));
         expect(body.toLowerCase(), isNot(contains('latitude')));
         expect(body.toLowerCase(), isNot(contains('longitude')));
-        expect(body.toLowerCase(), isNot(contains('device')));
+        // 'on_device' is a brain_provider setting value in the
+        // vocabulary, not identity: ban device id/name fields.
+        expect(body.toLowerCase(), isNot(contains('device_id')));
+        expect(body.toLowerCase(), isNot(contains('device_name')));
+        expect(body.toLowerCase(), isNot(contains('"device"')));
       },
     );
 
