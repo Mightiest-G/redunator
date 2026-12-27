@@ -1,19 +1,19 @@
 {
   "source": "multi-source: MLB Stats API + NHL API + ESPN site API + Chicago open-data permits (SeatGeek pending, skipped)",
   "sources": {
-    "mlb": 0,
-    "nhl": 20,
-    "espn": 21,
+    "mlb": 2,
+    "nhl": 21,
+    "espn": 22,
     "city-permits": 0,
     "park-permits": 0,
-    "mccormick": 10,
+    "mccormick": 12,
     "seatgeek": 0
   },
   "window": {
-    "start": "2026-12-20",
-    "end": "2027-03-20"
+    "start": "2026-12-27",
+    "end": "2027-03-27"
   },
-  "fetched_at": "2026-12-20T13:00:48.073091-06:00",
+  "fetched_at": "2026-12-27T13:25:11.926715-06:00",
   "venues": {
     "Wrigley Field": {
       "latitude": 41.954102,
@@ -37,36 +37,6 @@
     }
   },
   "events": [
-    {
-      "id": "espn-401873141",
-      "name": "Green Bay Packers at Chicago Bears",
-      "venue": "Soldier Field",
-      "venue_id": "Soldier Field",
-      "latitude": 41.86205404,
-      "longitude": -87.61682143,
-      "start": "2026-12-25T12:00:00-06:00",
-      "end": "2026-12-25T15:30:00-06:00",
-      "end_estimated": true,
-      "event_type": "NFL",
-      "status": "normal",
-      "url": "",
-      "source": "espn"
-    },
-    {
-      "id": "espn-401910192",
-      "name": "Detroit Pistons at Chicago Bulls",
-      "venue": "United Center",
-      "venue_id": "United Center",
-      "latitude": 41.88124412,
-      "longitude": -87.67427375,
-      "start": "2026-12-26T19:00:00-06:00",
-      "end": "2026-12-26T21:30:00-06:00",
-      "end_estimated": true,
-      "event_type": "NBA",
-      "status": "normal",
-      "url": "",
-      "source": "espn"
-    },
     {
       "id": "nhl-2026020612",
       "name": "Philadelphia at Chicago Blackhawks",
@@ -370,6 +340,22 @@
       "status": "normal",
       "url": "",
       "source": "nhl"
+    },
+    {
+      "id": "mcc-30885",
+      "name": "2027 AHR Expo",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-01-25T08:00:00-06:00",
+      "end": "2027-01-27T18:00:00-06:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "SOUTH/NORTH/LAKESIDE CENTER BUILDINGS"
     },
     {
       "id": "espn-401910417",
@@ -811,6 +797,112 @@
       "status": "normal",
       "url": "",
       "source": "nhl"
+    },
+    {
+      "id": "espn-401910788",
+      "name": "Sacramento Kings at Chicago Bulls",
+      "venue": "United Center",
+      "venue_id": "United Center",
+      "latitude": 41.88124412,
+      "longitude": -87.67427375,
+      "start": "2027-03-22T19:00:00-05:00",
+      "end": "2027-03-22T21:30:00-05:00",
+      "end_estimated": true,
+      "event_type": "NBA",
+      "status": "normal",
+      "url": "",
+      "source": "espn"
+    },
+    {
+      "id": "espn-401910805",
+      "name": "Orlando Magic at Chicago Bulls",
+      "venue": "United Center",
+      "venue_id": "United Center",
+      "latitude": 41.88124412,
+      "longitude": -87.67427375,
+      "start": "2027-03-24T19:00:00-05:00",
+      "end": "2027-03-24T21:30:00-05:00",
+      "end_estimated": true,
+      "event_type": "NBA",
+      "status": "normal",
+      "url": "",
+      "source": "espn"
+    },
+    {
+      "id": "mlb-854131",
+      "name": "Cleveland Guardians at Chicago Cubs",
+      "venue": "Wrigley Field",
+      "venue_id": "Wrigley Field",
+      "latitude": 41.954102,
+      "longitude": -87.6605,
+      "start": "2027-03-25T03:33:00-05:00",
+      "end": "2027-03-25T06:33:00-05:00",
+      "end_estimated": true,
+      "event_type": "MLB",
+      "status": "normal",
+      "url": "https://www.mlb.com/gameday/854131",
+      "source": "mlb"
+    },
+    {
+      "id": "mcc-32621",
+      "name": "Adidas Windy City National Qualifier 2027",
+      "venue": "McCormick Place",
+      "venue_id": "McCormick Place",
+      "latitude": 41.8519,
+      "longitude": -87.6145,
+      "start": "2027-03-26T00:00:00-05:00",
+      "end": "2027-03-28T00:00:00-05:00",
+      "end_estimated": true,
+      "event_type": "Convention",
+      "status": "normal",
+      "url": "https://www.mccormickplace.com/events/",
+      "source": "mccormick",
+      "building": "SOUTH/NORTH BUILDINGS"
+    },
+    {
+      "id": "nhl-2026021225",
+      "name": "Nashville at Chicago Blackhawks",
+      "venue": "United Center",
+      "venue_id": "United Center",
+      "latitude": 41.88124412,
+      "longitude": -87.67427375,
+      "start": "2027-03-26T19:00:00-05:00",
+      "end": "2027-03-26T21:30:00-05:00",
+      "end_estimated": true,
+      "event_type": "NHL",
+      "status": "normal",
+      "url": "",
+      "source": "nhl"
+    },
+    {
+      "id": "mlb-854120",
+      "name": "Cleveland Guardians at Chicago Cubs",
+      "venue": "Wrigley Field",
+      "venue_id": "Wrigley Field",
+      "latitude": 41.954102,
+      "longitude": -87.6605,
+      "start": "2027-03-27T18:15:00-05:00",
+      "end": "2027-03-27T21:15:00-05:00",
+      "end_estimated": true,
+      "event_type": "MLB",
+      "status": "normal",
+      "url": "https://www.mlb.com/gameday/854120",
+      "source": "mlb"
+    },
+    {
+      "id": "espn-401910828",
+      "name": "LA Clippers at Chicago Bulls",
+      "venue": "United Center",
+      "venue_id": "United Center",
+      "latitude": 41.88124412,
+      "longitude": -87.67427375,
+      "start": "2027-03-27T19:00:00-05:00",
+      "end": "2027-03-27T21:30:00-05:00",
+      "end_estimated": true,
+      "event_type": "NBA",
+      "status": "normal",
+      "url": "",
+      "source": "espn"
     }
   ]
 }
