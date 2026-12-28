@@ -690,3 +690,28 @@ migrated. Settings privacy text names the download source
 per model: tuned Fastest from Redunator's model storage
 (checksum pinned in app), Qwen tiers from the Qwen team's
 official Hugging Face page (published checksum).
+
+### Route/settings on-device — deterministic pre-parser 2026-12-27
+
+Gabriel's phone (apk-83): tuned Fastest could not do
+save_route/check_route/set_setting. Root cause: the LoRA was
+trained 2026-12-18, before those actions existed — its
+training vocabulary (`tuned-fastest/gen_dataset.py`) has none
+of them, so prompt examples cannot reliably teach a 360M
+model actions it was trained never to emit. Fix:
+`brain_direct.dart` deterministic pre-parser in
+`BrainService.propose`, before any model/API call, on every
+provider. Clear route/settings commands (save/check/rename/
+remove route, theme, map, brain provider/tier/preset,
+toggles, units, alert distance, risk threshold, GPU off)
+parse instantly and go through the same validator, route
+preview, tap/voice confirmation, log, and undo. Clear bait
+(GPU on, pay ticket, keys, delete account, share location,
+send message) refuses without reaching a model. Anything
+ambiguous or compound returns null and the brain plans it as
+before. Direct commands also work with no brain configured
+and skip the "let me think" handoff. A LoRA retune is NOT
+required for these commands; `gen_dataset.py` vocabulary now
+includes the new actions so a future retune can learn them
+for ambiguous phrasings, but no retrained model ships until
+it beats the current one on held-out + bait.

@@ -19,6 +19,7 @@
 // own provider/key in Settings.
 import 'brain_action.dart';
 import 'brain_client.dart';
+import 'brain_direct.dart';
 import 'brain_executor.dart';
 import 'brain_local.dart';
 import 'brain_planner.dart';
@@ -181,38 +182,18 @@ class BrainService {
   /// timeout / provider failure. A plan whose actions were all
   /// dropped is returned (not thrown) so the readback can
   /// report the drops plainly.
+  /// True when [request] is a clear route/settings command the
+  /// deterministic pre-parser handles — those work even with
+  /// no brain configured, and never wait on a model.
+  bool hasDirectCommand(String request) =>
+      parseDirectBrainCommand(
+        request,
+        savedRouteNames: host.savedRoutes().map((r) => r.name).toList(),
+      ) !=
+      null;
+
   Future<BrainProposal> propose(String request) async {
     final config = configProvider();
-    // One propose function, two sources: the user's API
-    // provider or the on-device model. Everything after this
-    // point — context, validation, repair, readback, confirm,
-    // undo — is identical, so the safety story cannot drift
-    // between providers.
-    final Future<String> Function({
-      required String request,
-      required BrainContext context,
-      List<String> repairProblems,
-    })
-    askBrain;
-    if (config.provider == BrainProvider.onDevice) {
-      final local = localClientProvider?.call();
-      if (local == null) {
-        throw const BrainException(
-          BrainErrorKind.unconfigured,
-          kLocalBrainNotDownloadedText,
-        );
-      }
-      askBrain = local.propose;
-    } else {
-      final key = await keyStore.readKey();
-      final client = OpenAiBrainClient(
-        config: config,
-        apiKey: key,
-        transport: _transport,
-        timeout: timeout,
-      );
-      askBrain = client.propose;
-    }
     final cameras = await host.cameras();
     final saved = host.saved();
     final context = BrainContext(
@@ -250,6 +231,55 @@ class BrainService {
       savedRouteNames: host.savedRoutes().map((r) => r.name).toList(),
       now: _now(),
     );
+
+    // Deterministic pre-parser first: clear route/settings
+    // commands parse instantly on every provider (the tuned
+    // Fastest model predates these actions in training —
+    // Gabriel's phone, 2026-12-27) and go through the same
+    // validator/preview/confirmation as model proposals.
+    // A clear refusal ([]) also returns here, so bait never
+    // reaches a model that might substitute an action.
+    final direct = parseDirectBrainCommand(
+      request,
+      savedRouteNames: validationContext.savedRouteNames,
+    );
+    if (direct != null) {
+      return _withDeparturePreviews(
+        request,
+        validateBrainPlan(direct, validationContext),
+      );
+    }
+
+    // One propose function, two sources: the user's API
+    // provider or the on-device model. Everything after this
+    // point — validation, repair, readback, confirm, undo —
+    // is identical, so the safety story cannot drift between
+    // providers.
+    final Future<String> Function({
+      required String request,
+      required BrainContext context,
+      List<String> repairProblems,
+    })
+    askBrain;
+    if (config.provider == BrainProvider.onDevice) {
+      final local = localClientProvider?.call();
+      if (local == null) {
+        throw const BrainException(
+          BrainErrorKind.unconfigured,
+          kLocalBrainNotDownloadedText,
+        );
+      }
+      askBrain = local.propose;
+    } else {
+      final key = await keyStore.readKey();
+      final client = OpenAiBrainClient(
+        config: config,
+        apiKey: key,
+        transport: _transport,
+        timeout: timeout,
+      );
+      askBrain = client.propose;
+    }
 
     final first = await _askAndValidate(
       askBrain,

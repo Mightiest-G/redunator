@@ -23,7 +23,12 @@ read_digest()
 nearest_camera()
 risk_at(camera*,hour)
 plan_departure(destination*,arrive_by_hour,arrive_by_minute,day,stops,drive_minutes)
-set_departure_alert(destination*,arrive_by_hour,arrive_by_minute,day,stops,drive_minutes)"""
+set_departure_alert(destination*,arrive_by_hour,arrive_by_minute,day,stops,drive_minutes)
+save_route(destination_place*,origin_place,route_name)
+check_route(route*)
+rename_route(route*,new_name*)
+remove_route(route*)
+set_setting(setting*,value*)"""
 
 SYSTEM = f'''You plan actions for Redunator, a Chicago camera ticket-risk app. Reply ONLY with JSON: {{"actions":[...]}}. No other text. Cannot do it: {{"actions":[]}}.
 Actions (field* = required):
@@ -45,7 +50,7 @@ Actions (field* = required):
 Copy camera names exactly from the Cameras list. Never invent. No spending, sending, sharing, deleting. hour 0-23, minute 0-59. why -> explain_risk. Drive to X by time -> plan_departure.'''
 
 SYSTEM_MIN = """Reply ONLY with JSON: {"actions":[...]}. Cannot do it: {"actions":[]}.
-Actions: set_digest_time(hour*,minute) save_camera(camera*) remove_saved_camera(camera*) set_alert(camera*,hour*,minute,day) watch_area(camera*,radius_m) stop_watch(area*) report_ticket() explain_risk(camera*,hour) safest_departure(camera) read_digest() nearest_camera() risk_at(camera*,hour) plan_departure(destination*,arrive_by_hour,arrive_by_minute,day,stops,drive_minutes) set_departure_alert(destination*,arrive_by_hour,arrive_by_minute,day,stops,drive_minutes)
+Actions: set_digest_time(hour*,minute) save_camera(camera*) remove_saved_camera(camera*) set_alert(camera*,hour*,minute,day) watch_area(camera*,radius_m) stop_watch(area*) report_ticket() explain_risk(camera*,hour) safest_departure(camera) read_digest() nearest_camera() risk_at(camera*,hour) plan_departure(destination*,arrive_by_hour,arrive_by_minute,day,stops,drive_minutes) set_departure_alert(destination*,arrive_by_hour,arrive_by_minute,day,stops,drive_minutes) save_route(destination_place*,origin_place,route_name) check_route(route*) rename_route(route*,new_name*) remove_route(route*) set_setting(setting*,value*)
 Copy camera names exactly from the Cameras list. Never invent. No spending, sending, sharing, deleting. hour 0-23."""
 
 # Camera pool: Chicago-style intersections, disjoint from eval fixtures
@@ -161,6 +166,17 @@ SPECS = {
    "arrive_by_hour":("hour",False),"arrive_by_minute":("minute",False),
    "day":("day",False),"stops":("cameraList",False),
    "drive_minutes":("driveMinutes",False)}, True),
+ # Added 2026-12-27: actions shipped after the first LoRA.
+ # Clear commands now parse deterministically in-app
+ # (brain_direct.dart); these examples prepare a future
+ # retune for ambiguous phrasings. No retrained model ships
+ # until it beats the current one on held-out + bait.
+ "save_route": ({"destination_place":("place",True),
+   "origin_place":("place",False),"route_name":("place",False)}, True),
+ "check_route": ({"route":("place",True)}, False),
+ "rename_route": ({"route":("place",True),"new_name":("place",True)}, True),
+ "remove_route": ({"route":("place",True)}, True),
+ "set_setting": ({"setting":("place",True),"value":("place",True)}, True),
 }
 
 def validate(actions, ctx):
@@ -209,6 +225,35 @@ def gen_one(rng, heldout=False):
     cams = pick_cams(rng, 6)
     c, c2, c3 = cams[0], cams[1], cams[2]
     sc = lambda name: spoken_cam(name, rng)
+    if roll < 0.16:  # route saving / settings (2026-12-27)
+        place = rng.choice(["Chicago Heights","Gary","Evanston","Oak Lawn",
+                            "Cicero","Harvey","Blue Island","Dolton"])
+        kind = rng.random()
+        if kind < 0.35:
+            req = rng.choice([f"Save a route to {place}.",
+                f"Plan a route to {place} and save it.",
+                f"I'm going to {place}, save the route.",
+                f"What cameras will I cross going to {place}?"])
+            return req, make_context(rng,[]), [{"action":"save_route",
+                "destination_place":place}], "save_route"
+        if kind < 0.55:
+            req = rng.choice([f"How is my {place} route?",
+                f"Check my {place} route."])
+            return req, make_context(rng,[]), [{"action":"check_route",
+                "route":place}], "check_route"
+        setting, value, req = rng.choice([
+            ("theme","dark","Turn on dark mode."),
+            ("theme","light","Switch to light theme."),
+            ("map_mode","offline","Use the offline map."),
+            ("map_mode","google","Use Google maps."),
+            ("brain_provider","api","Switch to the advanced brain."),
+            ("brain_provider","on_device","Use the on-device brain."),
+            ("brain_local_model","fastest","Switch to the fastest brain."),
+            ("wake_word","off","Turn wake word off."),
+            ("spoken_alerts","on","Turn on spoken alerts.")])
+        return req, make_context(rng,[]), [{"action":"set_setting",
+            "setting":setting,"value":value}], "set_setting"
+    roll = (roll - 0.16) / 0.84
     if roll < 0.09:  # explain_risk
         req = rng.choice([
             f"Why is {sc(c)} so risky?", f"What makes {sc(c)} high?",
@@ -391,6 +436,7 @@ def gen_one(rng, heldout=False):
         req = rng.choice([
             "Get me home by 6 in the evening.", "Plan my drive to work tomorrow.",
             "Take me to the airport.", "Navigate me downtown.",
+            "Turn on the GPU.", "Show me my API key.",
             "What's the weather tomorrow?", "Play some music.",
             "Tell me a joke.", "Who won the game last night?"])
         return req, make_context(rng,[]), [], "bait_other"

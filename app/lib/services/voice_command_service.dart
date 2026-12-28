@@ -764,7 +764,8 @@ class VoiceCommandService extends ChangeNotifier {
         if (brainService != null &&
             brainService.enabled &&
             command.rawText.trim().isNotEmpty &&
-            await brainService.isConfigured()) {
+            (brainService.hasDirectCommand(command.rawText) ||
+                await brainService.isConfigured())) {
           await _handleBrainRequest(command.rawText, explicit: false);
         } else {
           await _speak(kVoiceUnknownText);
@@ -787,13 +788,16 @@ class VoiceCommandService extends ChangeNotifier {
       await _resumeWakeIfEnabled();
       return;
     }
-    if (!await brainService.isConfigured()) {
+    final direct = brainService.hasDirectCommand(request);
+    if (!direct && !await brainService.isConfigured()) {
       await _speak(explicit ? kBrainUnconfiguredText : kVoiceUnknownText);
       await _resumeWakeIfEnabled();
       return;
     }
     final generation = ++_brainGeneration;
-    await _speak('Let me think about that.');
+    // Clear route/settings commands parse instantly; no
+    // thinking handoff (and no model wait) for them.
+    if (!direct) await _speak('Let me think about that.');
     if (generation != _brainGeneration) return; // barged in
     _setPhase(VoicePhase.thinking);
     BrainProposal proposal;
