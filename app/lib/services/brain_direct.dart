@@ -168,7 +168,12 @@ List<Map<String, Object?>>? parseDirectBrainCommand(
 
   final actions = <Map<String, Object?>>[];
 
-  final route = _parseRoute(text, savedRouteNames);
+  // Route watch / conditions / camera status / camera report
+  // first: their anchored shapes contain "route"/"camera" words
+  // the route-check parser would otherwise claim.
+  final route =
+      _parseWatchConditionsReport(text, savedRouteNames) ??
+      _parseRoute(text, savedRouteNames);
   if (route != null) actions.add(route);
 
   actions.addAll(_parseSettings(text));
@@ -179,6 +184,20 @@ List<Map<String, Object?>>? parseDirectBrainCommand(
   // the matched clauses is connectors/filler. Otherwise the
   // driver asked for something else too — let the brain plan
   // the whole thing rather than silently dropping part of it.
+  // The watch/conditions/report patterns are anchored to the
+  // whole sentence, so a match there is full coverage by
+  // construction (a settings clause riding along would have
+  // broken the anchor and not matched at all).
+  const anchored = {
+    'watch_route',
+    'stop_route_watch',
+    'check_conditions',
+    'camera_status',
+    'report_camera',
+  };
+  if (route != null && anchored.contains(route['action'])) {
+    return actions;
+  }
   if (!_fullyCovered(text, route != null)) return null;
   return actions;
 }
@@ -205,6 +224,352 @@ String _cleanPlace(String raw) {
       .trim();
   p = p.replaceAll(RegExp(r'^(the|my)\s+'), '');
   return p;
+}
+
+/// Route watch, live conditions, camera status, and camera
+/// reports — clear forms only, anchored to the whole sentence.
+/// Anything fuzzier returns null for the brain. Route-name
+/// resolution mirrors check_route: one saved route is the
+/// default, a unique fuzzy match picks, ambiguity never guesses.
+Map<String, Object?>? _parseWatchConditionsReport(
+  String text,
+  List<String> saved,
+) {
+  const r = r'(?:route|root|routes|roots)';
+  var t = text
+      .replaceAll(
+        RegExp(
+          r"^(?:hey )?(?:freda |frida )?(?:please )?"
+          r"(?:can you |could you |would you )?(?:please )?",
+        ),
+        '',
+      )
+      .replaceAll(RegExp(r'\s+(?:please|for me)$'), '')
+      .trim();
+
+  String? resolveRoute(String spoken) {
+    final name = spoken
+        .replaceAll(RegExp(r'^(?:my|the)\s+'), '')
+        .replaceAll(RegExp('\\s+$r\$'), '')
+        .trim();
+    if (saved.length == 1) return saved.single;
+    if (saved.isEmpty) {
+      return name.isEmpty ? 'saved route' : _titleish(name);
+    }
+    if (name.isEmpty) return null; // several saved: ambiguous
+    final candidates = _routeCandidates(name, saved);
+    return candidates.length == 1 ? candidates.single : null;
+  }
+
+  // --- Stop route watch ---
+  var m = RegExp(
+    '^(?:stop watching|unwatch|stop (?:the )?watch on|'
+    'turn off (?:the )?watch on) (?:my |the )?(.+? )?$r\$',
+  ).firstMatch(t);
+  if (m != null) {
+    final route = resolveRoute((m.group(1) ?? '').trim());
+    if (route == null) return null;
+    return {'action': 'stop_route_watch', 'route': route};
+  }
+
+  // --- Watch route: "watch my work route at 7 on weekdays",
+  // "keep an eye on my route, i leave at 6 30 in the morning",
+  // "watch my route" (defaults spoken in the confirmation). ---
+  m = RegExp('^(?:watch|keep an eye on) (?:my |the )?(.+? )?$r\\b(.*)\$')
+      .firstMatch(t);
+  if (m != null) {
+    var name = (m.group(1) ?? '').trim();
+    var rest = (m.group(2) ?? '').trim();
+    // "watch my route to work at 7": destination words are the
+    // route name hint when no name preceded "route".
+    if (name.isEmpty && rest.startsWith('to ')) {
+      final hint = RegExp(
+        r'^to (.+?)(?=\s+(?:at|on|every|weekdays?|weekends?|'
+        r'monday|tuesday|wednesday|thursday|friday|saturday|'
+        r'sunday|leaving|departing)\b|$)',
+      ).firstMatch(rest);
+      if (hint != null) {
+        name = hint.group(1)!.trim();
+        rest = rest.substring(hint.end).trim();
+      }
+    }
+    final route = resolveRoute(name);
+    if (route == null) return null;
+    final schedule = _parseWatchSchedule(rest);
+    return {
+      'action': 'watch_route',
+      'route': route,
+      if (schedule.hour != null) 'hour': schedule.hour,
+      if (schedule.minute != null) 'minute': schedule.minute,
+      if (schedule.weekdays.isNotEmpty) 'weekdays': schedule.weekdays,
+      if (schedule.leadMinutes != null) 'lead_minutes': schedule.leadMinutes,
+    };
+  }
+
+  // --- Camera report ---
+  String reportKind(String word) => switch (word) {
+    'flashing' || 'flash' => 'flashing',
+    'removed' || 'gone' || 'missing' => 'removed',
+    _ => 'out',
+  };
+  const kindWords = r'(flashing|flash|out|down|broken|dark|removed|gone)';
+  // "report a new camera at state and 79th" / "new camera at ..."
+  m = RegExp(
+    r'^(?:report |there is |there s |i see |spotted )?'
+    r'(?:a )?new camera (?:at|on) (.+)$',
+  ).firstMatch(t);
+  if (m != null) {
+    return {
+      'action': 'report_camera',
+      'report_type': 'new',
+      'place': _titleish(_cleanPlace(m.group(1)!)),
+    };
+  }
+  // "report the camera at X is flashing" / "camera at X is out"
+  m = RegExp(
+    '^(?:report )?(?:that )?(?:the )?camera at (.+?) '
+    '(?:is )?$kindWords\$',
+  ).firstMatch(t);
+  if (m != null) {
+    return {
+      'action': 'report_camera',
+      'report_type': reportKind(m.group(2)!),
+      'camera': _titleish(_cleanPlace(m.group(1)!)),
+    };
+  }
+  // "camera is flashing at X"
+  m = RegExp('^(?:the )?camera is $kindWords at (.+)\$').firstMatch(t);
+  if (m != null) {
+    return {
+      'action': 'report_camera',
+      'report_type': reportKind(m.group(1)!),
+      'camera': _titleish(_cleanPlace(m.group(2)!)),
+    };
+  }
+  // "report X camera flashing"
+  m = RegExp('^report (.+?) camera $kindWords\$').firstMatch(t);
+  if (m != null) {
+    return {
+      'action': 'report_camera',
+      'report_type': reportKind(m.group(2)!),
+      'camera': _titleish(_cleanPlace(m.group(1)!)),
+    };
+  }
+  // "X camera is flashing" / "state and 79th is flashing"
+  // (intersection form requires "and", so ordinary sentences
+  // about lights/weather are not claimed as camera reports).
+  m = RegExp('^(?:the )?(.+?) camera is $kindWords\$').firstMatch(t);
+  m ??= RegExp('^(.+? and .+?) is $kindWords\$').firstMatch(t);
+  if (m != null) {
+    return {
+      'action': 'report_camera',
+      'report_type': reportKind(m.group(2)!),
+      'camera': _titleish(_cleanPlace(m.group(1)!)),
+    };
+  }
+
+  // --- Camera status ---
+  // "is the camera at X working/flashing/out"
+  m = RegExp(
+    r'^(?:is|are) (?:the )?camera at (.+?) '
+    r'(?:working|flashing|out|active|on|down|removed|gone)$',
+  ).firstMatch(t);
+  if (m != null) {
+    return {
+      'action': 'camera_status',
+      'camera': _titleish(_cleanPlace(m.group(1)!)),
+    };
+  }
+  // "camera status at X" / "status of the camera at X"
+  m = RegExp(r'^(?:camera status|status of (?:the )?camera) at (.+)$')
+      .firstMatch(t);
+  if (m != null) {
+    return {
+      'action': 'camera_status',
+      'camera': _titleish(_cleanPlace(m.group(1)!)),
+    };
+  }
+  // "is X camera working"
+  m = RegExp(
+    r'^(?:is|are) (.+?) camera '
+    r'(?:working|flashing|out|active|on|down|removed|gone)$',
+  ).firstMatch(t);
+  if (m != null) {
+    return {
+      'action': 'camera_status',
+      'camera': _titleish(_cleanPlace(m.group(1)!)),
+    };
+  }
+
+  // --- Conditions: weather / traffic / school zone / all ---
+  String? focusOf(String word) => switch (word) {
+    'weather' => 'weather',
+    'traffic' => 'traffic',
+    'school zone' || 'school zones' => 'school_zone',
+    'camera status' => 'camera_status',
+    'conditions' || 'condition' => 'conditions',
+    _ => null,
+  };
+  const focusWords =
+      r'(conditions|condition|weather|traffic|school zones?|camera status)';
+  // Scoped to a saved route: "traffic on my work route",
+  // "how are conditions on my route", "any school zones on my
+  // work route", "are school zones active on my route".
+  m = RegExp(
+    '^(?:how (?:is|are) |what (?:is|are) |check |tell me |'
+    'any |are |is )?(?:the )?$focusWords'
+    '(?: (?:active|on|problems|issues|warnings|looking|like))?'
+    ' on (?:my |the )?(.+? )?$r'
+    r'(?:\s+(?:today|tonight|right now|now|looking))*$',
+  ).firstMatch(t);
+  if (m != null) {
+    final route = resolveRoute((m.group(2) ?? '').trim());
+    if (route == null) return null;
+    final focus = focusOf(m.group(1)!);
+    return {
+      'action': focus == 'camera_status' ? 'camera_status' : 'check_conditions',
+      if (focus != null && focus != 'camera_status') 'focus': focus,
+      'route': route,
+    };
+  }
+  // Unscoped / camera-scoped: "weather", "how is the traffic",
+  // "are school zones active", "conditions at state and 79th",
+  // "any traffic problems", "what are conditions like".
+  m = RegExp(
+    '^(?:how (?:is|are) |what (?:is|are) |check |tell me |'
+    'any |are |is )?(?:the )?$focusWords'
+    r'(?:\s+(?:active|on|problems|issues|warnings|looking|like|'
+    r'today|tonight|right now|now|near me|outside))*'
+    r'(?:\s+at\s+(.+))?$',
+  ).firstMatch(t);
+  if (m != null) {
+    final focus = focusOf(m.group(1)!);
+    final at = m.group(2);
+    return {
+      'action': focus == 'camera_status' ? 'camera_status' : 'check_conditions',
+      if (focus != null && focus != 'camera_status') 'focus': focus,
+      if (at != null) 'camera': _titleish(_cleanPlace(at)),
+    };
+  }
+  return null;
+}
+
+/// Departure schedule spoken after "watch my X route": time
+/// ("at 7", "leaving 6 30 in the morning", "at seven thirty"),
+/// days ("on weekdays", "mondays and wednesdays", "every day"),
+/// lead ("warn me 30 minutes before"). Unstated pieces stay null
+/// and the confirmation readback speaks the defaults.
+({int? hour, int? minute, List<int> weekdays, int? leadMinutes})
+_parseWatchSchedule(String rest) {
+  var text = ' $rest ';
+  int? lead;
+  final leadMatch = RegExp(
+    r'\b(?:warn me|check|alert me)?\s*(15|30|45|60)\s*'
+    r'(?:minutes?|mins?)\s+before\b',
+  ).firstMatch(text);
+  if (leadMatch != null) {
+    lead = int.parse(leadMatch.group(1)!);
+    text = text.replaceAll(leadMatch.group(0)!, ' ');
+  }
+
+  var weekdays = const <int>[];
+  if (RegExp(r'\bweekdays?\b').hasMatch(text)) {
+    weekdays = const [1, 2, 3, 4, 5];
+  } else if (RegExp(r'\bweekends?\b').hasMatch(text)) {
+    weekdays = const [6, 7];
+  } else if (RegExp(r'\b(?:every day|daily)\b').hasMatch(text)) {
+    weekdays = const [1, 2, 3, 4, 5, 6, 7];
+  } else {
+    const dayWords = {
+      'monday': 1,
+      'mondays': 1,
+      'mon': 1,
+      'tuesday': 2,
+      'tuesdays': 2,
+      'tue': 2,
+      'wednesday': 3,
+      'wednesdays': 3,
+      'wed': 3,
+      'thursday': 4,
+      'thursdays': 4,
+      'thu': 4,
+      'friday': 5,
+      'fridays': 5,
+      'fri': 5,
+      'saturday': 6,
+      'saturdays': 6,
+      'sat': 6,
+      'sunday': 7,
+      'sundays': 7,
+      'sun': 7,
+    };
+    final found = <int>{};
+    for (final token in text.split(RegExp(r'[^a-z]+'))) {
+      final day = dayWords[token];
+      if (day != null) found.add(day);
+    }
+    if (found.isNotEmpty) weekdays = found.toList()..sort();
+  }
+
+  int? hour;
+  int? minute;
+  const wordHours = {
+    'one': 1,
+    'two': 2,
+    'three': 3,
+    'four': 4,
+    'five': 5,
+    'six': 6,
+    'seven': 7,
+    'eight': 8,
+    'nine': 9,
+    'ten': 10,
+    'eleven': 11,
+    'twelve': 12,
+  };
+  final timeMatch = RegExp(
+    r'\b(?:at|leaving|leave|departing|departure|around)?\s*'
+    r'(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|'
+    r'ten|eleven|twelve)'
+    r'(?:\s*[: ]\s*(\d{2}|thirty|fifteen|forty five|oh five|'
+    r'o clock))?'
+    r'\s*(am|pm|a m|p m|in the morning|in the afternoon|'
+    r'in the evening|at night)?\b',
+  ).firstMatch(text);
+  if (timeMatch != null) {
+    final rawHour = timeMatch.group(1)!;
+    var h = int.tryParse(rawHour) ?? wordHours[rawHour]!;
+    final rawMinute = timeMatch.group(2);
+    var min = 0;
+    if (rawMinute != null) {
+      min = switch (rawMinute) {
+        'thirty' => 30,
+        'fifteen' => 15,
+        'forty five' => 45,
+        'oh five' => 5,
+        'o clock' => 0,
+        _ => int.parse(rawMinute),
+      };
+    }
+    final meridiem = timeMatch.group(3);
+    final isPm =
+        meridiem == 'pm' ||
+        meridiem == 'p m' ||
+        meridiem == 'in the afternoon' ||
+        meridiem == 'in the evening';
+    final isAm =
+        meridiem == 'am' ||
+        meridiem == 'a m' ||
+        meridiem == 'in the morning' ||
+        meridiem == 'at night';
+    if (h >= 1 && h <= 12 && isPm && h != 12) h += 12;
+    if (h == 12 && isAm) h = 0;
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+      hour = h;
+      minute = min;
+    }
+  }
+  return (hour: hour, minute: minute, weekdays: weekdays, leadMinutes: lead);
 }
 
 Map<String, Object?>? _parseRoute(String text, List<String> saved) {
@@ -444,9 +809,15 @@ String? _checkRouteIntent(String text) {
     if (m == null) continue;
     var name = (m.groupCount >= 1 ? m.group(1) ?? '' : '').trim();
     name = name.replaceAll(RegExp(r'^(?:my|the)\s+'), '');
-    // Verbs mean this was a save/rename/remove, not a check.
-    if (RegExp(r'^(?:save|plan|make|create|rename|remove|delete)\b')
-        .hasMatch(name)) {
+    // Verbs/topics mean this was a save/rename/remove, a route
+    // watch, or a conditions ask — not a route check. Without
+    // this, "watch my route" and "traffic on my route" would be
+    // claimed here as route names ("watch my", "traffic on my").
+    if (RegExp(
+      r'^(?:save|plan|make|create|rename|remove|delete|watch|'
+      r'stop|report|conditions|traffic|weather|school|camera|'
+      r'keep|alert|unwatch)\b',
+    ).hasMatch(name)) {
       return null;
     }
     return name;

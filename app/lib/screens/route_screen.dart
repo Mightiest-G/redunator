@@ -58,6 +58,10 @@ class _RouteScreenState extends State<RouteScreen> {
   int _selectedRoute = 0;
   SafestDeparture? _safest;
   bool _safestLoading = false;
+
+  /// Live conditions for the near-route cameras (status merge).
+  /// Additive: unavailable/offline simply hides the line.
+  LiveConditions? _conditions;
   bool _loading = false;
   bool _loadingList = true;
   String? _error;
@@ -151,9 +155,7 @@ class _RouteScreenState extends State<RouteScreen> {
             ];
       final route = routes.first;
       final near = _camerasNearRoute(route);
-      final scores = routes
-          .map((r) => scoreRoute(r, _cameras).score)
-          .toList();
+      final scores = routes.map((r) => scoreRoute(r, _cameras).score).toList();
       if (!mounted) return;
       setState(() {
         _route = route;
@@ -235,6 +237,16 @@ class _RouteScreenState extends State<RouteScreen> {
   Future<void> _loadSafestDeparture() async {
     if (_nearCameras.isEmpty) return;
     setState(() => _safestLoading = true);
+    // Conditions merge for the same near-route cameras, scoped
+    // by public camera ids only.
+    unawaited(() async {
+      try {
+        final conditions = await widget.client.getLiveConditions(
+          cameraIds: _nearCameras.map((nc) => nc.camera.cameraId).toList(),
+        );
+        if (mounted) setState(() => _conditions = conditions);
+      } catch (_) {}
+    }());
     try {
       final batch = await widget.client.predictRiskBatch(
         _nearCameras.map((nc) => {'camera_id': nc.camera.cameraId}).toList(),
@@ -431,21 +443,30 @@ class _RouteScreenState extends State<RouteScreen> {
                     '(green <40%, yellow 40–70%, red >70%).',
                   ),
                 ),
-              if (_alternatives.length > 1) _RouteComparisonCard(
-                alternatives: _alternatives,
-                scores: _alternativeScores,
-                selected: _selectedRoute,
-                onSelect: (i) {
-                  unawaited(widget.sound.playRoute());
-                  unawaited(_selectRoute(i));
-                },
-              ),
+              if (_alternatives.length > 1)
+                _RouteComparisonCard(
+                  alternatives: _alternatives,
+                  scores: _alternativeScores,
+                  selected: _selectedRoute,
+                  onSelect: (i) {
+                    unawaited(widget.sound.playRoute());
+                    unawaited(_selectRoute(i));
+                  },
+                ),
               if (_safestLoading)
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
                   child: LinearProgressIndicator(),
                 ),
               if (_safest != null) _SafestDepartureCard(safest: _safest!),
+              if (_conditions != null && _conditions!.available)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Live conditions: ${_conditions!.spokenSummary()}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
             ],
           ),
         ),
@@ -476,7 +497,8 @@ class _RouteScreenState extends State<RouteScreen> {
                   title: Text(nc.camera.intersection),
                   subtitle: Text(
                     'Typical risk ${formatPercent(nc.camera.typicalWeekdayScore)} '
-                    '· ${nc.distanceM.round()} m from route',
+                    '· ${nc.distanceM.round()} m from route'
+                    '${_conditions?.statusFor(nc.camera.cameraId)?.kind.needsAttention == true ? ' · reported ${_conditions!.statusFor(nc.camera.cameraId)!.kind.label}' : ''}',
                   ),
                 );
               },

@@ -47,11 +47,13 @@ import 'package:workmanager/workmanager.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
+import '../api/routing.dart';
 import '../config.dart';
 import 'area_watch_service.dart';
 import 'geofence_service.dart';
 import 'local_notifications.dart';
 import 'morning_digest.dart';
+import 'route_watch_service.dart';
 import 'saved_service.dart';
 import 'settings_service.dart';
 import 'subscription_service.dart';
@@ -232,7 +234,15 @@ class BackgroundAlertsService {
   /// (main, Settings) catch it so a scheduling failure never breaks
   /// the UI.
   Future<void> syncWithPro({required bool isPro, required bool enabled}) async {
-    if (isPro && enabled) {
+    // Route watch registers the task on its own: the driver
+    // explicitly asked to be warned before a departure, whatever
+    // their tier. The Pro checks inside the run stay Pro-gated.
+    var hasWatch = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      hasWatch = RouteWatchService.hasEnabledWatch(prefs);
+    } catch (_) {}
+    if ((isPro && enabled) || hasWatch) {
       await _scheduler.registerPeriodic();
     } else {
       await _scheduler.cancel();
@@ -264,7 +274,8 @@ class BackgroundAlertsService {
     try {
       final prefs = await SharedPreferences.getInstance();
       return await geofence.sync(
-        enabled: enabled ?? (prefs.getBool(kBackgroundAlertsEnabledKey) != false),
+        enabled:
+            enabled ?? (prefs.getBool(kBackgroundAlertsEnabledKey) != false),
         isPro: isPro ?? isProActive(prefs),
         isExclusive: isExclusiveActive(prefs),
         saved: SavedService.readSavedStatic(prefs),
@@ -339,7 +350,10 @@ class BackgroundAlertsService {
     try {
       await prefs.setString(kBackgroundLastRunKey, at.toIso8601String());
     } catch (_) {}
-    if (!isProActive(prefs)) return;
+    final pro = isProActive(prefs);
+    // Route watch runs without Pro (the driver explicitly enabled
+    // it); everything else in this run stays Pro-gated.
+    if (!pro && !RouteWatchService.hasEnabledWatch(prefs)) return;
     final baseUrl = prefs.getString('base_url') ?? defaultBaseUrl;
     final client = _clientFactory(baseUrl: baseUrl);
     try {
@@ -349,67 +363,114 @@ class BackgroundAlertsService {
       // and tying its refresh to the alerts toggle would silently
       // kill the digest refresh (and the v34 backup) when alerts
       // are turned off.
-      if (prefs.getBool(kBackgroundAlertsEnabledKey) != false) {
+      if (pro && prefs.getBool(kBackgroundAlertsEnabledKey) != false) {
         await _runAlertCheck(prefs, client);
       }
+      // Route watch: recheck watched routes inside their lead
+      // window and alert on a risk spike / HIGH increase /
+      // conditions change, with the safer-route offer. The
+      // 15-minute poll means the check lands inside the window,
+      // not exactly lead-minutes before departure; the on-open
+      // check in main.dart covers the rest. Best-effort.
+      try {
+        await _runRouteWatchCheck(client, at);
+      } catch (_) {}
     } finally {
-      // Refresh the morning digest schedule with fresh data, even
-      // when the alert check found nothing: this is also what
-      // re-schedules the digest after a reboot.
-      try {
-        await MorningDigestService(notifications: _notifications)
-            .ensureScheduled(
-              client: client,
-              isPro: true,
-              enabled: prefs.getBool(kDigestEnabledKey) ?? true,
-            );
-      } catch (_) {
-        // Best-effort only.
-      }
-      // Backup delivery (v34): posts the digest itself when the
-      // 07:00 alarm missed — see deliverBackupIfMissed for dedupe.
-      try {
-        await MorningDigestService(notifications: _notifications)
-            .deliverBackupIfMissed(
-              client: client,
-              enabled: prefs.getBool(kDigestEnabledKey) ?? true,
-              now: at,
-            );
-      } catch (_) {
-        // Best-effort only.
-      }
-      // Weekly backup delivery (v35): same rescue for the Sunday
-      // 07:00 weekly digest, which v34's backup did not cover —
-      // on Sun Nov 29, 2026 the daily arrived through the backup
-      // and the weekly never arrived at all.
-      try {
-        await MorningDigestService(notifications: _notifications)
-            .deliverWeeklyBackupIfMissed(
-              client: client,
-              isExclusive: isExclusiveActive(prefs),
-              enabled: prefs.getBool(kWeeklyDigestEnabledKey) ?? true,
-              now: at,
-            );
-      } catch (_) {
-        // Best-effort only.
-      }
-      // Weekly digest (Exclusive) + home-screen widget (Exclusive):
-      // same refresh, same reboot survival.
-      try {
-        await MorningDigestService(notifications: _notifications)
-            .ensureWeeklyScheduled(
-              client: client,
-              isExclusive: isExclusiveActive(prefs),
-              enabled: prefs.getBool(kWeeklyDigestEnabledKey) ?? true,
-            );
-      } catch (_) {}
-      try {
-        if (isExclusiveActive(prefs)) {
-          await WidgetService().refresh(client: client);
+      // Digest/widget refresh is Pro work; a route-watch-only run
+      // skips straight to closing the client.
+      if (pro) {
+        // Refresh the morning digest schedule with fresh data, even
+        // when the alert check found nothing: this is also what
+        // re-schedules the digest after a reboot.
+        try {
+          await MorningDigestService(notifications: _notifications)
+              .ensureScheduled(
+                client: client,
+                isPro: true,
+                enabled: prefs.getBool(kDigestEnabledKey) ?? true,
+              );
+        } catch (_) {
+          // Best-effort only.
         }
-      } catch (_) {}
+        // Backup delivery (v34): posts the digest itself when the
+        // 07:00 alarm missed — see deliverBackupIfMissed for dedupe.
+        try {
+          await MorningDigestService(notifications: _notifications)
+              .deliverBackupIfMissed(
+                client: client,
+                enabled: prefs.getBool(kDigestEnabledKey) ?? true,
+                now: at,
+              );
+        } catch (_) {
+          // Best-effort only.
+        }
+        // Weekly backup delivery (v35): same rescue for the Sunday
+        // 07:00 weekly digest, which v34's backup did not cover —
+        // on Sun Nov 29, 2026 the daily arrived through the backup
+        // and the weekly never arrived at all.
+        try {
+          await MorningDigestService(notifications: _notifications)
+              .deliverWeeklyBackupIfMissed(
+                client: client,
+                isExclusive: isExclusiveActive(prefs),
+                enabled: prefs.getBool(kWeeklyDigestEnabledKey) ?? true,
+                now: at,
+              );
+        } catch (_) {
+          // Best-effort only.
+        }
+        // Weekly digest (Exclusive) + home-screen widget (Exclusive):
+        // same refresh, same reboot survival.
+        try {
+          await MorningDigestService(notifications: _notifications)
+              .ensureWeeklyScheduled(
+                client: client,
+                isExclusive: isExclusiveActive(prefs),
+                enabled: prefs.getBool(kWeeklyDigestEnabledKey) ?? true,
+              );
+        } catch (_) {}
+        try {
+          if (isExclusiveActive(prefs)) {
+            await WidgetService().refresh(client: client);
+          }
+        } catch (_) {}
+      }
       client.close();
     }
+  }
+
+  /// Route-watch rechecks for one background run: due watches are
+  /// assessed (risk spike / HIGH increase / conditions) and an
+  /// alerting departure posts one notification with the
+  /// safer-route offer. Delivery needs a [RouteWatchNotifier];
+  /// without one the check still records its summary.
+  Future<void> _runRouteWatchCheck(
+    RedunatorApiClient client,
+    DateTime at,
+  ) async {
+    final checker = RouteWatchChecker(
+      client: client,
+      now: () => at,
+      saferComparison: (route) => saferComparisonForSavedRoute(
+        route: route,
+        cameras: () => client.getIntersections(limit: 400),
+        routesBetween: (from, to) =>
+            RouteService(googleMapsApiKey: googleMapsApiKey)
+                .getRoutes(from, to),
+      ),
+    );
+    await checker.runDueChecks(
+      onAlert: (assessment) async {
+        final notifier = _notifications;
+        if (notifier is RouteWatchNotifier) {
+          await (notifier as RouteWatchNotifier).showRouteWatchAlert(
+            routeId: assessment.route.id,
+            title: assessment.title,
+            body: assessment.body,
+          );
+        }
+      },
+    );
   }
 
   /// The last time the WorkManager background task ran, if any.

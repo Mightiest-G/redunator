@@ -40,6 +40,7 @@ import 'services/sound_service.dart';
 import 'services/spoken_alert_service.dart';
 import 'services/subscription_service.dart';
 import 'services/route_risk.dart';
+import 'services/route_watch_service.dart';
 import 'services/update_service.dart';
 import 'services/voice_command_service.dart';
 import 'services/widget_service.dart';
@@ -106,7 +107,7 @@ class _HomePage extends StatefulWidget {
   State<_HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<_HomePage> {
+class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
   RedunatorApiClient? _client;
   final ProximityService _proximity = ProximityService();
   final SoundService _sound = SoundService();
@@ -116,6 +117,7 @@ class _HomePageState extends State<_HomePage> {
   late final MorningDigestService _digest;
   late final AreaWatchService _areaWatch;
   final SavedRouteService _savedRoutes = SavedRouteService();
+  final RouteWatchService _routeWatch = RouteWatchService();
   late final SpokenAlertService _spoken;
   late final VoiceCommandService _voice;
   late final BrainService _brain;
@@ -146,6 +148,8 @@ class _HomePageState extends State<_HomePage> {
     _areaWatch = AreaWatchService();
     unawaited(_areaWatch.load());
     unawaited(_savedRoutes.load());
+    unawaited(_routeWatch.load());
+    WidgetsBinding.instance.addObserver(this);
     _spoken = SpokenAlertService(enabled: widget.settings.spokenAlertsEnabled);
     // AI brain (Exclusive, Phase 1): planning/explaining/multi-
     // step requests propose validated actions; deterministic
@@ -162,6 +166,8 @@ class _HomePageState extends State<_HomePage> {
         savedService: () => _saved,
         areaWatch: _areaWatch,
         savedRouteService: _savedRoutes,
+        routeWatchService: _routeWatch,
+        onRouteWatchChanged: () => unawaited(_syncBackgroundTask()),
         notifications: _notifications,
         brainKeyStore: _brainKeyStore,
         localModelStore: _localModelStore,
@@ -266,6 +272,93 @@ class _HomePageState extends State<_HomePage> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => unawaited(_maybePromptExactAlarms()),
     );
+    // Route watch on-open recheck: the background poll is
+    // best-effort (15-minute WorkManager, Doze), so opening the
+    // app inside a departure lead window rechecks immediately
+    // and offers the safer route by voice and tap.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_checkRouteWatchOnOpen()),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_checkRouteWatchOnOpen());
+    }
+  }
+
+  /// Re-registers/cancels the background task for the current
+  /// tier + route-watch state (a watch alone keeps it alive).
+  Future<void> _syncBackgroundTask() async {
+    final sub = _subscription;
+    try {
+      await _bgAlerts.syncWithPro(
+        isPro: sub?.isPro ?? false,
+        enabled: widget.settings.backgroundAlertsEnabled,
+      );
+    } catch (_) {}
+  }
+
+  bool _routeWatchCheckRunning = false;
+
+  /// Due route-watch rechecks on open/resume. Silent when clear
+  /// or not due (the checker dedupes per departure); an alert
+  /// speaks (when spoken alerts are on) and shows a dialog whose
+  /// tap choice opens Saved routes to switch to a safer route.
+  Future<void> _checkRouteWatchOnOpen() async {
+    if (_routeWatchCheckRunning || !mounted) return;
+    _routeWatchCheckRunning = true;
+    try {
+      await _savedRoutes.load();
+      await _routeWatch.load();
+      final client = _client;
+      if (client == null) return;
+      final checker = RouteWatchChecker(
+        client: client,
+        saferComparison: (route) => saferComparisonForSavedRoute(
+          route: route,
+          cameras: () => client.getIntersections(limit: 400),
+          routesBetween: (from, to) =>
+              RouteService(googleMapsApiKey: googleMapsApiKey)
+                  .getRoutes(from, to),
+        ),
+      );
+      await checker.runDueChecks(
+        onAlert: (assessment) async {
+          await _routeWatch.load();
+          if (!mounted) return;
+          if (_spoken.enabled) {
+            unawaited(_spoken.speakText(assessment.body));
+          }
+          final checkSafer = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(assessment.title),
+              content: SingleChildScrollView(child: Text(assessment.body)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Keep original route'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Check safer route'),
+                ),
+              ],
+            ),
+          );
+          if (checkSafer == true && mounted) {
+            setState(() => _tab = 2); // Saved routes
+          }
+        },
+      );
+      await _routeWatch.load();
+    } catch (_) {
+      // Best-effort: the background run and Saved tab still cover it.
+    } finally {
+      _routeWatchCheckRunning = false;
+    }
   }
 
   /// (Un)registers the background alert task and (un)schedules the
@@ -443,6 +536,8 @@ class _HomePageState extends State<_HomePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _routeWatch.dispose();
     _subscription?.removeListener(_syncProFeatures);
     _subscription?.removeListener(_syncVoice);
     _voice.dispose();
@@ -490,6 +585,8 @@ class _HomePageState extends State<_HomePage> {
         subscription: _subscription!,
         saved: _saved!,
         savedRoutes: _savedRoutes,
+        routeWatch: _routeWatch,
+        onRouteWatchChanged: () => unawaited(_syncBackgroundTask()),
       ),
       RouteScreen(
         client: client,
@@ -843,13 +940,15 @@ class _VoiceDataSource implements VoiceDataSource {
 /// digest-time change is indistinguishable from a tapped one —
 /// including digest re-scheduling and geofence re-sync via the
 /// services' own listeners.
-class _BrainHost implements BrainHost {
+class _BrainHost implements BrainHost, ConditionsHost, RouteWatchHost {
   _BrainHost({
     required this.data,
     required this.settings,
     required this.savedService,
     required this.areaWatch,
     required this.savedRouteService,
+    required this.routeWatchService,
+    required this.onRouteWatchChanged,
     required this.notifications,
     required this.brainKeyStore,
     required this.localModelStore,
@@ -863,6 +962,11 @@ class _BrainHost implements BrainHost {
   final SavedService? Function() savedService;
   final AreaWatchService areaWatch;
   final SavedRouteService savedRouteService;
+  final RouteWatchService routeWatchService;
+
+  /// Re-syncs the background task after a watch change (a watch
+  /// alone registers it; removing the last one may cancel it).
+  final void Function() onRouteWatchChanged;
   final LocalNotifications notifications;
   final BrainKeyStore brainKeyStore;
   final LocalModelStore localModelStore;
@@ -1004,6 +1108,43 @@ class _BrainHost implements BrainHost {
   @override
   Future<void> restoreSavedRoute(SavedRoute route) =>
       savedRouteService.restore(route);
+
+  // Live conditions scoped to public camera ids only — no GPS
+  // is sent for conditions, route checks, or camera status.
+  @override
+  Future<LiveConditions> liveConditions({List<String> cameraIds = const []}) =>
+      data.client().getLiveConditions(cameraIds: cameraIds);
+
+  @override
+  Future<CameraReportResult> reportCamera({
+    required CameraStatusKind reportType,
+    String? cameraId,
+    String? intersection,
+    double? cameraLatitude,
+    double? cameraLongitude,
+  }) => data.client().reportCamera(
+    reportType: reportType,
+    cameraId: cameraId,
+    intersection: intersection,
+    cameraLatitude: cameraLatitude,
+    cameraLongitude: cameraLongitude,
+  );
+
+  @override
+  RouteWatch? routeWatchFor(String routeId) =>
+      routeWatchService.watchFor(routeId);
+
+  @override
+  Future<void> setRouteWatch(RouteWatch watch) async {
+    await routeWatchService.setWatch(watch);
+    onRouteWatchChanged();
+  }
+
+  @override
+  Future<void> removeRouteWatch(String routeId) async {
+    await routeWatchService.removeWatch(routeId);
+    onRouteWatchChanged();
+  }
 
   @override
   Future<GeocodeResult> geocodePlace(String place) async {

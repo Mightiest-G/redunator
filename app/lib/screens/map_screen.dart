@@ -722,6 +722,10 @@ class _IntersectionDetailSheetState extends State<IntersectionDetailSheet> {
   ViolationTrends? _trends;
   String? _trendsError;
   bool _reporting = false;
+  bool _reportingCamera = false;
+  CameraStatusInfo? _cameraStatus;
+  bool _conditionsLoaded = false;
+  bool _conditionsAvailable = false;
   int? _selectedHour;
 
   @override
@@ -732,6 +736,22 @@ class _IntersectionDetailSheetState extends State<IntersectionDetailSheet> {
   }
 
   Future<void> _loadDetails() async {
+    // Camera status merges in for both camera types; conditions
+    // are additive and degrade honestly when unavailable.
+    try {
+      final conditions = await widget.client.getLiveConditions(
+        cameraIds: [widget.camera.cameraId],
+      );
+      if (mounted) {
+        setState(() {
+          _conditionsLoaded = true;
+          _conditionsAvailable = conditions.available;
+          _cameraStatus = conditions.statusFor(widget.camera.cameraId);
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _conditionsLoaded = true);
+    }
     // Speed cameras have no model prediction or trend endpoint —
     // their sheet shows observed averages only.
     if (widget.camera.isSpeed) return;
@@ -891,6 +911,8 @@ class _IntersectionDetailSheetState extends State<IntersectionDetailSheet> {
           const SizedBox(height: 8),
           _buildTrendSection(),
           const SizedBox(height: 16),
+          _buildCameraStatusSection(),
+          const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
@@ -973,9 +995,147 @@ class _IntersectionDetailSheetState extends State<IntersectionDetailSheet> {
             '(LOW <4, HIGH ≥10/day) — speed cameras ticket far more '
             'drivers per day.',
           ),
+          const SizedBox(height: 16),
+          _buildCameraStatusSection(),
         ],
       ),
     );
+  }
+
+  /// Camera status merged from /live/conditions (city feed +
+  /// user reports, backend-merged) and the report buttons.
+  /// Privacy: a report sends only this public camera's id,
+  /// intersection, and coordinates — never driver location.
+  Widget _buildCameraStatusSection() {
+    final status = _cameraStatus;
+    final statusText = !_conditionsLoaded
+        ? 'Checking camera status…'
+        : !_conditionsAvailable
+        ? 'Camera status reports are not available from the '
+              'backend yet — assume this camera is active.'
+        : status == null || status.kind == CameraStatusKind.active
+        ? 'Reported active. No flashing, out of service, or '
+              'removed report right now.'
+        : 'Reported ${status.kind.label}'
+              '${status.source == null ? '' : ' (${status.source})'}.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Camera status',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Icon(
+              status?.kind.needsAttention == true
+                  ? Icons.warning_amber
+                  : Icons.videocam_outlined,
+              color: status?.kind.needsAttention == true ? Colors.red : null,
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(statusText)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'See something different? Report it — only this '
+          'intersection is sent, not your location.',
+          style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _reportingCamera
+                  ? null
+                  : () => _reportCameraStatus(CameraStatusKind.flashing),
+              icon: const Icon(Icons.flash_on_outlined),
+              label: const Text('Report flashing'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _reportingCamera
+                  ? null
+                  : () => _reportCameraStatus(CameraStatusKind.outOfService),
+              icon: const Icon(Icons.videocam_off_outlined),
+              label: const Text('Report out of service'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _reportingCamera
+                  ? null
+                  : () => _reportCameraStatus(CameraStatusKind.removed),
+              icon: const Icon(Icons.remove_circle_outline),
+              label: const Text('Report removed'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _reportCameraStatus(CameraStatusKind kind) async {
+    final cam = widget.camera;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Report camera ${kind.label}?'),
+        content: Text(
+          'Report ${cam.intersection} as ${kind.label}? Only the '
+          'intersection is sent, not your location.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Send report'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _reportingCamera = true);
+    try {
+      await widget.client.reportCamera(
+        reportType: kind,
+        cameraId: cam.cameraId,
+        intersection: cam.intersection,
+        cameraLatitude: cam.latitude,
+        cameraLongitude: cam.longitude,
+      );
+      if (!mounted) return;
+      setState(() {
+        _cameraStatus = CameraStatusInfo(
+          cameraId: cam.cameraId,
+          intersection: cam.intersection,
+          kind: kind,
+          source: 'your report',
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Reported ${cam.intersection} as ${kind.label} — '
+            'thank you.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not send that report right now.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _reportingCamera = false);
+    }
   }
 
   /// Save button (tiered): Free users may save up to 3 intersections,

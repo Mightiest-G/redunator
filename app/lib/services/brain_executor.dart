@@ -23,6 +23,7 @@ import 'area_watch_service.dart';
 import 'brain_action.dart';
 import 'brain_planner.dart';
 import 'route_risk.dart';
+import 'route_watch_service.dart';
 import 'saved_route_service.dart';
 import 'saved_service.dart';
 
@@ -105,6 +106,37 @@ abstract class BrainHost {
   /// (offline pack missing, brain key/model missing).
   Map<String, String> settingsSnapshot();
   Future<String?> applySetting(String setting, String value);
+}
+
+/// Live conditions + camera reports, as an optional host
+/// capability (separate seam, like OneOffAlertScheduler, so
+/// existing BrainHost implementations are untouched). When the
+/// host does not provide it, conditions answers say so plainly
+/// and reports are not sent — never faked.
+abstract class ConditionsHost {
+  /// GET /live/conditions scoped to public camera ids. Returns
+  /// LiveConditions.unavailable when the backend has no
+  /// conditions endpoint yet; throws on network failure.
+  Future<LiveConditions> liveConditions({List<String> cameraIds});
+
+  /// Sends one privacy-safe camera report (public camera /
+  /// intersection only — never driver GPS).
+  Future<CameraReportResult> reportCamera({
+    required CameraStatusKind reportType,
+    String? cameraId,
+    String? intersection,
+    double? cameraLatitude,
+    double? cameraLongitude,
+  });
+}
+
+/// Route-watch storage, optional host capability like
+/// [ConditionsHost]. Production wiring supplies the real
+/// RouteWatchService (plus background-task re-sync).
+abstract class RouteWatchHost {
+  RouteWatch? routeWatchFor(String routeId);
+  Future<void> setRouteWatch(RouteWatch watch);
+  Future<void> removeRouteWatch(String routeId);
 }
 
 /// A computed route-saving preview: the real route, the
@@ -648,6 +680,8 @@ class BrainExecutor {
             check.safer!.toSavedRoute(_now()),
           );
           await host.removeSavedRoute(old.id);
+          // The departure watch follows the route it was set on.
+          await _transferRouteWatch(old.id, saved.id);
           return BrainExecution(
             spoken:
                 'Saved the safer route as ${saved.name} with '
@@ -735,7 +769,232 @@ class BrainExecutor {
               'Say undo that to bring it back.',
           undo: {'op': 'restore_saved_route', 'route': route.toJson()},
         );
+      case BrainActionKind.checkConditions:
+        return BrainExecution(
+          spoken: await _checkConditions(action),
+          undoUnavailableReason: 'that was a read-only answer',
+        );
+      case BrainActionKind.cameraStatus:
+        return BrainExecution(
+          spoken: await _cameraStatus(action),
+          undoUnavailableReason: 'that was a read-only answer',
+        );
+      case BrainActionKind.reportCamera:
+        return _reportCamera(action);
+      case BrainActionKind.watchRoute:
+        return _watchRoute(action);
+      case BrainActionKind.stopRouteWatch:
+        return _stopRouteWatch(action);
     }
+  }
+
+  /// Camera ids a conditions/status ask is scoped to: the named
+  /// route's cameras, the named camera, or the saved cameras.
+  List<String> _conditionsScopeIds(BrainAction action) {
+    final route = _savedRouteByName(action.routeName);
+    if (route != null) return route.cameras.map((c) => c.cameraId).toList();
+    if (action.cameraId != null) return [action.cameraId!];
+    return host.saved().map((s) => s.cameraId).toList();
+  }
+
+  Future<String> _checkConditions(BrainAction action) async {
+    final conditionsHost = host;
+    if (conditionsHost is! ConditionsHost) {
+      return 'Live conditions are not wired up in this build yet, '
+          'so I can only give you camera risk right now.';
+    }
+    final focus = action.conditionsFocus ?? 'conditions';
+    try {
+      final conditions = await (conditionsHost as ConditionsHost)
+          .liveConditions(cameraIds: _conditionsScopeIds(action));
+      final summary = conditions.spokenSummary(focus: focus);
+      final route = _savedRouteByName(action.routeName);
+      if (route != null && conditions.available) {
+        return 'On your ${route.name} route: '
+            '${summary[0].toLowerCase()}${summary.substring(1)}';
+      }
+      return summary;
+    } catch (_) {
+      return 'I could not load live conditions just now. '
+          'Camera risk still works — ask how your route is.';
+    }
+  }
+
+  Future<String> _cameraStatus(BrainAction action) async {
+    final conditionsHost = host;
+    if (conditionsHost is! ConditionsHost) {
+      return 'Camera status is not wired up in this build yet.';
+    }
+    try {
+      final conditions = await (conditionsHost as ConditionsHost)
+          .liveConditions(cameraIds: _conditionsScopeIds(action));
+      if (!conditions.available) {
+        return 'Camera status reports are not available from the '
+            'backend yet, so assume cameras are active and drive '
+            'carefully.';
+      }
+      if (action.cameraId != null) {
+        final status = conditions.statusFor(action.cameraId!);
+        final name = action.cameraName ?? 'That camera';
+        if (status == null || status.kind == CameraStatusKind.active) {
+          return '$name is reported active. No flashing, out of '
+              'service, or removed report right now.';
+        }
+        return '$name is reported ${status.kind.label}.';
+      }
+      return conditions.spokenSummary(focus: 'camera_status');
+    } catch (_) {
+      return 'I could not load camera status just now.';
+    }
+  }
+
+  Future<BrainExecution> _reportCamera(BrainAction action) async {
+    final conditionsHost = host;
+    if (conditionsHost is! ConditionsHost) {
+      return const BrainExecution(
+        spoken:
+            'Camera reports are not wired up in this build yet, '
+            'so nothing was sent.',
+        undoUnavailableReason: 'nothing was sent',
+      );
+    }
+    final type = cameraStatusKindFromWire(action.reportType);
+    String? cameraId = action.cameraId;
+    String? intersection = action.reportPlace ?? action.cameraName;
+    double? latitude;
+    double? longitude;
+    if (action.cameraId != null) {
+      try {
+        final camera = await _cameraById(action.cameraId);
+        intersection = camera.intersection;
+        latitude = camera.latitude;
+        longitude = camera.longitude;
+      } catch (_) {
+        // Report by id/name anyway; coords are optional.
+      }
+    } else if (action.reportPlace != null) {
+      // New camera: geocode the named intersection to its public
+      // point so the report can be placed. Only the intersection
+      // text leaves the phone for this, never driver GPS.
+      try {
+        final place = await host.geocodePlace(action.reportPlace!);
+        latitude = place.lat;
+        longitude = place.lng;
+      } catch (_) {
+        // Text-only report; the structured endpoint may still
+        // accept it, and failure is reported honestly below.
+      }
+    }
+    try {
+      await (conditionsHost as ConditionsHost).reportCamera(
+        reportType: type,
+        cameraId: cameraId,
+        intersection: intersection,
+        cameraLatitude: latitude,
+        cameraLongitude: longitude,
+      );
+    } catch (_) {
+      return BrainExecution(
+        spoken:
+            'I could not send that camera report just now. '
+            'Nothing was sent — try again when you are stopped.',
+        undoUnavailableReason: 'nothing was sent',
+      );
+    }
+    final what = switch (type) {
+      CameraStatusKind.flashing => 'flashing',
+      CameraStatusKind.outOfService => 'out of service',
+      CameraStatusKind.removed => 'removed',
+      CameraStatusKind.newlyReported => 'a new camera',
+      _ => type.label,
+    };
+    return BrainExecution(
+      spoken:
+          'Reported ${intersection ?? 'that camera'} as $what. '
+          'Thank you — I sent only the intersection, not your '
+          'location.',
+      undoUnavailableReason: 'a sent report cannot be unsent',
+    );
+  }
+
+  Future<BrainExecution> _watchRoute(BrainAction action) async {
+    final route = _savedRouteByName(action.routeName);
+    if (route == null) {
+      return BrainExecution(
+        spoken: 'There is no saved route called ${action.routeName}.',
+        undoUnavailableReason: 'nothing was changed',
+      );
+    }
+    final watchHost = host;
+    if (watchHost is! RouteWatchHost) {
+      return const BrainExecution(
+        spoken:
+            'Route watch is not wired up in this build yet, '
+            'so nothing was set.',
+        undoUnavailableReason: 'nothing was changed',
+      );
+    }
+    final prior = (watchHost as RouteWatchHost).routeWatchFor(route.id);
+    final watch = RouteWatch(
+      routeId: route.id,
+      departureHour: action.hour ?? prior?.departureHour ?? 7,
+      departureMinute: action.minute ?? prior?.departureMinute ?? 0,
+      weekdays: action.weekdays.isNotEmpty
+          ? action.weekdays.toSet()
+          : (prior?.weekdays ?? const {1, 2, 3, 4, 5}),
+      leadMinutes: action.leadMinutes ?? prior?.leadMinutes ?? 30,
+    );
+    await (watchHost as RouteWatchHost).setRouteWatch(watch);
+    return BrainExecution(
+      spoken:
+          'Watching your ${route.name} route. You leave '
+          '${spokenTime(watch.departureHour, watch.departureMinute)} '
+          'on ${RouteWatch.weekdaysLabel(watch.weekdays)}; I will '
+          'recheck ${watch.leadMinutes} minutes before and alert '
+          'you only if risk spikes, high-risk cameras increase, or '
+          'conditions turn — with a safer route offer. '
+          'Say undo that to stop watching.',
+      undo: {
+        'op': 'restore_route_watch',
+        'route_id': route.id,
+        'watch': prior?.toJson(),
+      },
+    );
+  }
+
+  Future<BrainExecution> _stopRouteWatch(BrainAction action) async {
+    final route = _savedRouteByName(action.routeName);
+    if (route == null) {
+      return BrainExecution(
+        spoken: 'There is no saved route called ${action.routeName}.',
+        undoUnavailableReason: 'nothing was changed',
+      );
+    }
+    final watchHost = host;
+    if (watchHost is! RouteWatchHost) {
+      return const BrainExecution(
+        spoken: 'Route watch is not wired up in this build yet.',
+        undoUnavailableReason: 'nothing was changed',
+      );
+    }
+    final prior = (watchHost as RouteWatchHost).routeWatchFor(route.id);
+    if (prior == null || !prior.enabled) {
+      return BrainExecution(
+        spoken: 'Your ${route.name} route is not being watched.',
+        undoUnavailableReason: 'nothing was changed',
+      );
+    }
+    await (watchHost as RouteWatchHost).removeRouteWatch(route.id);
+    return BrainExecution(
+      spoken:
+          'Stopped watching your ${route.name} route. '
+          'Say undo that to watch it again.',
+      undo: {
+        'op': 'restore_route_watch',
+        'route_id': route.id,
+        'watch': prior.toJson(),
+      },
+    );
   }
 
   SavedRoute? _savedRouteByName(String? name) {
@@ -744,6 +1003,26 @@ class BrainExecutor {
       if (route.name == name) return route;
     }
     return null;
+  }
+
+  /// Moves a route watch across a safer-route swap (or its undo).
+  /// No-op without a RouteWatchHost or a watch to move.
+  Future<void> _transferRouteWatch(String fromId, String toId) async {
+    final watchHost = host;
+    if (watchHost is! RouteWatchHost) return;
+    final watch = (watchHost as RouteWatchHost).routeWatchFor(fromId);
+    if (watch == null) return;
+    await (watchHost as RouteWatchHost).removeRouteWatch(fromId);
+    await (watchHost as RouteWatchHost).setRouteWatch(
+      RouteWatch(
+        routeId: toId,
+        enabled: watch.enabled,
+        departureHour: watch.departureHour,
+        departureMinute: watch.departureMinute,
+        weekdays: watch.weekdays,
+        leadMinutes: watch.leadMinutes,
+      ),
+    );
   }
 
   /// Route preview: resolve origin/destination to public
@@ -984,13 +1263,15 @@ class BrainExecutor {
       final worst = predictions.values.reduce(
         (a, b) => a.dailyPrediction >= b.dailyPrediction ? a : b,
       );
-      return 'Your ${route.name} route crosses '
+      final base =
+          'Your ${route.name} route crosses '
           '${route.cameras.length} camera intersections. '
           'Today ${high.length} '
           '${high.length == 1 ? 'is' : 'are'} high risk. '
           'Worst is ${worst.intersection ?? worst.cameraId}, '
           '${worst.riskLevel.toLowerCase()}, about '
           '${worst.dailyPrediction.round()} tickets expected today.';
+      return '$base${await _routeConditionsSuffix(route)}';
     }
     final high = route.cameras
         .where((c) => c.band.toUpperCase() == 'HIGH')
@@ -1002,6 +1283,57 @@ class BrainExecutor {
         'Offline, so this is typical risk: $high usually high, '
         'worst ${worst.name}, '
         '${worst.band.isEmpty ? 'unknown' : worst.band.toLowerCase()}.';
+  }
+
+  /// Camera-status / conditions warnings merged into a route
+  /// check: only what needs attention (flashing/out/removed/new
+  /// on the route, active school zones, severe weather, heavy
+  /// traffic). Empty when conditions are unavailable or clear —
+  /// the risk answer stands on its own either way.
+  Future<String> _routeConditionsSuffix(SavedRoute route) async {
+    final conditionsHost = host;
+    if (conditionsHost is! ConditionsHost) return '';
+    try {
+      final conditions = await (conditionsHost as ConditionsHost)
+          .liveConditions(
+            cameraIds: route.cameras.map((c) => c.cameraId).toList(),
+          );
+      if (!conditions.available) return '';
+      final parts = <String>[];
+      for (final status in conditions.attentionFor(
+        route.cameras.map((c) => c.cameraId),
+      )) {
+        final name = status.intersection.isEmpty
+            ? route.cameras
+                  .firstWhere(
+                    (c) => c.cameraId == status.cameraId,
+                    orElse: () => const SavedRouteCamera(
+                      cameraId: '',
+                      name: 'A camera on your route',
+                      band: '',
+                      score: 0,
+                    ),
+                  )
+                  .name
+            : status.intersection;
+        parts.add('$name is reported ${status.kind.label}');
+      }
+      if (conditions.schoolZone.active == true) {
+        parts.add('school zones are active');
+      }
+      if (conditions.weather.isSevere) {
+        final line = conditions.weather.spokenLine;
+        if (line != null) parts.add(line);
+      }
+      if (conditions.traffic.isHeavy) {
+        final line = conditions.traffic.spokenLine;
+        if (line != null) parts.add(line);
+      }
+      if (parts.isEmpty) return '';
+      return ' Conditions: ${parts.join('; ')}.';
+    } catch (_) {
+      return '';
+    }
   }
 
   /// Phase 2 preview: computes the departure plan for a
@@ -1275,10 +1607,12 @@ class BrainExecutor {
         await host.removeSavedRoute(undo['route_id'].toString());
         return 'Undone. Removed that saved route.';
       case 'replace_saved_route':
-        await host.removeSavedRoute(undo['remove_id'].toString());
-        await host.restoreSavedRoute(
-          SavedRoute.fromJson((undo['route'] as Map).cast<String, dynamic>()),
+        final restored = SavedRoute.fromJson(
+          (undo['route'] as Map).cast<String, dynamic>(),
         );
+        await host.removeSavedRoute(undo['remove_id'].toString());
+        await host.restoreSavedRoute(restored);
+        await _transferRouteWatch(undo['remove_id'].toString(), restored.id);
         return 'Undone. Your original route is back.';
       case 'restore_saved_route':
         final route = SavedRoute.fromJson(
@@ -1300,6 +1634,22 @@ class BrainExecutor {
           radiusM: (undo['radius_m'] as num).toDouble(),
         );
         return 'Undone. Watching ${undo['name']} again.';
+      case 'restore_route_watch':
+        final watchHost = host;
+        if (watchHost is! RouteWatchHost) {
+          throw StateError('route watch host unavailable');
+        }
+        final prior = undo['watch'];
+        if (prior == null) {
+          await (watchHost as RouteWatchHost).removeRouteWatch(
+            undo['route_id'].toString(),
+          );
+          return 'Undone. That route is no longer watched.';
+        }
+        await (watchHost as RouteWatchHost).setRouteWatch(
+          RouteWatch.fromJson((prior as Map).cast<String, dynamic>()),
+        );
+        return 'Undone. Your route watch is back how it was.';
       default:
         throw StateError('unknown undo op');
     }

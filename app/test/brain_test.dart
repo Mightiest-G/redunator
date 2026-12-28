@@ -105,6 +105,11 @@ void main() {
         'rename_route',
         'remove_route',
         'set_setting',
+        'check_conditions',
+        'camera_status',
+        'report_camera',
+        'watch_route',
+        'stop_route_watch',
       });
       for (final banned in [
         'spend',

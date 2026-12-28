@@ -350,7 +350,7 @@ void main() {
         'get me to Halsted and 79th by 9',
         'dark mode and alert me about Halsted and 79th tomorrow',
         'save Halsted and 79th',
-        'what is the weather',
+        'what is the weather like in Detroit tomorrow',
       ]) {
         expect(parseDirectBrainCommand(s), isNull, reason: s);
       }

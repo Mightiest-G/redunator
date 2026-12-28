@@ -1,7 +1,9 @@
 // Typed Dart client for the Redunator backend.
 // Covers EVERY backend endpoint (see API_REFERENCE.md):
 //   POST /predict_risk, POST /predict_risk/batch, GET /intersections,
-//   GET /violation_trends, GET /live/risk, POST /user_report,
+//   GET /violation_trends, GET /live/risk, GET /live/conditions,
+//   GET /live/cameras/status, POST/GET /live/cameras/reports
+//   (report falls back to /user_report), POST /user_report,
 //   GET /user_report/{id}, GET/POST /user_alerts, DELETE /user_alerts/{id},
 //   POST /user_feedback, GET/POST /user_settings, GET /health.
 // Base URL is configurable (default is the live Cloud Run service).
@@ -45,7 +47,9 @@ class RedunatorApiClient {
   /// (TokenService.refreshToken). Null = no retry, the 401 surfaces.
   Future<void> Function()? onUnauthorized;
 
-  String get _base => baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+  String get _base => baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
 
   Map<String, String> get _headers {
     final h = <String, String>{
@@ -61,10 +65,7 @@ class RedunatorApiClient {
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final base = Uri.parse(_base);
-    return base.replace(
-      path: '${base.path}$path',
-      queryParameters: query,
-    );
+    return base.replace(path: '${base.path}$path', queryParameters: query);
   }
 
   Future<Map<String, dynamic>> _getJson(Uri uri) async {
@@ -79,11 +80,9 @@ class RedunatorApiClient {
     Uri uri,
     Map<String, dynamic> body,
   ) async {
-    final resp = await _send(() => _http.post(
-          uri,
-          headers: _headers,
-          body: jsonEncode(body),
-        ));
+    final resp = await _send(
+      () => _http.post(uri, headers: _headers, body: jsonEncode(body)),
+    );
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw ApiException.fromBody(resp.statusCode, resp.body);
     }
@@ -94,9 +93,7 @@ class RedunatorApiClient {
   /// onUnauthorized handler is set (it refreshes the device token;
   /// headers are re-read on the retry so the fresh token is sent).
   /// No retry for any other status, and never more than one retry.
-  Future<http.Response> _send(
-    Future<http.Response> Function() attempt,
-  ) async {
+  Future<http.Response> _send(Future<http.Response> Function() attempt) async {
     var resp = await attempt();
     if (resp.statusCode == 401 && onUnauthorized != null) {
       await onUnauthorized!();
@@ -173,9 +170,7 @@ class RedunatorApiClient {
   // POST /predict_risk/batch — 1..100 items; one bad item never
   // fails the batch (per-item errors land in BatchResult.errors).
   // ------------------------------------------------------------------
-  Future<BatchResult> predictRiskBatch(
-    List<Map<String, dynamic>> items,
-  ) async {
+  Future<BatchResult> predictRiskBatch(List<Map<String, dynamic>> items) async {
     final json = await _postJson(_uri('/predict_risk/batch'), {'items': items});
     return BatchResult.fromJson(json);
   }
@@ -203,7 +198,9 @@ class RedunatorApiClient {
       q['min_typical_weekend_pred'] = minTypicalWeekendPred.toString();
     }
     if (band != null) q['band'] = band;
-    final resp = await _send(() => _http.get(_uri('/intersections', q), headers: _headers));
+    final resp = await _send(
+      () => _http.get(_uri('/intersections', q), headers: _headers),
+    );
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw ApiException.fromBody(resp.statusCode, resp.body);
     }
@@ -324,10 +321,12 @@ class RedunatorApiClient {
   // GET /user_alerts, POST /user_alerts, DELETE /user_alerts/{id}
   // ------------------------------------------------------------------
   Future<List<UserAlert>> listUserAlerts({bool activeOnly = true}) async {
-    final json = await _getJson(_uri('/user_alerts', {
-      'user_id': userId,
-      'active_only': activeOnly.toString(),
-    }));
+    final json = await _getJson(
+      _uri('/user_alerts', {
+        'user_id': userId,
+        'active_only': activeOnly.toString(),
+      }),
+    );
     final List<dynamic> list = (json['alerts'] as List?) ?? [];
     return list
         .map((e) => UserAlert.fromJson(e as Map<String, dynamic>))
@@ -356,7 +355,9 @@ class RedunatorApiClient {
   }
 
   Future<UserAlert> deleteUserAlert(int id) async {
-    final resp = await _send(() => _http.delete(_uri('/user_alerts/$id'), headers: _headers));
+    final resp = await _send(
+      () => _http.delete(_uri('/user_alerts/$id'), headers: _headers),
+    );
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw ApiException.fromBody(resp.statusCode, resp.body);
     }
@@ -406,6 +407,242 @@ class RedunatorApiClient {
     final body = <String, dynamic>{'settings': settings, 'user_id': userId};
     final json = await _postJson(_uri('/user_settings'), body);
     return UserSettings.fromJson(json);
+  }
+
+  // ------------------------------------------------------------------
+  // GET /live/conditions — weather / traffic / school-zone /
+  // camera-status context. Newer than the rest of the backend:
+  // when the endpoint does not exist yet (404/405/501) this returns
+  // LiveConditions.unavailable instead of throwing, so every caller
+  // degrades to its risk-only answer. Other failures (offline, 5xx)
+  // still throw so callers can say "could not load" honestly.
+  //
+  // Privacy: callers pass camera ids (public intersections) and,
+  // only when the driver explicitly asked about conditions near
+  // them, coordinates. Route-watch checks pass camera ids only —
+  // no GPS, no route endpoints.
+  // ------------------------------------------------------------------
+  Future<LiveConditions> getLiveConditions({
+    List<String> cameraIds = const [],
+    double? latitude,
+    double? longitude,
+  }) async {
+    final q = <String, String>{};
+    if (cameraIds.isNotEmpty) q['camera_ids'] = cameraIds.join(',');
+    if (latitude != null) q['lat'] = latitude.toString();
+    if (longitude != null) q['lon'] = longitude.toString();
+    final resp = await _send(
+      () => _http.get(_uri('/live/conditions', q), headers: _headers),
+    );
+    LiveConditions conditions;
+    if (resp.statusCode == 404 ||
+        resp.statusCode == 405 ||
+        resp.statusCode == 501) {
+      conditions = LiveConditions.unavailable();
+    } else if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw ApiException.fromBody(resp.statusCode, resp.body);
+    } else {
+      final decoded = jsonDecode(resp.body);
+      conditions = decoded is Map
+          ? LiveConditions.fromJson(decoded.cast<String, dynamic>())
+          : LiveConditions.unavailable();
+    }
+    // Camera status lives on its own endpoint
+    // (GET /live/cameras/status): merge it in when conditions
+    // carried no camera statuses, so status display/update works
+    // whichever endpoint the backend serves first. A status-only
+    // answer still counts as available (weather/traffic lines
+    // then honestly say no report came back).
+    if (conditions.cameras.isEmpty) {
+      try {
+        final statuses = await getCameraStatuses(cameraIds: cameraIds);
+        if (statuses.isNotEmpty) {
+          conditions = LiveConditions(
+            available: true,
+            at: conditions.at,
+            weather: conditions.weather,
+            traffic: conditions.traffic,
+            schoolZone: conditions.schoolZone,
+            cameras: statuses,
+            advisories: conditions.advisories,
+          );
+        }
+      } catch (_) {
+        // Status is additive; conditions stand on their own.
+      }
+    }
+    return conditions;
+  }
+
+  // ------------------------------------------------------------------
+  // GET /live/cameras/status — merged camera statuses (city feed
+  // + user reports). Tolerant reader: a bare list, a
+  // {cameras: [...]} / {statuses: [...]} wrapper, or a
+  // {camera_id: status} map all parse. 404/405/501 (endpoint not
+  // shipped yet) returns [] instead of throwing.
+  // ------------------------------------------------------------------
+  Future<List<CameraStatusInfo>> getCameraStatuses({
+    List<String> cameraIds = const [],
+  }) async {
+    final q = <String, String>{};
+    if (cameraIds.isNotEmpty) q['camera_ids'] = cameraIds.join(',');
+    final resp = await _send(
+      () => _http.get(_uri('/live/cameras/status', q), headers: _headers),
+    );
+    if (resp.statusCode == 404 ||
+        resp.statusCode == 405 ||
+        resp.statusCode == 501) {
+      return const [];
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw ApiException.fromBody(resp.statusCode, resp.body);
+    }
+    final decoded = jsonDecode(resp.body);
+    final raw = switch (decoded) {
+      List() => decoded,
+      Map() =>
+        decoded['cameras'] ?? decoded['statuses'] ?? decoded['camera_status'],
+      _ => null,
+    };
+    if (raw is List) {
+      return raw
+          .whereType<Map>()
+          .map((e) => CameraStatusInfo.fromJson(e.cast<String, dynamic>()))
+          .where((c) => c.cameraId.isNotEmpty)
+          .toList();
+    }
+    if (raw is Map) {
+      return [
+        for (final entry in raw.entries)
+          if (entry.value is Map)
+            CameraStatusInfo.fromJson({
+              'camera_id': entry.key.toString(),
+              ...(entry.value as Map).cast<String, dynamic>(),
+            })
+          else
+            CameraStatusInfo(
+              cameraId: entry.key.toString(),
+              kind: cameraStatusKindFromWire(entry.value),
+            ),
+      ];
+    }
+    if (decoded is Map) {
+      // Bare {camera_id: status} map with no wrapper key.
+      return [
+        for (final entry in decoded.entries)
+          CameraStatusInfo(
+            cameraId: entry.key.toString(),
+            kind: cameraStatusKindFromWire(entry.value),
+          ),
+      ].where((c) => c.kind != CameraStatusKind.unknown).toList();
+    }
+    return const [];
+  }
+
+  // ------------------------------------------------------------------
+  // User camera report: flashing / out of service / new camera /
+  // removed. Privacy-safe by construction: the body carries only
+  // the report type, the public camera id / intersection name, and
+  // the CAMERA's public coordinates when known — never the driver's
+  // GPS, route, or device identity. (The X-User-Id header is the
+  // app's usual 'anonymous'.)
+  //
+  // Backend contract: POST /live/cameras/reports with
+  // {camera_id, report_type: flashing/out/new/removed,
+  // observed_at}. A new-camera report has no camera_id yet, so
+  // the intersection name and its public point ride along as
+  // extra fields. When the endpoint does not exist yet
+  // (404/405/501) the report falls back to the long-standing
+  // POST /user_report with a machine-readable note, so a report
+  // is never lost just because the endpoint has not shipped.
+  // ------------------------------------------------------------------
+  Future<CameraReportResult> reportCamera({
+    required CameraStatusKind reportType,
+    String? cameraId,
+    String? intersection,
+    double? cameraLatitude,
+    double? cameraLongitude,
+    DateTime? observedAt,
+  }) async {
+    final body = <String, dynamic>{
+      'camera_id': ?(cameraId == null || cameraId.isEmpty) ? null : cameraId,
+      'report_type': reportType.wire,
+      'observed_at': (observedAt ?? DateTime.now()).toUtc().toIso8601String(),
+      'intersection': ?(intersection == null || intersection.isEmpty)
+          ? null
+          : intersection,
+      'lat': ?cameraLatitude,
+      'lon': ?cameraLongitude,
+    };
+    final resp = await _send(
+      () => _http.post(
+        _uri('/live/cameras/reports'),
+        headers: _headers,
+        body: jsonEncode(body),
+      ),
+    );
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      int? id;
+      try {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map && decoded['id'] is num) {
+          id = (decoded['id'] as num).toInt();
+        }
+      } catch (_) {
+        // A 2xx with an odd body still means the report landed.
+      }
+      return CameraReportResult(reportType: reportType, id: id);
+    }
+    if (resp.statusCode != 404 &&
+        resp.statusCode != 405 &&
+        resp.statusCode != 501) {
+      throw ApiException.fromBody(resp.statusCode, resp.body);
+    }
+    final fallback = await reportSpike(
+      cameraId: cameraId,
+      latitude: cameraLatitude,
+      longitude: cameraLongitude,
+      note:
+          'camera_report:${reportType.wire}'
+          '${intersection == null || intersection.isEmpty ? '' : ' at $intersection'}',
+    );
+    return CameraReportResult(
+      reportType: reportType,
+      id: fallback.id,
+      viaFallback: true,
+    );
+  }
+
+  /// GET /live/cameras/reports — recent user camera reports.
+  /// Same tolerant shapes as [getCameraStatuses]; [] when the
+  /// endpoint does not exist yet.
+  Future<List<CameraStatusInfo>> getCameraReports({
+    List<String> cameraIds = const [],
+  }) async {
+    final q = <String, String>{};
+    if (cameraIds.isNotEmpty) q['camera_ids'] = cameraIds.join(',');
+    final resp = await _send(
+      () => _http.get(_uri('/live/cameras/reports', q), headers: _headers),
+    );
+    if (resp.statusCode == 404 ||
+        resp.statusCode == 405 ||
+        resp.statusCode == 501) {
+      return const [];
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw ApiException.fromBody(resp.statusCode, resp.body);
+    }
+    final decoded = jsonDecode(resp.body);
+    final raw = switch (decoded) {
+      List() => decoded,
+      Map() => decoded['reports'] ?? decoded['cameras'],
+      _ => null,
+    };
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => CameraStatusInfo.fromJson(e.cast<String, dynamic>()))
+        .toList();
   }
 
   void close() => _http.close();

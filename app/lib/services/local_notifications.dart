@@ -31,6 +31,13 @@ const String kSpikeChannelId = 'redunator_alert_spike';
 /// (Exclusive). High importance.
 const String kAreaChannelId = 'redunator_alert_area';
 
+/// Route-watch alert: a watched saved route got riskier (or
+/// conditions turned) before the driver's departure. High
+/// importance; reuses the spike sound file (the raw resources are
+/// fixed at build time) on its own channel so it can be told apart
+/// in system settings and re-sounded later with a new channel id.
+const String kRouteWatchChannelId = 'redunator_alert_route_watch';
+
 /// Morning digest: the daily 07:00 summary, default importance.
 const String kDailyDigestChannelId = 'redunator_digest_daily';
 
@@ -59,6 +66,11 @@ const int kBackgroundAlertIdBase = 2000;
 /// Smallest Android notification id used for area-watch alerts.
 /// The id is this base + (areaId.hashCode % 100000).
 const int kAreaAlertIdBase = 3000;
+
+/// Smallest Android notification id used for route-watch alerts.
+/// The id is this base + (routeId.hashCode % 100000), so two
+/// watched routes do not clobber each other.
+const int kRouteWatchAlertIdBase = 5000;
 
 /// One pending scheduled notification, as reported by the plugin.
 /// The plugin does not report the scheduled fire time, so the
@@ -200,7 +212,20 @@ abstract class OneOffAlertScheduler {
   Future<void> cancelOneOffAlert(int notificationId);
 }
 
-class LocalNotifications implements NotificationGateway, OneOffAlertScheduler {
+/// Route-watch alerts. A separate seam from [NotificationGateway]
+/// so existing gateway fakes and callers are untouched;
+/// [LocalNotifications] implements it, and the background run
+/// checks for it before delivering.
+abstract class RouteWatchNotifier {
+  Future<void> showRouteWatchAlert({
+    required String routeId,
+    required String title,
+    required String body,
+  });
+}
+
+class LocalNotifications
+    implements NotificationGateway, OneOffAlertScheduler, RouteWatchNotifier {
   LocalNotifications([FlutterLocalNotificationsPlugin? plugin])
     : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
@@ -266,6 +291,13 @@ class LocalNotifications implements NotificationGateway, OneOffAlertScheduler {
         'A HIGH camera is inside a watched area',
         Importance.high,
         'area_alert',
+      ),
+      (
+        kRouteWatchChannelId,
+        'Route watch alert',
+        'A watched route got riskier before departure',
+        Importance.high,
+        'spike_alert',
       ),
       (
         kDailyDigestChannelId,
@@ -480,6 +512,31 @@ class LocalNotifications implements NotificationGateway, OneOffAlertScheduler {
           importance: Importance.high,
           priority: Priority.high,
           sound: const RawResourceAndroidNotificationSound('area_alert'),
+          styleInformation: BigTextStyleInformation(body),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<void> showRouteWatchAlert({
+    required String routeId,
+    required String title,
+    required String body,
+  }) async {
+    final id = kRouteWatchAlertIdBase + (routeId.hashCode.abs() % 100000);
+    await _plugin.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          kRouteWatchChannelId,
+          'Route watch alert',
+          channelDescription: 'A watched route got riskier before departure',
+          importance: Importance.high,
+          priority: Priority.high,
+          sound: const RawResourceAndroidNotificationSound('spike_alert'),
           styleInformation: BigTextStyleInformation(body),
         ),
       ),

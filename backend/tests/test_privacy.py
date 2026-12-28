@@ -24,8 +24,13 @@ def test_privacy_page_open_under_enforcement(client, monkeypatch):
 def test_privacy_copies_agree_on_key_facts():
     md = (PROJECT_ROOT / "docs" / "privacy-policy.md").read_text()
     html = (PROJECT_ROOT / "docs" / "privacy.html").read_text()
+    # Effective date + camera-status reports: 2026-12-28. (The old
+    # "December 15, 2026" / "CONTACT EMAIL" phrases went stale when
+    # the policy moved to in-app feedback + GitHub issues contact
+    # with no published email, 2026-12-18.)
     for phrase in ("no user accounts", "no analytics",
                    "I got a ticket", "never sold",
-                   "December 15, 2026", "CONTACT EMAIL"):
+                   "December 28, 2026", "Camera-status reports",
+                   "at least three reports"):
         assert phrase.lower() in md.lower(), phrase
         assert phrase.lower() in html.lower(), phrase

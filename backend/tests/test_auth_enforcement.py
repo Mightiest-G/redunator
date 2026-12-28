@@ -64,7 +64,10 @@ def test_enforcement_default_off(monkeypatch):
 def test_enforced_paths_are_the_public_data_endpoints():
     assert ENFORCED_PATHS == {
         "/predict_risk", "/predict_risk/batch", "/intersections",
-        "/violation_trends", "/live/risk",
+        "/violation_trends", "/live/risk", "/live/conditions",
+        "/live/cameras/status", "/live/cameras/reports",
+        "/live/cameras/reports/aggregate",
+        "/live/hourly_validation/prep",
         "/ticket_feedback", "/ticket_feedback/aggregate",
     }
 

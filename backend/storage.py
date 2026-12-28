@@ -105,6 +105,26 @@ _TABLES_SQLITE = {
             created_at TEXT NOT NULL
         )
     """,
+    # User camera reports (2026-12-28): "camera is flashing / out /
+    # new / removed". PRIVACY, stricter than ticket_feedback: camera
+    # + report type + observed time ONLY, plus the moderation status
+    # derived from the aggregate threshold. Deliberately NO
+    # user_id/device_id/IP AND no created_at (submission time is not
+    # needed for the aggregate and would only help correlate a
+    # report with server logs). observed_hour / observed_at_utc are
+    # derived from observed_at. Rows are only ever read back as
+    # thresholded aggregates (see camera_reports_aggregate).
+    "camera_reports": """
+        CREATE TABLE IF NOT EXISTS camera_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            camera_id TEXT NOT NULL,
+            report_type TEXT NOT NULL,
+            observed_at TEXT NOT NULL,
+            observed_at_utc TEXT NOT NULL,
+            observed_hour INTEGER NOT NULL,
+            moderation_status TEXT NOT NULL DEFAULT 'pending'
+        )
+    """,
 }
 
 _TABLES_PG = {
@@ -425,6 +445,131 @@ class Store:
                 conn.close()
         return {"total": int(total), "by_camera": by_camera,
                 "by_hour": by_hour, "by_type": by_type}
+
+    # -- user camera reports (moderated aggregate only) ---------------
+    def create_camera_report(self, *, camera_id: str, report_type: str,
+                             observed_at: str, observed_at_utc: str,
+                             observed_hour: int,
+                             threshold: int = 3,
+                             cell_since_utc: str | None = None
+                             ) -> tuple[dict, bool]:
+        """Insert one camera report, deduped on (camera, type,
+        observed minute UTC); promote the cell to approved at
+        ``threshold`` deduped reports.
+
+        Returns (record, created). The record's moderation_status is
+        'pending' below threshold and 'approved' once the
+        camera+type cell reaches ``threshold`` deduped reports —
+        moderation by corroboration threshold, since no identity is
+        stored and there is no per-report human queue. "Distinct"
+        here means distinct observed minutes after dedupe, NOT
+        proven distinct people: with no identity/IP stored, three
+        reports from one person in three minutes are
+        indistinguishable from three people, and the API says so.
+        The per-IP in-memory throttle in the router is the abuse
+        speed bump. All rows in a promoted cell are updated so the
+        stored status matches the published aggregate.
+        """
+        ph = self._ph
+        minute = observed_at_utc[:16]  # YYYY-MM-DDTHH:MM
+        with self._lock:
+            conn = self._connect()
+            try:
+                existing = self._fetchone_dict(
+                    conn,
+                    "SELECT * FROM camera_reports WHERE camera_id = "
+                    + ph + " AND report_type = " + ph
+                    + " AND substr(observed_at_utc, 1, 16) = " + ph
+                    + " ORDER BY id LIMIT 1",
+                    (camera_id, report_type, minute))
+                created = existing is None
+                if created:
+                    rid = self._insert(
+                        conn,
+                        f"INSERT INTO camera_reports (camera_id, "
+                        f"report_type, observed_at, observed_at_utc, "
+                        f"observed_hour, moderation_status) VALUES "
+                        f"({ph}, {ph}, {ph}, {ph}, {ph}, 'pending')",
+                        (camera_id, report_type, observed_at,
+                         observed_at_utc, observed_hour))
+                    conn.commit()
+                else:
+                    rid = existing["id"]
+                cell_sql = ("SELECT COUNT(*) AS n FROM camera_reports "
+                            "WHERE camera_id = " + ph
+                            + " AND report_type = " + ph)
+                cell_params = (camera_id, report_type)
+                if cell_since_utc is not None:
+                    cell_sql += " AND observed_at_utc >= " + ph
+                    cell_params = cell_params + (cell_since_utc,)
+                cell_count = self._fetchone_dict(
+                    conn, cell_sql, cell_params)["n"]
+                if int(cell_count) >= threshold:
+                    cur = conn.cursor()
+                    update_sql = ("UPDATE camera_reports SET "
+                                  "moderation_status = 'approved' "
+                                  "WHERE camera_id = " + ph
+                                  + " AND report_type = " + ph)
+                    if cell_since_utc is not None:
+                        update_sql += " AND observed_at_utc >= " + ph
+                    cur.execute(update_sql, cell_params)
+                    conn.commit()
+                record = self._fetchone_dict(
+                    conn,
+                    "SELECT * FROM camera_reports WHERE id = " + ph,
+                    (rid,))
+                record["cell_report_count"] = int(cell_count)
+                return record, created
+            finally:
+                conn.close()
+
+    def camera_reports_aggregate(self, *, camera_id=None,
+                                 report_type=None, since_utc=None,
+                                 until_utc=None, threshold: int = 3,
+                                 limit: int = 100) -> dict:
+        """Approved aggregate cells only (camera+type, count >=
+        threshold within the window). Pending cells are suppressed
+        entirely — not even their camera/type/count is returned —
+        only how many cells were suppressed. No individual report
+        is ever returned by this method."""
+        ph = self._ph
+        clauses, params = [], []
+        if camera_id is not None:
+            clauses.append("camera_id = " + ph)
+            params.append(camera_id)
+        if report_type is not None:
+            clauses.append("report_type = " + ph)
+            params.append(report_type)
+        if since_utc is not None:
+            clauses.append("observed_at_utc >= " + ph)
+            params.append(since_utc)
+        if until_utc is not None:
+            clauses.append("observed_at_utc < " + ph)
+            params.append(until_utc)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self._lock:
+            conn = self._connect()
+            try:
+                cells = self._fetchall_dicts(
+                    conn,
+                    "SELECT camera_id, report_type, COUNT(*) AS count, "
+                    "MIN(observed_at_utc) AS first_observed_at_utc, "
+                    "MAX(observed_at_utc) AS last_observed_at_utc "
+                    "FROM camera_reports" + where
+                    + " GROUP BY camera_id, report_type "
+                    "ORDER BY count DESC, camera_id, report_type",
+                    tuple(params))
+            finally:
+                conn.close()
+        approved = [{**c, "count": int(c["count"]),
+                     "moderation_status": "approved"}
+                    for c in cells if int(c["count"]) >= threshold]
+        return {
+            "threshold": threshold,
+            "approved": approved[:limit],
+            "approved_cell_count": len(approved),
+            "suppressed_pending_cells": len(cells) - len(approved),
+        }
 
     # -- settings ---------------------------------------------------
     def get_settings(self, user_id: str) -> dict:

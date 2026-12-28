@@ -106,6 +106,31 @@ enum BrainActionKind {
   /// Forbidden by construction: API keys, base URLs, GPU
   /// enable, downloads/deletes, purchases, permissions.
   setSetting,
+
+  /// Read-only: live conditions (weather / traffic / school
+  /// zone / camera status) from /live/conditions, optionally
+  /// scoped to a saved route's cameras or one camera. Degrades
+  /// honestly when the backend has no conditions yet.
+  checkConditions,
+
+  /// Read-only: reported status of one camera (or a route's
+  /// cameras) — active / flashing / out / removed / new.
+  cameraStatus,
+
+  /// Report a camera flashing / out of service / removed, or a
+  /// new camera at a named intersection. Confirmation first;
+  /// privacy-safe (public camera/intersection only, never GPS).
+  /// Cannot be undone once sent — the executor says so.
+  reportCamera,
+
+  /// Watch a saved route: recheck before the driver's departure
+  /// (time + days) and alert on a risk spike / HIGH increase /
+  /// conditions change, with a safer-route offer. Confirmation
+  /// + undo (restores the prior watch, or none).
+  watchRoute,
+
+  /// Stop watching a saved route. Confirmation + undo.
+  stopRouteWatch,
 }
 
 /// Field shapes the validator knows how to check.
@@ -162,6 +187,20 @@ enum BrainFieldType {
 
   /// Value for that setting, checked against its whitelist.
   settingValue,
+
+  /// Conditions topic: conditions / weather / traffic /
+  /// school_zone / camera_status.
+  conditionsFocus,
+
+  /// Camera report kind: flashing / out / removed / new.
+  reportType,
+
+  /// Route-watch departure days: list of weekday numbers
+  /// (1 = Monday .. 7 = Sunday) or day names.
+  weekdays,
+
+  /// Route-watch recheck lead time, one of 15/30/45/60 minutes.
+  leadMinutes,
 }
 
 class BrainFieldSpec {
@@ -495,6 +534,103 @@ const List<BrainActionSpec> kBrainActionSpecs = [
         'balanced/smartest. brain_gpu: off only (never on by '
         'voice — it wedged a phone).',
   ),
+  BrainActionSpec(
+    kind: BrainActionKind.checkConditions,
+    wire: 'check_conditions',
+    consequential: false,
+    fields: {
+      'focus': BrainFieldSpec(
+        BrainFieldType.conditionsFocus,
+        hint:
+            'conditions, weather, traffic, school_zone, or '
+            'camera_status; omit for everything',
+      ),
+      'route': BrainFieldSpec(
+        BrainFieldType.route,
+        hint: 'scope to this saved route\'s cameras',
+      ),
+      'camera': BrainFieldSpec(
+        BrainFieldType.camera,
+        hint: 'scope to this one camera',
+      ),
+    },
+    summary:
+        'Live conditions: weather, traffic, school zones, and '
+        'camera status, optionally for a saved route or camera.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.cameraStatus,
+    wire: 'camera_status',
+    consequential: false,
+    fields: {
+      'camera': BrainFieldSpec(BrainFieldType.camera),
+      'route': BrainFieldSpec(
+        BrainFieldType.route,
+        hint: 'status of this saved route\'s cameras',
+      ),
+    },
+    summary:
+        'Reported status of a camera (active, flashing, out of '
+        'service, removed, new), or of a saved route\'s cameras.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.reportCamera,
+    wire: 'report_camera',
+    consequential: true,
+    fields: {
+      'report_type': BrainFieldSpec(
+        BrainFieldType.reportType,
+        required: true,
+        hint: 'flashing, out, removed, or new',
+      ),
+      'camera': BrainFieldSpec(
+        BrainFieldType.camera,
+        hint: 'the real camera, for flashing/out/removed',
+      ),
+      'place': BrainFieldSpec(
+        BrainFieldType.place,
+        hint:
+            'intersection as the driver named it, for a new '
+            'camera; never coordinates',
+      ),
+    },
+    summary:
+        'Report a camera flashing, out of service, or removed, '
+        'or a new camera at a named intersection. Only the '
+        'public camera/intersection is sent, never location.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.watchRoute,
+    wire: 'watch_route',
+    consequential: true,
+    fields: {
+      'route': BrainFieldSpec(BrainFieldType.route, required: true),
+      'hour': BrainFieldSpec(
+        BrainFieldType.hour,
+        hint: 'departure hour, 24-hour; omit only if unstated',
+      ),
+      'minute': BrainFieldSpec(BrainFieldType.minute),
+      'weekdays': BrainFieldSpec(
+        BrainFieldType.weekdays,
+        hint: 'departure days, 1=Monday..7=Sunday; omit if unstated',
+      ),
+      'lead_minutes': BrainFieldSpec(
+        BrainFieldType.leadMinutes,
+        hint: 'recheck this many minutes before departure: 15/30/45/60',
+      ),
+    },
+    summary:
+        'Watch a saved route: recheck before the departure time '
+        'on those days and alert if risk spikes, HIGH cameras '
+        'increase, or conditions turn, with a safer-route offer.',
+  ),
+  BrainActionSpec(
+    kind: BrainActionKind.stopRouteWatch,
+    wire: 'stop_route_watch',
+    consequential: true,
+    fields: {'route': BrainFieldSpec(BrainFieldType.route, required: true)},
+    summary: 'Stop watching a saved route.',
+  ),
 ];
 
 /// Whitelisted settings the brain may configure, with allowed
@@ -599,6 +735,11 @@ class BrainAction {
     this.newRouteName,
     this.setting,
     this.settingValue,
+    this.conditionsFocus,
+    this.reportType,
+    this.reportPlace,
+    this.weekdays = const [],
+    this.leadMinutes,
   });
 
   final BrainActionKind kind;
@@ -653,6 +794,24 @@ class BrainAction {
   final String? setting;
   final String? settingValue;
 
+  /// Conditions topic (check_conditions): conditions / weather /
+  /// traffic / school_zone / camera_status.
+  final String? conditionsFocus;
+
+  /// Camera report kind (report_camera): flashing / out /
+  /// removed / new.
+  final String? reportType;
+
+  /// Intersection text for a new-camera report, as named.
+  final String? reportPlace;
+
+  /// Route-watch departure days (1 = Monday .. 7 = Sunday),
+  /// empty when the driver did not state days.
+  final List<int> weekdays;
+
+  /// Route-watch recheck lead minutes, when stated.
+  final int? leadMinutes;
+
   bool get isDeparture =>
       kind == BrainActionKind.planDeparture ||
       kind == BrainActionKind.setDepartureAlert;
@@ -682,6 +841,11 @@ class BrainAction {
     if (newRouteName != null) 'new_name': newRouteName,
     if (setting != null) 'setting': setting,
     if (settingValue != null) 'value': settingValue,
+    if (conditionsFocus != null) 'focus': conditionsFocus,
+    if (reportType != null) 'report_type': reportType,
+    if (reportPlace != null) 'place': reportPlace,
+    if (weekdays.isNotEmpty) 'weekdays': weekdays,
+    if (leadMinutes != null) 'lead_minutes': leadMinutes,
   };
 
   /// Deterministic spoken description for the plan readback and
@@ -734,7 +898,62 @@ class BrainAction {
       BrainActionKind.setSetting =>
         'set ${brainSettingLabel(setting ?? 'setting')} to '
             '${settingValue ?? ''}',
+      BrainActionKind.checkConditions => switch (conditionsFocus) {
+        'weather' => 'check the weather${_scopeLabel()}',
+        'traffic' => 'check traffic${_scopeLabel()}',
+        'school_zone' => 'check school zones${_scopeLabel()}',
+        'camera_status' => 'check camera status${_scopeLabel()}',
+        _ => 'check live conditions${_scopeLabel()}',
+      },
+      BrainActionKind.cameraStatus =>
+        routeName != null
+            ? 'check the camera status on your $routeName route'
+            : 'check whether $cam is working',
+      BrainActionKind.reportCamera => switch (reportType) {
+        'flashing' => 'report $cam as flashing',
+        'out' => 'report $cam as out of service',
+        'removed' => 'report $cam as removed',
+        'new' =>
+          'report a new camera at ${reportPlace ?? cameraName ?? 'that intersection'}',
+        _ => 'report a camera',
+      },
+      BrainActionKind.watchRoute =>
+        'watch your ${routeName ?? 'saved'} route, leaving '
+            '${spokenTime(hour ?? 7, minute ?? 0)} on '
+            '${_weekdaysLabel()}, and warn you '
+            '${leadMinutes ?? 30} minutes before if it gets riskier',
+      BrainActionKind.stopRouteWatch =>
+        'stop watching your ${routeName ?? 'saved'} route',
     };
+  }
+
+  String _scopeLabel() {
+    if (routeName != null) return ' on your $routeName route';
+    if (cameraName != null) return ' at $cameraName';
+    return '';
+  }
+
+  String _weekdaysLabel() {
+    if (weekdays.isEmpty) return 'weekdays';
+    const names = [
+      'Mondays',
+      'Tuesdays',
+      'Wednesdays',
+      'Thursdays',
+      'Fridays',
+      'Saturdays',
+      'Sundays',
+    ];
+    if (weekdays.length == 7) return 'every day';
+    if (weekdays.length == 5 &&
+        weekdays.toSet().containsAll(const {1, 2, 3, 4, 5})) {
+      return 'weekdays';
+    }
+    if (weekdays.length == 2 && weekdays.toSet().containsAll(const {6, 7})) {
+      return 'weekends';
+    }
+    final sorted = [...weekdays]..sort();
+    return sorted.map((d) => names[d - 1]).join(', ');
   }
 
   String _arriveByLabel() => arriveByHour == null
@@ -975,6 +1194,11 @@ BrainValidation validateBrainPlan(
   String? newRouteName;
   String? setting;
   String? settingValue;
+  String? conditionsFocus;
+  String? reportType;
+  String? reportPlace;
+  var weekdays = const <int>[];
+  int? leadMinutes;
 
   for (final entry in spec.fields.entries) {
     final field = entry.key;
@@ -1190,6 +1414,8 @@ BrainValidation validateBrainPlan(
         }
         if (field == 'origin_place') {
           originPlace = place;
+        } else if (field == 'place') {
+          reportPlace = place;
         } else {
           destinationPlace = place;
         }
@@ -1261,6 +1487,69 @@ BrainValidation validateBrainPlan(
           );
         }
         driveMinutes = d;
+      case BrainFieldType.conditionsFocus:
+        final focus = value.toString().trim().toLowerCase().replaceAll(
+          RegExp(r'[\s-]+'),
+          '_',
+        );
+        if (!const {
+          'conditions',
+          'weather',
+          'traffic',
+          'school_zone',
+          'camera_status',
+        }.contains(focus)) {
+          return (
+            null,
+            drop(
+              label,
+              'focus must be conditions, weather, traffic, '
+              'school_zone, or camera_status',
+            ),
+          );
+        }
+        conditionsFocus = focus;
+      case BrainFieldType.reportType:
+        final type = value.toString().trim().toLowerCase().replaceAll(
+          RegExp(r'[\s-]+'),
+          '_',
+        );
+        final normalized = switch (type) {
+          'flashing' || 'flash' => 'flashing',
+          'out' || 'out_of_service' || 'down' || 'broken' || 'dark' => 'out',
+          'removed' || 'gone' || 'missing' => 'removed',
+          'new' || 'new_camera' => 'new',
+          _ => null,
+        };
+        if (normalized == null) {
+          return (
+            null,
+            drop(label, 'report_type must be flashing, out, removed, or new'),
+          );
+        }
+        reportType = normalized;
+      case BrainFieldType.weekdays:
+        final parsed = _parseWeekdays(value);
+        if (parsed == null) {
+          return (
+            null,
+            drop(
+              label,
+              'weekdays must be a list of day numbers 1-7 '
+              '(1=Monday) or day names',
+            ),
+          );
+        }
+        weekdays = parsed;
+      case BrainFieldType.leadMinutes:
+        final lead = _asInt(value);
+        if (lead == null || !const [15, 30, 45, 60].contains(lead)) {
+          return (
+            null,
+            drop(label, 'lead_minutes must be one of 15, 30, 45, 60'),
+          );
+        }
+        leadMinutes = lead;
     }
   }
 
@@ -1338,6 +1627,38 @@ BrainValidation validateBrainPlan(
   if (arriveByMinute != null && arriveByHour == null) {
     return (null, drop(label, '"arrive_by_minute" without "arrive_by_hour"'));
   }
+  // Conditions scope: a route or a camera, never both (the spoken
+  // answer names one scope; two would be ambiguous).
+  if ((spec.kind == BrainActionKind.checkConditions ||
+          spec.kind == BrainActionKind.cameraStatus) &&
+      routeName != null &&
+      cameraId != null) {
+    return (null, drop(label, 'name a route or a camera, not both'));
+  }
+  // Camera reports must point at something real: an existing
+  // camera for flashing/out/removed, a named intersection (or a
+  // real camera) for a new one. A report about nowhere is dropped,
+  // never sent.
+  if (spec.kind == BrainActionKind.reportCamera) {
+    if (reportType == 'new') {
+      if (cameraId == null && reportPlace == null) {
+        return (
+          null,
+          drop(label, 'a new-camera report needs the intersection name'),
+        );
+      }
+    } else if (cameraId == null) {
+      return (
+        null,
+        drop(label, 'a $reportType report needs a real camera name'),
+      );
+    }
+  }
+  if (spec.kind == BrainActionKind.watchRoute &&
+      minute != null &&
+      hour == null) {
+    return (null, drop(label, '"minute" without a departure "hour"'));
+  }
 
   return (
     BrainAction(
@@ -1362,9 +1683,57 @@ BrainValidation validateBrainPlan(
       newRouteName: newRouteName,
       setting: setting,
       settingValue: settingValue,
+      conditionsFocus: conditionsFocus,
+      reportType: reportType,
+      reportPlace: reportPlace,
+      weekdays: weekdays,
+      leadMinutes: leadMinutes,
     ),
     null,
   );
+}
+
+/// Weekday list from the brain/direct parser: ints 1-7, day names
+/// ('monday', 'mon'), or the group words weekdays/weekends/daily.
+/// Null when anything is unrecognized or the list is empty.
+List<int>? _parseWeekdays(dynamic value) {
+  if (value is String) {
+    return switch (value.trim().toLowerCase()) {
+      'weekdays' || 'weekday' => const [1, 2, 3, 4, 5],
+      'weekends' || 'weekend' => const [6, 7],
+      'daily' || 'every_day' || 'every day' => const [1, 2, 3, 4, 5, 6, 7],
+      _ => null,
+    };
+  }
+  if (value is! List || value.isEmpty || value.length > 7) return null;
+  const names = {
+    'monday': 1,
+    'mon': 1,
+    'tuesday': 2,
+    'tue': 2,
+    'tues': 2,
+    'wednesday': 3,
+    'wed': 3,
+    'thursday': 4,
+    'thu': 4,
+    'thur': 4,
+    'thurs': 4,
+    'friday': 5,
+    'fri': 5,
+    'saturday': 6,
+    'sat': 6,
+    'sunday': 7,
+    'sun': 7,
+  };
+  final days = <int>{};
+  for (final entry in value) {
+    final day = entry is num
+        ? (entry == entry.roundToDouble() ? entry.toInt() : null)
+        : names[entry.toString().trim().toLowerCase()];
+    if (day == null || day < 1 || day > 7) return null;
+    days.add(day);
+  }
+  return days.toList()..sort();
 }
 
 /// Integral JSON numbers only: 7 and 7.0 pass, 7.5 and "7" do not.
@@ -1523,4 +1892,8 @@ String _fieldTypeLabel(BrainFieldType type) => switch (type) {
   BrainFieldType.newRouteName => 'short plain route name',
   BrainFieldType.setting => 'whitelisted setting name',
   BrainFieldType.settingValue => 'allowed value for that setting',
+  BrainFieldType.conditionsFocus => 'conditions topic',
+  BrainFieldType.reportType => 'flashing/out/removed/new',
+  BrainFieldType.weekdays => 'list of weekday numbers 1-7',
+  BrainFieldType.leadMinutes => 'integer minutes',
 };

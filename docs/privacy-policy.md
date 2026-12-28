@@ -1,6 +1,6 @@
 # Redunator Privacy Policy
 
-**Effective date:** December 27, 2026
+**Effective date:** December 28, 2026
 **Contact:** use the in-app feedback form (Settings → Feedback) or
 open an issue at https://github.com/Mightiest-G/redunator/issues —
 Redunator deliberately publishes no personal email address. For a
@@ -42,6 +42,10 @@ the effective date above will change.
 - **"I got a ticket" reports** contain only the camera, the date
   and time, and the ticket type. Nothing that identifies you or
   your phone is sent or stored with a report.
+- **Camera-status reports** (a camera is flashing, out, new, or
+  removed) contain only the camera, the report type, and the time
+  you saw it — the same rule, and they are only ever shown back as
+  counts once at least three reports agree.
 - Data is **never sold** and never shared for advertising.
 
 ## No accounts: the device ID and token
@@ -218,6 +222,21 @@ the trade-off that keeps it anonymous. To stop spam, the server
 counts reports per internet address for one hour in memory only;
 that address is never stored with the report.
 
+## Camera-status reports
+
+If you report a camera as flashing, out, new, or removed, exactly
+three things are sent and stored: **which camera, the report type,
+and the time you saw it**. No identity, device ID, location, note,
+or submission time is stored, and the server rejects any extra
+field. Reports are moderated by agreement: a camera and report
+type are only shown — as a count, never as individual reports —
+once at least three reports in seven days say the same thing.
+Below that, nothing about the report is published. The same
+in-memory spam counter as ticket reports applies, and that address
+is never stored with the report. Because a report carries no
+identity, there is no way to look up or delete "your" report
+afterwards.
+
 ## What the server stores
 
 Under your random device ID, only if you use the features:
@@ -229,7 +248,8 @@ Under your random device ID, only if you use the features:
 - feedback you send (text, optional rating/category),
 - app settings you sync.
 
-Ticket reports are stored separately with no device ID (above).
+Ticket reports and camera-status reports are stored separately
+with no device ID (above).
 Saved intersections, saved routes (name and camera intersections),
 and most settings live on your phone, not on the server.
 

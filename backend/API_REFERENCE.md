@@ -1,4 +1,4 @@
-# Redunator backend — API reference (2026-11-18)
+# Redunator backend — API reference (2026-12-28)
 
 Backend-owned contract for the Flutter app. The app-side copy is
 `app/API_REFERENCE.md` (owned by the app lane — mirror auth changes
@@ -174,6 +174,60 @@ the other public endpoints).
   local hour as reported. Optional filters `camera_id`,
   `ticket_type`, `since`, `until` (ISO-8601, combine with AND).
 
+### Live conditions / camera status / camera reports (added 2026-12-28)
+
+Audit-only context; nothing changes risk serving and every
+response carries `adjustment_applied: false`. Full design:
+`docs/live-conditions.md`. All five paths are open while the
+enforcement flag is off and token-required once it flips.
+
+- `GET /live/conditions` — bundle near a point: `lat`+`lon`
+  together (or neither = Loop), `radius_m` 100–20000 (default
+  2000), `at` ISO-8601 with offset (default now, ≤+24 h; drives
+  school-zone/events/closures, weather/traffic/CTA describe fetch
+  time). Sections: `weather` (Open-Meteo, stale values dropped),
+  `traffic` (TomTom flow + incidents + `construction` =
+  road_works, only when `TOMTOM_API_KEY` is set, else
+  `status: not_configured`), `events`, `closures` (CDOT permits),
+  `cta_alerts`, `school_zone` (CDOT hours × CPS calendar +
+  nearby speed cameras), `cameras_nearby`, `camera_reports`
+  (approved aggregates). Each section carries source/fetched_at/
+  stale (weekly files stale after 8 days).
+- `GET /live/cameras/status` — portal camera feed diff
+  (thvf-6diy + 4i42-qv3h): counts, `changes`
+  new/removed/moved/changed, paginated `cameras` with
+  presence-derived `status` (`listed`/`new`/`moved`/`removed`/
+  `recent_go_live_warning_proxy`; filters `camera_type`, `status`,
+  `limit` 1–1000, `offset`). Stale snapshot (>8 days) or
+  `refresh=true` re-fetches the portal and diffs in memory, at
+  most once per `REDUNATOR_CAMERA_REFRESH_MIN_INTERVAL_S`
+  (default 3600); failure keeps the last snapshot, labelled stale
+  with `refresh.error`. Never writes the data files.
+- `POST /live/cameras/reports` → 201. Body allowlist-only:
+  `{"camera_id": "CHI230", "report_type":
+  "flashing"|"out"|"new"|"removed", "observed_at":
+  "2026-12-28T14:30:00-06:00"}` (offset required, ≤7 days old).
+  Extra field → 400. No identity/device/IP/submission-time stored;
+  per-IP throttle `REDUNATOR_CAMERA_REPORTS_PER_HOUR` (default
+  10, memory-only) → 429. Same camera+type+minute → 200
+  `deduped: true`. Response carries `moderation_status`
+  (`pending` until the cell reaches 3 deduped reports in 7 days,
+  then `approved`), `cell_report_count`, `known_camera`.
+- `GET /live/cameras/reports` (alias `.../reports/aggregate`) →
+  approved aggregates only: `{threshold: 3, approved:
+  [{camera_id, report_type, count, first/last_observed_at_utc,
+  moderation_status}], approved_cell_count,
+  suppressed_pending_cells, window_hours}`. Filters `camera_id`,
+  `report_type`, `window_hours` 1–720 (default 168). Pending
+  cells are suppressed entirely; individual reports are never
+  returned. "Distinct" = distinct observed minutes after dedupe,
+  not proven distinct people (no identity stored).
+- `GET /live/hourly_validation/prep` → hourly-validation readiness
+  report over the existing artifacts (holdout, variant deviances,
+  DO NOT SHIP verdict, ground-truth status, label schema, design,
+  next steps). Report only: `serving.flip_performed: false`,
+  `adjustment_applied: false`.
+
 ## CORS
 
 Default allow-list is empty (deny): the API serves a native app
@@ -199,6 +253,9 @@ before relying on it.
 | `REDUNATOR_JWT_SECRET` | (unset → auth fails closed) | HS256 secret for device JWTs. Required for the user endpoints. |
 | `REDUNATOR_AUTH_ENFORCEMENT` | (unset = off) | Truthy (`1`/`true`/`yes`/`on`) → public data endpoints also require a valid device token. See `docs/auth-rollout.md`. |
 | `REDUNATOR_TICKET_FEEDBACK_PER_HOUR` | `10` | Per-IP hourly throttle for `POST /ticket_feedback` (in-memory; IPs never persisted). |
+| `REDUNATOR_CAMERA_REPORTS_PER_HOUR` | `10` | Per-IP hourly throttle for `POST /live/cameras/reports` (in-memory; IPs never persisted). |
+| `REDUNATOR_CAMERA_REFRESH_MIN_INTERVAL_S` | `3600` | Minimum seconds between portal re-fetches in `GET /live/cameras/status`. |
+| `REDUNATOR_CAMERA_AUTO_REFRESH` | `1` | `0` disables the stale-snapshot auto-refresh (explicit `refresh=true` still works). |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | (unset → verify returns `valid: null`) | Filesystem path to a Google Play service-account JSON file. |
 | `DATABASE_URL` | (unset → SQLite) | `postgresql://…` switches the user store to Postgres. |
 | `REDUNATOR_DB_PATH` | `<root>/data/redunator.db` | SQLite file for the user store. |
@@ -207,4 +264,4 @@ before relying on it.
 | `REDUNATOR_HOST` / `REDUNATOR_PORT` | `127.0.0.1` / `8000` | Bind host/port. |
 | `REDUNATOR_MAX_NEAREST_M` | `2000` | Max distance for lat/lon → nearest camera. |
 | `GITHUB_TOKEN` | (unset) | Read-only GitHub token for `GET /app/latest`. |
-| `TOMTOM_API_KEY` / `HERE_API_KEY` / `CTA_BUS_API_KEY` | (unset) | Key-gated live providers for `/live/risk`. |
+| `TOMTOM_API_KEY` / `HERE_API_KEY` / `CTA_BUS_API_KEY` | (unset) | Key-gated live providers for `/live/risk`; `TOMTOM_API_KEY` also gates traffic/incidents/construction in `/live/conditions`. |

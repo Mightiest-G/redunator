@@ -664,6 +664,35 @@ bool isExplicitBrainRequest(List<String> tokens) {
     ['change', 'the', 'theme'],
     ['dark', 'mode'],
     ['light', 'mode'],
+    // Live conditions / camera status / camera reports / route
+    // watch. Verb/topic-led so canonical phrases stay
+    // deterministic: "report a ticket" is NOT here (it keeps its
+    // instant screen-open below), and bare intersections still
+    // answer risk directly.
+    ['conditions'],
+    ['weather'],
+    ['traffic'],
+    ['school', 'zone'],
+    ['school', 'zones'],
+    ['camera', 'status'],
+    ['report', 'a', 'camera'],
+    ['report', 'the', 'camera'],
+    ['report', 'a', 'new', 'camera'],
+    ['new', 'camera'],
+    ['camera', 'is'],
+    ['how', 'is', 'the', 'weather'],
+    ['how', 'is', 'the', 'traffic'],
+    ['how', 'are', 'conditions'],
+    ['what', 'are', 'conditions'],
+    ['are', 'school', 'zones'],
+    ['is', 'the', 'camera'],
+    ['any', 'traffic'],
+    ['any', 'school', 'zones'],
+    ['check', 'conditions'],
+    ['check', 'traffic'],
+    ['check', 'weather'],
+    ['check', 'camera', 'status'],
+    ['stop', 'watching', 'my'],
   ];
   if (leadIns.any(startsWith)) return true;
   // "can you save...", "could you watch...", "I want you to
@@ -722,13 +751,31 @@ bool isExplicitBrainRequest(List<String> tokens) {
       containsPhrase(['going', 'to']) ||
       containsPhrase(['dark', 'mode']) ||
       containsPhrase(['offline', 'map']) ||
-      containsPhrase(['google', 'map']);
+      containsPhrase(['google', 'map']) ||
+      // Conditions/report forms mid-sentence: "how bad is
+      // traffic on my route", "is there a new camera at ...",
+      // "the camera at ... is flashing" (report, not risk).
+      containsPhrase(['conditions', 'on']) ||
+      containsPhrase(['traffic', 'on']) ||
+      containsPhrase(['weather', 'on']) ||
+      containsPhrase(['school', 'zone']) ||
+      containsPhrase(['school', 'zones']) ||
+      containsPhrase(['camera', 'status']) ||
+      containsPhrase(['new', 'camera']) ||
+      containsPhrase(['camera', 'is', 'flashing']) ||
+      containsPhrase(['camera', 'is', 'out']) ||
+      containsPhrase(['is', 'flashing']) ||
+      containsPhrase(['is', 'out', 'of', 'service']);
 }
 
 /// Spoken guidance for an unrecognized command. Short, driving-safe.
 const String kVoiceHelpText =
     'You can say: nearest camera. Risk at State and 79th. '
     'Safest time to leave. Read my digest. Report a ticket. '
+    'Conditions. Traffic on my route. Are school zones active. '
+    'Camera status at State and 79th. '
+    'Report the camera at State and 79th is flashing. '
+    'Watch my route at 7 on weekdays. '
     'Undo that. Repeat that. Or stop. '
     'With the brain set up, you can also ask me to plan, '
     'like: plan my morning, get me to State and 79th by 9, '

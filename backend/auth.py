@@ -81,6 +81,11 @@ ENFORCED_PATHS = frozenset({
     "/intersections",
     "/violation_trends",
     "/live/risk",
+    "/live/conditions",
+    "/live/cameras/status",
+    "/live/cameras/reports",
+    "/live/cameras/reports/aggregate",
+    "/live/hourly_validation/prep",
     "/ticket_feedback",
     "/ticket_feedback/aggregate",
 })

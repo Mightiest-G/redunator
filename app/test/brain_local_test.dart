@@ -363,9 +363,11 @@ void main() {
       expect(proposal.needsConfirmation, isTrue);
       expect(proposal.readback(), contains('Say yes'));
       // Compact local prompt (2026-12-17 speed fix): same
-      // vocabulary, compressed for CPU prefill.
+      // vocabulary, compressed for CPU prefill. Bound raised
+      // 2026-12-28 for the conditions/camera-report/route-watch
+      // actions (five more compact vocabulary lines).
       expect(engine.lastSystemPrompt, contains('save_camera('));
-      expect(engine.lastSystemPrompt!.length, lessThan(2400));
+      expect(engine.lastSystemPrompt!.length, lessThan(2650));
       expect(
         engine.lastSystemPrompt!.length,
         lessThan(brainSystemPrompt().length ~/ 2),
