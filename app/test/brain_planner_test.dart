@@ -886,10 +886,12 @@ class _FakeHost implements BrainHost {
   Future<RouteResult> routeBetween(LatLngPoint from, LatLngPoint to) =>
       throw StateError('no routing in fake');
   @override
+  Future<List<RouteResult>> routesBetween(LatLngPoint from, LatLngPoint to) =>
+      throw StateError('no routing in fake');
+  @override
   Map<String, String> settingsSnapshot() => const {};
   @override
   Future<String?> applySetting(String setting, String value) async => null;
-
 }
 
 class _FakeData implements VoiceDataSource {

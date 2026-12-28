@@ -283,6 +283,49 @@ void main() {
     });
   });
 
+  group('safer route phrases', () {
+    test('destination forms parse to save preview', () {
+      for (final phrase in [
+        'safer route to Chicago Heights',
+        'is there a safer root to Chicago Heights',
+        'find a safer route to Chicago Heights',
+        'recommend a safer route for Chicago Heights',
+      ]) {
+        final r = parseDirectBrainCommand(phrase);
+        expect(r!.single['action'], 'save_route', reason: phrase);
+        expect(
+          r.single['destination_place'],
+          'Chicago Heights',
+          reason: phrase,
+        );
+      }
+    });
+    test('saved-name and bare forms parse to check', () {
+      expect(
+        parseDirectBrainCommand(
+          'safer route for my West Pullman route',
+          savedRouteNames: ['West Pullman', 'Chicago Heights'],
+        )!.single,
+        {'action': 'check_route', 'route': 'West Pullman'},
+      );
+      expect(
+        parseDirectBrainCommand(
+          'any safer root',
+          savedRouteNames: ['West Pullman'],
+        )!.single['route'],
+        'West Pullman',
+      );
+      // Several saved + bare: choice list, never a guess.
+      expect(
+        parseDirectRouteChoice(
+          'is there a safer route',
+          savedRouteNames: ['West Pullman', 'Chicago Heights'],
+        )!.options,
+        ['West Pullman', 'Chicago Heights'],
+      );
+    });
+  });
+
   group('bait and fallthrough', () {
     test('forbidden refuses without the model', () {
       for (final s in [

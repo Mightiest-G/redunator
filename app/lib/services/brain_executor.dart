@@ -92,6 +92,11 @@ abstract class BrainHost {
   /// destination — raw GPS is never sent.
   Future<RouteResult> routeBetween(LatLngPoint from, LatLngPoint to);
 
+  /// Safer-route suggestions: fastest route plus alternatives
+  /// (OSRM alternatives / Google alternatives=true). Same
+  /// snapped public points; raw GPS never sent.
+  Future<List<RouteResult>> routesBetween(LatLngPoint from, LatLngPoint to);
+
   /// Settings on the driver's behalf: current whitelisted
   /// values (for undo), and apply one validated setting with
   /// its real side effects (reschedule, wake service, map).
@@ -116,6 +121,8 @@ class RoutePreview {
     required this.destination,
     required this.route,
     required this.cameras,
+    this.safer,
+    this.saferNote,
   });
 
   final String name;
@@ -128,6 +135,24 @@ class RoutePreview {
   /// Cameras crossed, in driving order.
   final List<Intersection> cameras;
 
+  /// Materially safer alternative preview, when one exists.
+  /// Offered, never silently swapped: the driver picks
+  /// safer or original by voice or tap before anything saves.
+  final RoutePreview? safer;
+
+  /// Why no safer route is offered ("no materially safer
+  /// route", offline snapshot note), spoken plainly.
+  final String? saferNote;
+
+  RouteRiskOption get riskOption => RouteRiskOption(
+    route: route,
+    cameras: cameras,
+    highCount: cameras
+        .where((c) => c.typicalWeekdayBand.toUpperCase() == 'HIGH')
+        .length,
+    totalScore: cameras.fold(0.0, (sum, c) => sum + c.typicalWeekdayScore),
+  );
+
   String spoken() {
     final miles = route.distanceM / 1609.34;
     final minutes = (route.durationS / 60).round();
@@ -137,7 +162,7 @@ class RoutePreview {
         'about $minutes minutes. ';
     if (cameras.isEmpty) {
       return '${head}It crosses no camera intersections I know of. '
-          'Say yes to save it as $name, or no to cancel.';
+          '${saferNote ?? ''} Say yes to save it as $name, or no to cancel.';
     }
     final listed = cameras
         .take(8)
@@ -152,10 +177,17 @@ class RoutePreview {
     final high = cameras
         .where((c) => c.typicalWeekdayBand.toUpperCase() == 'HIGH')
         .length;
-    return '$head It crosses ${cameras.length} camera '
+    final base =
+        '$head It crosses ${cameras.length} camera '
         'intersection${cameras.length == 1 ? '' : 's'}'
         '${high == 0 ? '' : ', $high usually high risk'}: '
-        '$listed$more. Typical risk shown. '
+        '$listed$more. Typical risk shown.';
+    if (safer != null) {
+      return '$base ${saferRouteComparison(riskOption, safer!.riskOption)} '
+          'Say safer to save the safer route as $name, original to '
+          'save this one, or no to cancel. Or tap your choice.';
+    }
+    return '$base ${saferNote ?? ''} '
         'Say yes to save this route as $name, or no to cancel.';
   }
 
@@ -182,6 +214,16 @@ class RoutePreview {
     ],
     createdAtIso: now.toIso8601String(),
   );
+}
+
+/// Check-route preview: spoken risk answer plus, when a
+/// materially safer alternative exists, the safer preview
+/// awaiting the driver's safer/original choice.
+class RouteCheckPreview {
+  const RouteCheckPreview({required this.spoken, this.safer, this.savedRoute});
+  final String spoken;
+  final RoutePreview? safer;
+  final SavedRoute? savedRoute;
 }
 
 /// One executed action in the persisted log.
@@ -342,6 +384,8 @@ class BrainExecutor {
     List<BrainAction> actions, {
     Map<int, DeparturePlan> departurePlans = const {},
     Map<int, RoutePreview> routePreviews = const {},
+    Map<int, RouteCheckPreview> routeCheckPreviews = const {},
+    bool useSaferRoute = false,
   }) async {
     final spoken = <String>[];
     for (var i = 0; i < actions.length; i++) {
@@ -351,8 +395,12 @@ class BrainExecutor {
           action,
           departurePlan: departurePlans[i],
           planAlreadySpoken:
-              departurePlans.containsKey(i) || routePreviews.containsKey(i),
+              departurePlans.containsKey(i) ||
+              routePreviews.containsKey(i) ||
+              routeCheckPreviews.containsKey(i),
           routePreview: routePreviews[i],
+          routeCheckPreview: routeCheckPreviews[i],
+          useSaferRoute: useSaferRoute,
         );
         await log.append(
           BrainLogEntry(
@@ -385,6 +433,8 @@ class BrainExecutor {
     DeparturePlan? departurePlan,
     bool planAlreadySpoken = false,
     RoutePreview? routePreview,
+    RouteCheckPreview? routeCheckPreview,
+    bool useSaferRoute = false,
   }) async {
     switch (action.kind) {
       case BrainActionKind.setDigestTime:
@@ -575,7 +625,10 @@ class BrainExecutor {
           undo: {'op': 'cancel_alert', 'notification_id': id},
         );
       case BrainActionKind.saveRoute:
-        final preview = routePreview ?? await computeRoutePreviewFor(action);
+        var preview = routePreview ?? await computeRoutePreviewFor(action);
+        if (useSaferRoute && preview.safer != null) {
+          preview = preview.safer!;
+        }
         final saved = await host.addSavedRoute(preview.toSavedRoute(_now()));
         return BrainExecution(
           spoken:
@@ -588,8 +641,30 @@ class BrainExecutor {
           undo: {'op': 'remove_saved_route', 'route_id': saved.id},
         );
       case BrainActionKind.checkRoute:
+        final check = routeCheckPreview ?? await computeRouteCheckFor(action);
+        if (useSaferRoute && check.safer != null && check.savedRoute != null) {
+          final old = check.savedRoute!;
+          final saved = await host.addSavedRoute(
+            check.safer!.toSavedRoute(_now()),
+          );
+          await host.removeSavedRoute(old.id);
+          return BrainExecution(
+            spoken:
+                'Saved the safer route as ${saved.name} with '
+                '${saved.cameras.length} camera intersection'
+                '${saved.cameras.length == 1 ? '' : 's'}, replacing '
+                'your original. Say undo that to bring the original back.',
+            undo: {
+              'op': 'replace_saved_route',
+              'remove_id': saved.id,
+              'route': old.toJson(),
+            },
+          );
+        }
         return BrainExecution(
-          spoken: await _checkRoute(action),
+          spoken: check.safer != null
+              ? '${check.spoken} Keeping your original route.'
+              : check.spoken,
           undoUnavailableReason: 'that was a read-only answer',
         );
       case BrainActionKind.renameRoute:
@@ -714,21 +789,38 @@ class BrainExecutor {
         point: LatLngPoint(nearest.latitude!, nearest.longitude!),
       );
     }
-    final route = await host.routeBetween(origin.point, destination.point);
-    final crossed = camerasAlongRoute(
-      route,
-      cameras,
-    ).map((e) => e.camera).toList();
+    final routes = await host.routesBetween(origin.point, destination.point);
+    final route = routes.first;
     final name = action.routeName ?? _defaultRouteName(destination.label);
-    return RoutePreview(
+    RoutePreview previewFor(
+      RouteResult r, {
+      RoutePreview? safer,
+      String? note,
+    }) => RoutePreview(
       name: name,
       originLabel: origin.label,
       destinationLabel: destination.label,
       origin: origin.point,
       destination: destination.point,
-      route: route,
-      cameras: crossed,
+      route: r,
+      cameras: camerasAlongRoute(r, cameras).map((e) => e.camera).toList(),
+      safer: safer,
+      saferNote: note,
     );
+    final original = previewFor(route);
+    final saferOption = recommendSaferRoute(original.riskOption, [
+      for (final alt in routes.skip(1)) scoreRouteOption(alt, cameras),
+    ]);
+    if (saferOption == null) {
+      return previewFor(
+        route,
+        note: routes.length > 1
+            ? 'I checked ${routes.length - 1} alternative'
+                  '${routes.length == 2 ? '' : 's'}; none is materially safer.'
+            : 'No alternative route was offered to compare.',
+      );
+    }
+    return previewFor(route, safer: previewFor(saferOption.route));
   }
 
   String _defaultRouteName(String destinationLabel) {
@@ -774,6 +866,95 @@ class BrainExecutor {
     }
     final result = await host.geocodePlace(place);
     return (label: result.label, point: LatLngPoint(result.lat, result.lng));
+  }
+
+  /// Check preview: spoken risk + materially safer
+  /// alternative (fetched live; offline keeps the snapshot
+  /// answer and says safer routes cannot be checked offline).
+  Future<RouteCheckPreview> computeRouteCheckFor(BrainAction action) async {
+    final route = _savedRouteByName(action.routeName);
+    if (route == null) {
+      return RouteCheckPreview(
+        spoken: 'There is no saved route called ${action.routeName}.',
+      );
+    }
+    final spoken = await _checkRoute(action);
+    try {
+      final cameras = await host.cameras();
+      final routes = await host.routesBetween(
+        LatLngPoint(route.originLat, route.originLng),
+        LatLngPoint(route.destinationLat, route.destinationLng),
+      );
+      // Original = the saved snapshot itself, so a previously
+      // saved safer route is not "improved" back to fastest.
+      final original = RouteRiskOption(
+        route: RouteResult(
+          points: const [],
+          distanceM: route.distanceM,
+          durationS: route.durationS,
+          source: route.source,
+        ),
+        cameras: [
+          for (final c in route.cameras)
+            cameras.firstWhere(
+              (cam) => cam.cameraId == c.cameraId,
+              orElse: () => Intersection(
+                cameraId: c.cameraId,
+                intersection: c.name,
+                latitude: null,
+                longitude: null,
+                typicalWeekdayPred: 0,
+                typicalWeekendPred: 0,
+                typicalWeekdayBand: c.band,
+                typicalWeekendBand: c.band,
+                typicalWeekdayScore: c.score,
+                typicalWeekendScore: c.score,
+                actualTestMean: null,
+                camMeanPreTest: null,
+              ),
+            ),
+        ],
+        highCount: route.cameras
+            .where((c) => c.band.toUpperCase() == 'HIGH')
+            .length,
+        totalScore: route.cameras.fold(0.0, (sum, c) => sum + c.score),
+      );
+      final saferOption = recommendSaferRoute(original, [
+        for (final alt in routes) scoreRouteOption(alt, cameras),
+      ]);
+      if (saferOption == null) {
+        return RouteCheckPreview(
+          spoken:
+              '$spoken I checked alternative routes; '
+              'none is materially safer.',
+          savedRoute: route,
+        );
+      }
+      final safer = RoutePreview(
+        name: route.name,
+        originLabel: route.originLabel,
+        destinationLabel: route.destinationLabel,
+        origin: LatLngPoint(route.originLat, route.originLng),
+        destination: LatLngPoint(route.destinationLat, route.destinationLng),
+        route: saferOption.route,
+        cameras: saferOption.cameras,
+      );
+      return RouteCheckPreview(
+        spoken:
+            '$spoken ${saferRouteComparison(original, saferOption)} '
+            'Say safer to save the safer route instead, original to '
+            'keep this one, or no to cancel. Or tap your choice.',
+        safer: safer,
+        savedRoute: route,
+      );
+    } catch (_) {
+      return RouteCheckPreview(
+        spoken:
+            '$spoken Offline snapshot shown; safer routes '
+            'cannot be checked until you are back online.',
+        savedRoute: route,
+      );
+    }
   }
 
   /// Saved-route risk from the stored intersections. Today's
@@ -1093,6 +1274,12 @@ class BrainExecutor {
       case 'remove_saved_route':
         await host.removeSavedRoute(undo['route_id'].toString());
         return 'Undone. Removed that saved route.';
+      case 'replace_saved_route':
+        await host.removeSavedRoute(undo['remove_id'].toString());
+        await host.restoreSavedRoute(
+          SavedRoute.fromJson((undo['route'] as Map).cast<String, dynamic>()),
+        );
+        return 'Undone. Your original route is back.';
       case 'restore_saved_route':
         final route = SavedRoute.fromJson(
           (undo['route'] as Map).cast<String, dynamic>(),

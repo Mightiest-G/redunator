@@ -3,6 +3,7 @@
 // to the earliest hour; cameras without hourly data are skipped.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:redunator/api/models.dart';
+import 'package:redunator/api/routing.dart';
 import 'package:redunator/services/route_risk.dart';
 
 Prediction _prediction(String cameraId, List<double> hourlyValues) =>
@@ -119,6 +120,63 @@ void main() {
         ),
         isNull,
       );
+    });
+  });
+
+  group('safer route recommendation', () {
+    RouteRiskOption opt({
+      required int high,
+      required double score,
+      required double minutes,
+      int cameras = 5,
+    }) => RouteRiskOption(
+      route: RouteResult(
+        points: const [],
+        distanceM: minutes * 800,
+        durationS: minutes * 60,
+        source: 'OSRM',
+      ),
+      cameras: List.filled(
+        cameras,
+        Intersection(
+          cameraId: 'x',
+          intersection: 'X',
+          latitude: null,
+          longitude: null,
+          typicalWeekdayPred: 0,
+          typicalWeekendPred: 0,
+          typicalWeekdayBand: 'HIGH',
+          typicalWeekendBand: 'HIGH',
+          typicalWeekdayScore: 0,
+          typicalWeekendScore: 0,
+          actualTestMean: null,
+          camMeanPreTest: null,
+        ),
+      ),
+      highCount: high,
+      totalScore: score,
+    );
+
+    test('fewer HIGH within detour bound wins; trivial drop does not', () {
+      final original = opt(high: 3, score: 2.4, minutes: 40);
+      final safer = opt(high: 1, score: 1.0, minutes: 46, cameras: 3);
+      final trivial = opt(high: 3, score: 2.2, minutes: 41);
+      expect(recommendSaferRoute(original, [trivial]), isNull);
+      expect(recommendSaferRoute(original, [trivial, safer]), safer);
+      expect(
+        saferRouteComparison(original, safer),
+        contains('2 fewer high-risk cameras'),
+      );
+      expect(
+        saferRouteComparison(original, safer),
+        contains('6 minutes longer'),
+      );
+    });
+
+    test('huge detour is not recommended', () {
+      final original = opt(high: 3, score: 2.4, minutes: 40);
+      final far = opt(high: 0, score: 0, minutes: 75, cameras: 0);
+      expect(recommendSaferRoute(original, [far]), isNull);
     });
   });
 }

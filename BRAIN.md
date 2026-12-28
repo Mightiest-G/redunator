@@ -489,6 +489,22 @@ show in the **Saved tab**; no other new UI is claimed here.
   A saved route (name, origin/destination labels, and its
   camera intersections snapshot) lives **on the phone** and is
   listed in the Saved tab.
+- **Safer-route suggestions** (Gabriel, 2026-12-28): save and
+  check both fetch alternatives (OSRM `alternatives` / Google
+  `alternatives=true`) and score cameras crossed, HIGH count,
+  and summed typical score on-phone. A recommendation needs a
+  material win — at least one fewer usually-HIGH camera, or a
+  0.7+ total-score drop with no extra HIGH — within a bounded
+  detour (<=20 extra minutes, <=50% longer; <=10 on short
+  routes). The comparison is spoken ("2 fewer high-risk
+  cameras, about 6 minutes longer"); the driver picks **safer
+  or original by voice or tap** — a bare yes re-prompts, no
+  silent swap, timeout saves/changes nothing. On check, safer
+  replaces the saved route (same name, undo restores the
+  original); original keeps it. Offline, check answers from
+  the snapshot and says safer routes cannot be checked until
+  back online. Direct phrases: "safer route/root to X",
+  "is there a safer route", "safer route for my X route".
 - **Check offline**: `check_route` is read-only and answers
   from the saved intersections snapshot — no geocoding, no
   routing, no network needed. The snapshot can go stale if

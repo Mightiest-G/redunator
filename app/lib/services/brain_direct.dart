@@ -211,6 +211,43 @@ Map<String, Object?>? _parseRoute(String text, List<String> saved) {
   // "root" is how the recognizer often hears "route"
   // (Gabriel, 2026-12-27) — every route form accepts both.
   const r = r'(?:route|root|routes|roots)';
+  // Safer-route asks (Gabriel, 2026-12-28): "safer route to
+  // X", "is there a safer root to X", "find a safer route
+  // for my West Pullman route". Destination form goes through
+  // save_route's preview (alternatives compared, safer vs
+  // original confirmed, declining saves nothing); saved-name
+  // form goes through check_route (safer offer replaces only
+  // on confirmation).
+  var safer = RegExp(
+    '^(?:please )?(?:is there |any |find |suggest |recommend |'
+    'show me |give me )?(?:a |the )?safer $r (?:to|for) (.+)\$',
+  ).firstMatch(text);
+  if (safer != null) {
+    final target = _cleanPlace(safer.group(1)!);
+    final savedName = target
+        .replaceAll(RegExp(r'^(?:my|the)\s+'), '')
+        .replaceAll(RegExp('\\s+$r\$'), '')
+        .trim();
+    final candidates = _routeCandidates(savedName, saved);
+    if (candidates.length == 1 &&
+        (saved.length == 1 ||
+            target.contains('route') ||
+            target.contains('root'))) {
+      return {'action': 'check_route', 'route': candidates.single};
+    }
+    return {'action': 'save_route', 'destination_place': _titleish(target)};
+  }
+  safer = RegExp('^(?:please )?(?:is there |any )?(?:a )?safer $r\$')
+      .firstMatch(text);
+  if (safer != null) {
+    if (saved.length == 1) {
+      return {'action': 'check_route', 'route': saved.single};
+    }
+    if (saved.isEmpty) {
+      return {'action': 'check_route', 'route': 'saved route'};
+    }
+    return null; // several saved: choice list via check intent below
+  }
   // Rename: "rename my X route to Y"
   var m = RegExp('^${r'^(?:please )?rename (?:my |the )?(.+?) '}$r to (.+)\$')
       .firstMatch(text);
@@ -349,6 +386,12 @@ String? _checkRouteIntent(String text) {
       r'(?:\s+(?:risk|status|cameras|looking|safe|clear|bad|okay|ok|'
       r'high risk|today|tonight|tomorrow|right now|now|please))*';
   final patterns = <RegExp>[
+    // safer route/root (bare or named) — choice list when ambiguous
+    RegExp('^(?:is there |any )?(?:a )?safer $r\$'),
+    RegExp(
+      '^(?:is there |any |find |suggest |recommend )?(?:a |the )?safer $r '
+      '(?:for )?(?:my |the )?(.+? )?$r\$',
+    ),
     // how are the cameras on my X route
     RegExp(
       r'^how (?:are|is) (?:the )?cameras on (?:my |the )?(.+? )?'
@@ -399,7 +442,7 @@ String? _checkRouteIntent(String text) {
   for (final pattern in patterns) {
     final m = pattern.firstMatch(t);
     if (m == null) continue;
-    var name = (m.group(1) ?? '').trim();
+    var name = (m.groupCount >= 1 ? m.group(1) ?? '' : '').trim();
     name = name.replaceAll(RegExp(r'^(?:my|the)\s+'), '');
     // Verbs mean this was a save/rename/remove, not a check.
     if (RegExp(r'^(?:save|plan|make|create|rename|remove|delete)\b')

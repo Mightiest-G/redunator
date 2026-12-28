@@ -371,7 +371,10 @@ class _FakeBrain extends BrainService {
   }
 
   @override
-  Future<List<String>> execute(BrainProposal proposal) async {
+  Future<List<String>> execute(
+    BrainProposal proposal, {
+    bool useSaferRoute = false,
+  }) async {
     executions++;
     return const ['Saved CICERO AND I55.'];
   }

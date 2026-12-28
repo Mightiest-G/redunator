@@ -172,8 +172,18 @@ class _Host implements BrainHost {
     return null;
   }
 
+  bool routesFail = false;
+  bool withSaferAlternative = false;
   @override
   Future<RouteResult> routeBetween(LatLngPoint from, LatLngPoint to) async =>
+      (await routesBetween(from, to)).first;
+  @override
+  Future<List<RouteResult>> routesBetween(
+    LatLngPoint from,
+    LatLngPoint to,
+  ) async {
+    if (routesFail) throw StateError('offline');
+    return [
       RouteResult(
         points: const [
           LatLngPoint(41.751, -87.624),
@@ -183,7 +193,22 @@ class _Host implements BrainHost {
         distanceM: 30000,
         durationS: 2400,
         source: 'OSRM',
-      );
+      ),
+      if (withSaferAlternative)
+        // Far west: crosses no known cameras, 6 minutes longer.
+        RouteResult(
+          points: const [
+            LatLngPoint(41.751, -87.80),
+            LatLngPoint(41.60, -87.80),
+            LatLngPoint(41.506, -87.635),
+          ],
+          distanceM: 34000,
+          durationS: 2760,
+          source: 'OSRM',
+          label: 'Alternative 1',
+        ),
+    ];
+  }
 }
 
 BrainValidationContext _ctx(List<String> routes) => BrainValidationContext(
@@ -256,6 +281,7 @@ void main() {
       expect(preview.name, 'Chicago Heights');
       expect(preview.cameras.map((c) => c.cameraId), ['1', '2']);
       expect(preview.spoken(), contains('STATE AND 79TH, high'));
+      expect(preview.spoken(), contains('No alternative route'));
       expect(preview.spoken(), contains('Say yes to save'));
       expect(host.routes, isEmpty);
 
@@ -284,10 +310,13 @@ void main() {
       ], _ctx(['Chicago Heights'])).actions.single;
       final online = await executor.executeOne(check);
       expect(online.spoken, contains('Today 1 is high risk'));
+      expect(online.spoken, contains('none is materially safer'));
       host.predictFails = true;
+      host.routesFail = true;
       final offline = await executor.executeOne(check);
       expect(offline.spoken, contains('Offline'));
       expect(offline.spoken, contains('STATE AND 79TH'));
+      expect(offline.spoken, contains('safer routes cannot be checked'));
     });
 
     test('rename and remove are undoable', () async {
@@ -315,6 +344,68 @@ void main() {
       expect(host.routes, isEmpty);
       await executor.undoLast();
       expect(host.routes.single.name, 'Chicago Heights');
+      expect(host.routes.single.cameras.length, 2);
+    });
+  });
+
+  group('safer route suggestions', () {
+    test('save preview offers safer; only chosen route saves', () async {
+      final host = _Host()..withSaferAlternative = true;
+      final executor = BrainExecutor(host: host);
+      final action = validateBrainPlan([
+        {'action': 'save_route', 'destination_place': 'Chicago Heights'},
+      ], _ctx([])).actions.single;
+      final preview = await executor.computeRoutePreviewFor(action);
+      expect(preview.safer, isNotNull);
+      expect(preview.spoken(), contains('Safer route exists'));
+      expect(preview.spoken(), contains('1 fewer high-risk camera'));
+      expect(preview.spoken(), contains('6 minutes longer'));
+      expect(preview.spoken(), contains('Say safer'));
+      expect(host.routes, isEmpty);
+      await executor.executePlan(
+        [action],
+        routePreviews: {0: preview},
+        useSaferRoute: true,
+      );
+      expect(host.routes.single.cameras, isEmpty);
+      expect(host.routes.single.durationS, 2760);
+    });
+
+    test('original choice saves original, no silent swap', () async {
+      final host = _Host()..withSaferAlternative = true;
+      final executor = BrainExecutor(host: host);
+      final action = validateBrainPlan([
+        {'action': 'save_route', 'destination_place': 'Chicago Heights'},
+      ], _ctx([])).actions.single;
+      final preview = await executor.computeRoutePreviewFor(action);
+      await executor.executePlan([action], routePreviews: {0: preview});
+      expect(host.routes.single.cameras.length, 2);
+    });
+
+    test('check offers safer; replace only on safer, undo restores', () async {
+      final host = _Host();
+      final executor = BrainExecutor(host: host);
+      final save = validateBrainPlan([
+        {'action': 'save_route', 'destination_place': 'Chicago Heights'},
+      ], _ctx([])).actions.single;
+      await executor.executePlan([save]);
+      host.withSaferAlternative = true;
+      final check = validateBrainPlan([
+        {'action': 'check_route', 'route': 'Chicago Heights'},
+      ], _ctx(['Chicago Heights'])).actions.single;
+      final preview = await executor.computeRouteCheckFor(check);
+      expect(preview.safer, isNotNull);
+      expect(preview.spoken, contains('Safer route exists'));
+      final kept = await executor.executeOne(check, routeCheckPreview: preview);
+      expect(kept.spoken, contains('Keeping your original route'));
+      expect(host.routes.single.cameras.length, 2);
+      await executor.executePlan(
+        [check],
+        routeCheckPreviews: {0: preview},
+        useSaferRoute: true,
+      );
+      expect(host.routes.single.cameras, isEmpty);
+      await executor.undoLast();
       expect(host.routes.single.cameras.length, 2);
     });
   });

@@ -280,6 +280,10 @@ class VoiceCommandService extends ChangeNotifier {
   /// Saved-route names awaiting a pick (routeChoice popup).
   List<String>? _pendingRouteChoices;
 
+  /// Pending plan offers a safer route: answer is safer /
+  /// original / cancel (voice or tap), never a bare yes.
+  bool _pendingSaferChoice = false;
+
   /// The pending yes/no decision, or null. Non-null is the
   /// single source of truth for "popup showing": main.dart
   /// renders it, and verbal yes/no, tap Yes/No, timeout, and
@@ -315,9 +319,11 @@ class VoiceCommandService extends ChangeNotifier {
     BrainProposal? plan,
     CameraMatch? match,
     List<String>? routeChoices,
+    bool saferChoice = false,
   }) {
     _confirmationTimer?.cancel();
     _confirmationTimer = null;
+    _pendingSaferChoice = saferChoice;
     _pendingBrainPlan = plan;
     _pendingMatch = match;
     _pendingRouteChoices = routeChoices;
@@ -344,8 +350,12 @@ class VoiceCommandService extends ChangeNotifier {
 
   /// Tap path for a route-choice button. Same single claim
   /// as verbal pick / timeout / stop: first answer wins.
-  Future<void> chooseRouteByTap(String routeName) =>
-      _resolveRouteChoice(routeName);
+  Future<void> chooseRouteByTap(String routeName) {
+    if (_pendingSaferChoice) {
+      return chooseSaferByTap(routeName.contains('safer'));
+    }
+    return _resolveRouteChoice(routeName);
+  }
 
   Future<bool> _resolveRouteChoice(String routeName) async {
     final choices = _pendingRouteChoices;
@@ -355,6 +365,7 @@ class VoiceCommandService extends ChangeNotifier {
     _confirmationTimer?.cancel();
     _confirmationTimer = null;
     _pendingRouteChoices = null;
+    _pendingSaferChoice = false;
     _pendingBrainPlan = null;
     _pendingMatch = null;
     _speechGeneration++;
@@ -366,6 +377,29 @@ class VoiceCommandService extends ChangeNotifier {
       await _speak(kVoiceUnknownText);
     } else {
       final proposal = await brainService.proposeCheckRoute(routeName);
+      if (proposal.needsConfirmation && !proposal.isEmpty) {
+        final readback = proposal.readback();
+        _beginConfirmation(
+          VoiceConfirmationRequest(
+            kind: VoiceConfirmationKind.brainPlan,
+            title: 'Safer route found',
+            body:
+                '$readback\n\nSay safer or original, or tap a button '
+                'below. No answer cancels — nothing is changed.',
+            yesLabel: 'Yes, do it',
+            noLabel: 'No, cancel',
+            timeout: confirmationTimeout,
+            options: const ['Save safer route', 'Keep original route'],
+          ),
+          plan: proposal,
+          saferChoice: true,
+        );
+        await _speak(readback);
+        if (_confirmationRequest != null && _pendingBrainPlan == proposal) {
+          await _listen(confirming: true);
+        }
+        return true;
+      }
       final readback = proposal.readback();
       if (readback.isNotEmpty) await _speak(readback);
       if (!proposal.isEmpty) await _executeBrainPlan(proposal);
@@ -380,7 +414,15 @@ class VoiceCommandService extends ChangeNotifier {
   /// arriving while a tap-No is mid-resolution — or the timer
   /// firing during either — finds nothing pending and does
   /// nothing. Returns false when there was nothing to resolve.
-  Future<bool> _resolveConfirmation(bool yes, {bool timedOut = false}) async {
+  /// Tap safer/original button. Same single claim as verbal.
+  Future<void> chooseSaferByTap(bool safer) =>
+      _resolveConfirmation(true, useSaferRoute: safer);
+
+  Future<bool> _resolveConfirmation(
+    bool yes, {
+    bool timedOut = false,
+    bool useSaferRoute = false,
+  }) async {
     if (_confirmationRequest == null) return false;
     _confirmationRequest = null;
     _confirmationTimer?.cancel();
@@ -391,6 +433,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingMatch = null;
     final choices = _pendingRouteChoices;
     _pendingRouteChoices = null;
+    _pendingSaferChoice = false;
     // A tap can land during the readback: cut the speech so the
     // result summary is not talked over. Verbal answers arrive
     // while listening, when nothing is speaking.
@@ -400,7 +443,7 @@ class VoiceCommandService extends ChangeNotifier {
     if (_phase == VoicePhase.speaking) await _tts.stop();
     if (yes) {
       if (plan != null) {
-        await _executeBrainPlan(plan);
+        await _executeBrainPlan(plan, useSaferRoute: useSaferRoute);
       } else if (match != null) {
         await _answerRisk(match);
       } else {
@@ -444,6 +487,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingBrainPlan = null;
     _pendingMatch = null;
     _pendingRouteChoices = null;
+    _pendingSaferChoice = false;
     _speechGeneration++;
     if (!_disposed) notifyListeners();
   }
@@ -726,6 +770,35 @@ class VoiceCommandService extends ChangeNotifier {
       }
       return;
     }
+    if (_confirmationRequest != null && _pendingSaferChoice) {
+      final heard = command.rawText.toLowerCase();
+      if (command.kind == VoiceCommandKind.confirmNo ||
+          RegExp(r'\b(cancel|never mind)\b').hasMatch(heard)) {
+        await _resolveConfirmation(false);
+        return;
+      }
+      if (command.kind != VoiceCommandKind.stop &&
+          command.kind != VoiceCommandKind.repeat) {
+        if (RegExp(r'\bsafer\b|\bsafe route\b|\bsafe root\b').hasMatch(heard)) {
+          await _resolveConfirmation(true, useSaferRoute: true);
+          return;
+        }
+        if (RegExp(r'\b(original|fastest|keep|this one)\b').hasMatch(heard)) {
+          await _resolveConfirmation(true, useSaferRoute: false);
+          return;
+        }
+        final readback = _lastSpoken;
+        await _speak(
+          'Say safer for the safer route, original to keep the '
+          'first route, or no to cancel. Or tap your choice.',
+        );
+        _lastSpoken = readback;
+        if (_confirmationRequest != null) {
+          await _listen(confirming: true);
+        }
+        return;
+      }
+    }
     if (_confirmationRequest != null &&
         command.kind != VoiceCommandKind.confirmYes &&
         command.kind != VoiceCommandKind.confirmNo &&
@@ -937,18 +1010,25 @@ class VoiceCommandService extends ChangeNotifier {
     // refusal, timeout, or barge-in. The popup goes up before
     // the readback so a tap can answer (or cancel) mid-speech.
     final readback = proposal.readback();
+    final safer = proposal.hasSaferChoice;
     _beginConfirmation(
       VoiceConfirmationRequest(
         kind: VoiceConfirmationKind.brainPlan,
-        title: 'Confirm: do this plan?',
-        body:
-            '$readback\n\nSay yes or no, or tap a button below. '
-            'No answer cancels — nothing is done.',
+        title: safer ? 'Safer route found' : 'Confirm: do this plan?',
+        body: safer
+            ? '$readback\n\nSay safer or original, or tap a button '
+                  'below. No answer cancels — nothing is saved or changed.'
+            : '$readback\n\nSay yes or no, or tap a button below. '
+                  'No answer cancels — nothing is done.',
         yesLabel: 'Yes, do it',
         noLabel: 'No, cancel',
         timeout: confirmationTimeout,
+        options: safer
+            ? const ['Save safer route', 'Save original route']
+            : const [],
       ),
       plan: proposal,
+      saferChoice: safer,
     );
     await _speak(readback);
     if (_confirmationRequest != null && _pendingBrainPlan == proposal) {
@@ -956,11 +1036,17 @@ class VoiceCommandService extends ChangeNotifier {
     }
   }
 
-  Future<void> _executeBrainPlan(BrainProposal proposal) async {
+  Future<void> _executeBrainPlan(
+    BrainProposal proposal, {
+    bool useSaferRoute = false,
+  }) async {
     final brainService = brain;
     if (brainService == null) return;
     _setPhase(VoicePhase.thinking);
-    final lines = await brainService.execute(proposal);
+    final lines = await brainService.execute(
+      proposal,
+      useSaferRoute: useSaferRoute,
+    );
     // One spoken summary, short enough for driving. Individual
     // results are in the action log.
     await _speak(lines.join(' '));

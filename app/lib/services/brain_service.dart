@@ -32,6 +32,7 @@ class BrainProposal {
     required this.dropped,
     this.departurePlans = const {},
     this.routePreviews = const {},
+    this.routeCheckPreviews = const {},
     this.routeChoices = const [],
     this.now,
   });
@@ -54,6 +55,16 @@ class BrainProposal {
   /// readback speaks the intersections BEFORE confirmation.
   final Map<int, RoutePreview> routePreviews;
 
+  /// Check-route previews (spoken risk + safer alternative).
+  final Map<int, RouteCheckPreview> routeCheckPreviews;
+
+  /// A materially safer route is on offer: confirmation is a
+  /// safer/original choice (voice or tap), never yes/no and
+  /// never a silent swap.
+  bool get hasSaferChoice =>
+      routePreviews.values.any((r) => r.safer != null) ||
+      routeCheckPreviews.values.any((r) => r.safer != null);
+
   /// Saved-route names the driver must pick from before a
   /// check can run (bare/ambiguous/unknown route ask with
   /// several saved). Non-empty means [actions] is empty and
@@ -65,7 +76,8 @@ class BrainProposal {
   /// Proposal clock, for spoken day labels in plan readbacks.
   final DateTime? now;
 
-  bool get needsConfirmation => actions.any((a) => a.consequential);
+  bool get needsConfirmation =>
+      actions.any((a) => a.consequential) || hasSaferChoice;
 
   /// Spoken numbered list for [routeChoices].
   String routeChoicePrompt() {
@@ -103,6 +115,17 @@ class BrainProposal {
           'Try a direct command, like nearest camera, or say help.',
         );
       }
+      return parts.join(' ');
+    }
+    if (actions.length == 1 &&
+        routeCheckPreviews.isNotEmpty &&
+        !hasSaferChoice) {
+      return parts.join(' '); // executor speaks the check answer
+    }
+    if (actions.length == 1 &&
+        hasSaferChoice &&
+        routeCheckPreviews.isNotEmpty) {
+      parts.add(routeCheckPreviews.values.first.spoken);
       return parts.join(' ');
     }
     if (actions.length == 1 && !needsConfirmation) {
@@ -234,12 +257,15 @@ class BrainService {
         now: _now(),
       ),
     );
-    return BrainProposal(
-      request: 'check route $routeName',
-      actions: validation.actions,
-      dropped: validation.dropped,
-      now: _now(),
-    );
+    if (validation.actions.isEmpty) {
+      return BrainProposal(
+        request: 'check route $routeName',
+        actions: validation.actions,
+        dropped: validation.dropped,
+        now: _now(),
+      );
+    }
+    return _withDeparturePreviews('check route $routeName', validation);
   }
 
   Future<BrainProposal> propose(String request) async {
@@ -395,6 +421,7 @@ class BrainService {
     final dropped = [...validation.dropped];
     final plans = <int, DeparturePlan>{};
     final routes = <int, RoutePreview>{};
+    final checks = <int, RouteCheckPreview>{};
     for (final action in validation.actions) {
       if (action.isSaveRoute) {
         try {
@@ -412,6 +439,9 @@ class BrainService {
             ),
           );
         }
+      } else if (action.kind == BrainActionKind.checkRoute) {
+        checks[actions.length] = await executor.computeRouteCheckFor(action);
+        actions.add(action);
       } else if (action.isDeparture) {
         try {
           final plan = await executor.computeDeparturePlanFor(action);
@@ -437,6 +467,7 @@ class BrainService {
       dropped: dropped,
       departurePlans: plans,
       routePreviews: routes,
+      routeCheckPreviews: checks,
       now: _now(),
     );
   }
@@ -473,10 +504,15 @@ class BrainService {
 
   /// Executes a confirmed (or read-only) proposal. Returns the
   /// spoken result lines.
-  Future<List<String>> execute(BrainProposal proposal) => executor.executePlan(
+  Future<List<String>> execute(
+    BrainProposal proposal, {
+    bool useSaferRoute = false,
+  }) => executor.executePlan(
     proposal.actions,
     departurePlans: proposal.departurePlans,
     routePreviews: proposal.routePreviews,
+    routeCheckPreviews: proposal.routeCheckPreviews,
+    useSaferRoute: useSaferRoute,
   );
 
   static String _plainRouteError(Object e) {

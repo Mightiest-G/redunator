@@ -1019,6 +1019,10 @@ class _BrainHost implements BrainHost {
   Future<RouteResult> routeBetween(LatLngPoint from, LatLngPoint to) =>
       RouteService(googleMapsApiKey: googleMapsApiKey).getRoute(from, to);
 
+  @override
+  Future<List<RouteResult>> routesBetween(LatLngPoint from, LatLngPoint to) =>
+      RouteService(googleMapsApiKey: googleMapsApiKey).getRoutes(from, to);
+
   static const _localTierIds = {
     'fastest': 'smollm2-360m-redunator-tuned',
     'fast': 'qwen25-05b-q4km',
