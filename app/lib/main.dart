@@ -616,21 +616,54 @@ class _HomePageState extends State<_HomePage> {
                                         ),
                                       ),
                                       const SizedBox(height: 24),
-                                      FilledButton(
-                                        key: const ValueKey(
-                                          'voice-confirmation-yes',
-                                        ),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 64),
-                                          textStyle: const TextStyle(
-                                            fontSize: 20,
+                                      // Route choice: one big
+                                      // button per saved route,
+                                      // numbered as spoken, then
+                                      // Cancel. Screen-reader
+                                      // labels carry the number.
+                                      if (request.options.isNotEmpty) ...[
+                                        for (
+                                          var i = 0;
+                                          i < request.options.length;
+                                          i++
+                                        ) ...[
+                                          FilledButton(
+                                            key: ValueKey(
+                                              'voice-route-choice-$i',
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              minimumSize: const Size(0, 64),
+                                              textStyle: const TextStyle(
+                                                fontSize: 20,
+                                              ),
+                                            ),
+                                            onPressed: () => unawaited(
+                                              _voice.chooseRouteByTap(
+                                                request.options[i],
+                                              ),
+                                            ),
+                                            child: Text(
+                                              '${i + 1}. ${request.options[i]}',
+                                            ),
                                           ),
+                                          const SizedBox(height: 12),
+                                        ],
+                                      ] else
+                                        FilledButton(
+                                          key: const ValueKey(
+                                            'voice-confirmation-yes',
+                                          ),
+                                          style: FilledButton.styleFrom(
+                                            minimumSize: const Size(0, 64),
+                                            textStyle: const TextStyle(
+                                              fontSize: 20,
+                                            ),
+                                          ),
+                                          onPressed: () => unawaited(
+                                            _voice.confirmByTap(true),
+                                          ),
+                                          child: Text(request.yesLabel),
                                         ),
-                                        onPressed: () => unawaited(
-                                          _voice.confirmByTap(true),
-                                        ),
-                                        child: Text(request.yesLabel),
-                                      ),
                                       const SizedBox(height: 12),
                                       OutlinedButton(
                                         key: const ValueKey(

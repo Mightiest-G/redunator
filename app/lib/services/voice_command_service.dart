@@ -31,6 +31,7 @@ import 'package:flutter/services.dart';
 
 import '../api/models.dart';
 import 'brain_client.dart';
+import 'brain_direct.dart';
 import 'brain_service.dart';
 import 'route_risk.dart';
 import 'saved_service.dart';
@@ -177,7 +178,7 @@ abstract class VoiceDataSource {
 enum VoicePhase { idle, listening, thinking, speaking, confirming }
 
 /// What a pending yes/no decision is about.
-enum VoiceConfirmationKind { brainPlan, ambiguousCamera }
+enum VoiceConfirmationKind { brainPlan, ambiguousCamera, routeChoice }
 
 /// A pending yes/no decision, shown as a tap Yes/No popup in
 /// main.dart AND answerable by voice ("yes"/"no") — Gabriel's
@@ -196,6 +197,7 @@ class VoiceConfirmationRequest {
     required this.yesLabel,
     required this.noLabel,
     required this.timeout,
+    this.options = const [],
   });
 
   final VoiceConfirmationKind kind;
@@ -209,6 +211,10 @@ class VoiceConfirmationRequest {
   /// How long the driver has to answer once the readback has
   /// finished and the service is listening for yes/no.
   final Duration timeout;
+
+  /// Route-choice list (kind routeChoice): one tap button
+  /// per saved route, numbered as spoken. Empty for yes/no.
+  final List<String> options;
 
   /// The readback text (alias of [body]).
   String get readback => body;
@@ -271,6 +277,9 @@ class VoiceCommandService extends ChangeNotifier {
   /// exclusive with [_pendingMatch].
   BrainProposal? _pendingBrainPlan;
 
+  /// Saved-route names awaiting a pick (routeChoice popup).
+  List<String>? _pendingRouteChoices;
+
   /// The pending yes/no decision, or null. Non-null is the
   /// single source of truth for "popup showing": main.dart
   /// renders it, and verbal yes/no, tap Yes/No, timeout, and
@@ -305,11 +314,13 @@ class VoiceCommandService extends ChangeNotifier {
     VoiceConfirmationRequest request, {
     BrainProposal? plan,
     CameraMatch? match,
+    List<String>? routeChoices,
   }) {
     _confirmationTimer?.cancel();
     _confirmationTimer = null;
     _pendingBrainPlan = plan;
     _pendingMatch = match;
+    _pendingRouteChoices = routeChoices;
     _confirmationRequest = request;
     if (!_disposed) notifyListeners();
   }
@@ -331,6 +342,38 @@ class VoiceCommandService extends ChangeNotifier {
   /// wins, the rest are no-ops. Safe to call with no popup up.
   Future<void> confirmByTap(bool yes) => _resolveConfirmation(yes);
 
+  /// Tap path for a route-choice button. Same single claim
+  /// as verbal pick / timeout / stop: first answer wins.
+  Future<void> chooseRouteByTap(String routeName) =>
+      _resolveRouteChoice(routeName);
+
+  Future<bool> _resolveRouteChoice(String routeName) async {
+    final choices = _pendingRouteChoices;
+    if (_confirmationRequest == null || choices == null) return false;
+    if (!choices.contains(routeName)) return false;
+    _confirmationRequest = null;
+    _confirmationTimer?.cancel();
+    _confirmationTimer = null;
+    _pendingRouteChoices = null;
+    _pendingBrainPlan = null;
+    _pendingMatch = null;
+    _speechGeneration++;
+    if (!_disposed) notifyListeners();
+    await _engine.stopCommand();
+    if (_phase == VoicePhase.speaking) await _tts.stop();
+    final brainService = brain;
+    if (brainService == null) {
+      await _speak(kVoiceUnknownText);
+    } else {
+      final proposal = await brainService.proposeCheckRoute(routeName);
+      final readback = proposal.readback();
+      if (readback.isNotEmpty) await _speak(readback);
+      if (!proposal.isEmpty) await _executeBrainPlan(proposal);
+    }
+    await _resumeWakeIfEnabled();
+    return true;
+  }
+
   /// Resolves the pending confirmation exactly once. The claim
   /// (clearing the request + pending plan/match) happens
   /// synchronously, before any await, so a verbal "yes"
@@ -346,6 +389,8 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingBrainPlan = null;
     final match = _pendingMatch;
     _pendingMatch = null;
+    final choices = _pendingRouteChoices;
+    _pendingRouteChoices = null;
     // A tap can land during the readback: cut the speech so the
     // result summary is not talked over. Verbal answers arrive
     // while listening, when nothing is speaking.
@@ -362,10 +407,17 @@ class VoiceCommandService extends ChangeNotifier {
         await _speak(kVoiceUnknownText);
       }
     } else if (timedOut) {
-      await _speak('I did not hear yes, so I cancelled. Nothing was done.');
+      await _speak(
+        choices != null
+            ? 'I did not hear a route, so I cancelled. '
+                  'Ask how your route is any time.'
+            : 'I did not hear yes, so I cancelled. Nothing was done.',
+      );
     } else {
       await _speak(
-        plan != null
+        choices != null
+            ? 'Okay, cancelled. Ask how your route is any time.'
+            : plan != null
             ? 'Okay, cancelled. Nothing was done.'
             : 'Okay, cancelled. Say the intersection again, '
                   'like risk at State and 79th.',
@@ -382,7 +434,8 @@ class VoiceCommandService extends ChangeNotifier {
   void _cancelConfirmationSilently() {
     if (_confirmationRequest == null &&
         _pendingBrainPlan == null &&
-        _pendingMatch == null) {
+        _pendingMatch == null &&
+        _pendingRouteChoices == null) {
       return;
     }
     _confirmationRequest = null;
@@ -390,6 +443,7 @@ class VoiceCommandService extends ChangeNotifier {
     _confirmationTimer = null;
     _pendingBrainPlan = null;
     _pendingMatch = null;
+    _pendingRouteChoices = null;
     _speechGeneration++;
     if (!_disposed) notifyListeners();
   }
@@ -445,7 +499,7 @@ class VoiceCommandService extends ChangeNotifier {
       await _speak(
         confirming
             ? 'Voice recognition is not available on this phone. '
-                  'Tap Yes or No on screen.'
+                  'Tap your choice on screen.'
             : 'Voice recognition is not available on this phone. '
                   'Everything still works by touch.',
       );
@@ -456,8 +510,8 @@ class VoiceCommandService extends ChangeNotifier {
       if (confirmationGone()) return;
       await _speak(
         confirming
-            ? 'Microphone permission is off, so I cannot hear yes '
-                  'or no. Tap Yes or No on screen.'
+            ? 'Microphone permission is off, so I cannot hear your '
+                  'answer. Tap your choice on screen.'
             : 'Redunator needs microphone permission for voice '
                   'commands. You can allow it in Settings. Nothing '
                   'is recorded or sent anywhere.',
@@ -478,7 +532,7 @@ class VoiceCommandService extends ChangeNotifier {
     }
     if (!started) {
       if (confirming) {
-        await _speak('I could not start listening. Tap Yes or No on screen.');
+        await _speak('I could not start listening. Tap your choice on screen.');
         _keepConfirmationAwaitingTap(confirming);
         return;
       }
@@ -584,7 +638,7 @@ class VoiceCommandService extends ChangeNotifier {
       if (_phase == VoicePhase.confirming) {
         final readback = _lastSpoken;
         await _speak(
-          'I could not hear you. Tap Yes or No on screen. '
+          'I could not hear you. Tap your choice on screen. '
           'If you do nothing, I will cancel.',
         );
         _lastSpoken = readback; // "repeat" still means the plan
@@ -642,6 +696,36 @@ class VoiceCommandService extends ChangeNotifier {
     // request, a deterministic command — would clobber or
     // bypass the pending decision, so re-prompt and keep
     // listening; tap and timeout still resolve it.
+    if (_confirmationRequest != null &&
+        _pendingRouteChoices != null &&
+        command.kind != VoiceCommandKind.stop &&
+        command.kind != VoiceCommandKind.repeat) {
+      // Route-choice popup: answer by number or name; no /
+      // cancel / stop cancels; anything else re-prompts the
+      // list. A bare yes picks nothing — which route?
+      if (command.kind == VoiceCommandKind.confirmNo) {
+        await _resolveConfirmation(false);
+        return;
+      }
+      final pick = matchRouteChoiceAnswer(
+        command.rawText,
+        _pendingRouteChoices!,
+      );
+      if (pick != null) {
+        await _resolveRouteChoice(pick);
+        return;
+      }
+      final readback = _lastSpoken;
+      await _speak(
+        'Say the number or the route name, or tap it on screen. '
+        '$readback',
+      );
+      _lastSpoken = readback;
+      if (_confirmationRequest != null) {
+        await _listen(confirming: true);
+      }
+      return;
+    }
     if (_confirmationRequest != null &&
         command.kind != VoiceCommandKind.confirmYes &&
         command.kind != VoiceCommandKind.confirmNo &&
@@ -815,6 +899,29 @@ class VoiceCommandService extends ChangeNotifier {
       return;
     }
     if (generation != _brainGeneration) return; // cancelled
+    if (proposal.routeChoices.isNotEmpty) {
+      // Several saved routes and the ask did not pick one:
+      // speak the numbered list, show tap buttons, listen
+      // for a number or name. Timeout cancels; no guess.
+      final prompt = proposal.routeChoicePrompt();
+      _beginConfirmation(
+        VoiceConfirmationRequest(
+          kind: VoiceConfirmationKind.routeChoice,
+          title: 'Which route?',
+          body: '$prompt\n\nNo answer cancels — nothing is checked.',
+          yesLabel: '',
+          noLabel: 'Cancel',
+          timeout: confirmationTimeout,
+          options: proposal.routeChoices,
+        ),
+        routeChoices: proposal.routeChoices,
+      );
+      await _speak(prompt);
+      if (_confirmationRequest != null && _pendingRouteChoices != null) {
+        await _listen(confirming: true);
+      }
+      return;
+    }
     if (proposal.isEmpty || !proposal.needsConfirmation) {
       // Read-only (or nothing usable): readback carries any
       // dropped-step report; answers follow immediately.

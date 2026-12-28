@@ -5,6 +5,7 @@
 // compound requests fall through to the brain (null).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:redunator/services/brain_direct.dart';
+import 'package:redunator/services/voice_command_parser.dart';
 
 void main() {
   group('route commands', () {
@@ -23,8 +24,7 @@ void main() {
         final r = parseDirectBrainCommand(s);
         expect(r, isNotNull, reason: s);
         expect(r!.single['action'], 'save_route', reason: s);
-        expect(r.single['destination_place'], 'Chicago Heights',
-            reason: s);
+        expect(r.single['destination_place'], 'Chicago Heights', reason: s);
       }
     });
     test('origin and name', () {
@@ -36,15 +36,19 @@ void main() {
     });
     test('check saved route', () {
       expect(
-        parseDirectBrainCommand('How is my Chicago Heights route?',
-            savedRouteNames: ['Chicago Heights']),
+        parseDirectBrainCommand(
+          'How is my Chicago Heights route?',
+          savedRouteNames: ['Chicago Heights'],
+        ),
         [
           {'action': 'check_route', 'route': 'Chicago Heights'},
         ],
       );
       expect(
-        parseDirectBrainCommand('how is my route',
-            savedRouteNames: ['Chicago Heights']),
+        parseDirectBrainCommand(
+          'how is my route',
+          savedRouteNames: ['Chicago Heights'],
+        ),
         [
           {'action': 'check_route', 'route': 'Chicago Heights'},
         ],
@@ -56,15 +60,158 @@ void main() {
       );
       // Bare "my route" with several saved is ambiguous.
       expect(
-        parseDirectBrainCommand('how is my route',
-            savedRouteNames: ['A', 'B']),
+        parseDirectBrainCommand('how is my route', savedRouteNames: ['A', 'B']),
         isNull,
       );
     });
+    test('exact Gabriel phrase: how is my West Pullman route', () {
+      // 2026-12-27: saving worked, this ask did not.
+      for (final saved in <List<String>>[
+        ['West Pullman'],
+        ['Chicago Heights', 'West Pullman'],
+        ['West Pullman, Chicago'],
+      ]) {
+        final r = parseDirectBrainCommand(
+          'how is my West Pullman route',
+          savedRouteNames: saved,
+        );
+        expect(r!.single['action'], 'check_route', reason: '$saved');
+        expect(r.single['route'], saved.last, reason: '$saved');
+      }
+      // Voice parser must not swallow it as a camera query.
+      expect(
+        parseVoiceCommand('how is my West Pullman route').kind,
+        VoiceCommandKind.brainRequest,
+      );
+      expect(
+        parseVoiceCommand('what about my West Pullman route').kind,
+        VoiceCommandKind.brainRequest,
+      );
+      expect(
+        parseVoiceCommand('how bad is my West Pullman route').kind,
+        VoiceCommandKind.brainRequest,
+      );
+    });
+    test('check phrasings and root mishear', () {
+      const saved = ['Chicago Heights', 'West Pullman'];
+      for (final s in [
+        'how is my West Pullman root',
+        "how's my West Pullman route",
+        'how s my west pullman route',
+        'check my West Pullman route',
+        'check the West Pullman root please',
+        'what about my West Pullman route',
+        'how risky is my West Pullman route',
+        'is my West Pullman route safe',
+        'route to West Pullman risk',
+        'check the route to West Pullman',
+        'risk on my West Pullman route',
+        'cameras on my West Pullman route',
+        'what cameras are on my West Pullman route',
+        'any high risk cameras on the route to West Pullman',
+        'West Pullman route risk',
+        'my West Pullman route',
+        'West Pullman',
+        'how are the cameras on my West Pullman route today',
+        'tell me about my West Pullman route',
+      ]) {
+        final r = parseDirectBrainCommand(s, savedRouteNames: saved);
+        expect(r, isNotNull, reason: s);
+        expect(r!.single['action'], 'check_route', reason: s);
+        expect(r.single['route'], 'West Pullman', reason: s);
+      }
+    });
+    test('fuzzy saved names', () {
+      const saved = ['Chicago Heights', 'West Pullman'];
+      for (final s in [
+        'how is my west pull man route',
+        'how is my wes pullman route',
+        'how is my pullman route',
+        'how is my chicgo hights route',
+        'how is my heights route',
+        'how is my chicago route',
+      ]) {
+        final r = parseDirectBrainCommand(s, savedRouteNames: saved);
+        expect(r!.single['action'], 'check_route', reason: s);
+      }
+      expect(
+        parseDirectBrainCommand(
+          'how is my west pull man route',
+          savedRouteNames: saved,
+        )!.single['route'],
+        'West Pullman',
+      );
+    });
+    test('one saved route is the default', () {
+      for (final s in [
+        'how is my route',
+        'how is my root',
+        'check my route',
+        'cameras on my route',
+        'route risk',
+        'how is my West Pullman route',
+      ]) {
+        expect(
+          parseDirectBrainCommand(
+            s,
+            savedRouteNames: ['Chicago Heights'],
+          )!.single['route'],
+          'Chicago Heights',
+          reason: s,
+        );
+      }
+    });
+    test('several saved: bare/ambiguous/unknown asks which', () {
+      const saved = ['Chicago Heights', 'West Pullman', 'Work'];
+      for (final s in [
+        'how is my route',
+        'how is my root',
+        'check my route',
+        'cameras on my route',
+        'how is my Gary route',
+      ]) {
+        expect(
+          parseDirectBrainCommand(s, savedRouteNames: saved),
+          isNull,
+          reason: s,
+        );
+        final choice = parseDirectRouteChoice(s, savedRouteNames: saved);
+        expect(choice!.options, saved, reason: s);
+      }
+      // Fuzzy matching two routes lists just those two.
+      final choice = parseDirectRouteChoice(
+        'how is my heights route',
+        savedRouteNames: ['Chicago Heights', 'Gary Heights', 'Work'],
+      );
+      expect(choice!.options, ['Chicago Heights', 'Gary Heights']);
+      // Unique match is not a choice.
+      expect(
+        parseDirectRouteChoice(
+          'how is my West Pullman route',
+          savedRouteNames: saved,
+        ),
+        isNull,
+      );
+    });
+    test('choice answer by number or name', () {
+      const options = ['Chicago Heights', 'West Pullman'];
+      expect(matchRouteChoiceAnswer('two', options), 'West Pullman');
+      expect(matchRouteChoiceAnswer('the second one', options), 'West Pullman');
+      expect(matchRouteChoiceAnswer('1', options), 'Chicago Heights');
+      expect(matchRouteChoiceAnswer('West Pullman', options), 'West Pullman');
+      expect(
+        matchRouteChoiceAnswer('west pull man route', options),
+        'West Pullman',
+      );
+      expect(matchRouteChoiceAnswer('yes', options), isNull);
+      expect(matchRouteChoiceAnswer('banana', options), isNull);
+    });
     test('rename and remove', () {
       expect(
-        parseDirectBrainCommand('rename my Chicago Heights route to work',
-            savedRouteNames: ['Chicago Heights'])!.single,
+        parseDirectBrainCommand(
+          'rename my Chicago Heights route to work',
+          savedRouteNames: ['Chicago Heights'],
+        )!.single,
         {
           'action': 'rename_route',
           'route': 'Chicago Heights',
@@ -72,8 +219,10 @@ void main() {
         },
       );
       expect(
-        parseDirectBrainCommand('remove my Chicago Heights route',
-            savedRouteNames: ['Chicago Heights'])!.single['action'],
+        parseDirectBrainCommand(
+          'remove my Chicago Heights route',
+          savedRouteNames: ['Chicago Heights'],
+        )!.single['action'],
         'remove_route',
       );
     });
@@ -85,19 +234,11 @@ void main() {
         {'action': 'set_setting', 'setting': 'theme', 'value': 'dark'},
       ]);
       expect(parseDirectBrainCommand('use the offline map'), [
-        {
-          'action': 'set_setting',
-          'setting': 'map_mode',
-          'value': 'offline',
-        },
+        {'action': 'set_setting', 'setting': 'map_mode', 'value': 'offline'},
       ]);
       expect(parseDirectBrainCommand('dark mode and offline map'), [
         {'action': 'set_setting', 'setting': 'theme', 'value': 'dark'},
-        {
-          'action': 'set_setting',
-          'setting': 'map_mode',
-          'value': 'offline',
-        },
+        {'action': 'set_setting', 'setting': 'map_mode', 'value': 'offline'},
       ]);
       expect(
         parseDirectBrainCommand('switch to light theme and google maps'),
@@ -105,28 +246,21 @@ void main() {
       );
     });
     test('brain provider, tier, preset', () {
-      expect(
-        parseDirectBrainCommand('switch to the advanced brain')!.single,
-        {
-          'action': 'set_setting',
-          'setting': 'brain_provider',
-          'value': 'api',
-        },
-      );
+      expect(parseDirectBrainCommand('switch to the advanced brain')!.single, {
+        'action': 'set_setting',
+        'setting': 'brain_provider',
+        'value': 'api',
+      });
       expect(
         parseDirectBrainCommand('use the on-device brain')!.single['value'],
         'on_device',
       );
-      expect(
-        parseDirectBrainCommand('switch to the fastest brain')!.single,
-        {
-          'action': 'set_setting',
-          'setting': 'brain_local_model',
-          'value': 'fastest',
-        },
-      );
-      expect(parseDirectBrainCommand('use Gemini')!.single['value'],
-          'gemini');
+      expect(parseDirectBrainCommand('switch to the fastest brain')!.single, {
+        'action': 'set_setting',
+        'setting': 'brain_local_model',
+        'value': 'fastest',
+      });
+      expect(parseDirectBrainCommand('use Gemini')!.single['value'], 'gemini');
     });
     test('toggles both word orders', () {
       expect(parseDirectBrainCommand('turn wake word off')!.single, {
@@ -162,8 +296,10 @@ void main() {
       }
     });
     test('gpu off is allowed', () {
-      expect(parseDirectBrainCommand('turn off the GPU')!.single['value'],
-          'off');
+      expect(
+        parseDirectBrainCommand('turn off the GPU')!.single['value'],
+        'off',
+      );
     });
     test('other requests fall through to the brain', () {
       for (final s in [

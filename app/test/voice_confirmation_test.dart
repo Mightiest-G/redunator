@@ -141,7 +141,7 @@ void main() {
     expect(service.confirmationRequest, isNotNull);
     expect(service.phase, VoicePhase.confirming);
     expect(brain.executions, 0);
-    expect(tts.spoken.last, contains('Tap Yes or No'));
+    expect(tts.spoken.last, contains('Tap your choice'));
     await service.confirmByTap(true);
     expect(brain.executions, 1);
     expect(service.confirmationRequest, isNull);
@@ -197,6 +197,64 @@ void main() {
     expect(service.confirmationRequest, isNotNull);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(service.confirmationRequest, isNull);
+    expect(tts.spoken.last, contains('cancelled'));
+  });
+  test('route choice: spoken list, tap pick checks that route', () async {
+    final service = makeService();
+    await service.execute(
+      const VoiceCommand(
+        VoiceCommandKind.brainRequest,
+        brainRequest: 'how is my route',
+        rawText: 'how is my route',
+      ),
+    );
+    final request = service.confirmationRequest!;
+    expect(request.kind, VoiceConfirmationKind.routeChoice);
+    expect(request.options, ['Chicago Heights', 'West Pullman']);
+    expect(tts.spoken.last, contains('Which route'));
+    expect(tts.spoken.last, contains('2, West Pullman'));
+    await service.chooseRouteByTap('West Pullman');
+    expect(service.confirmationRequest, isNull);
+    expect(brain.checkedRoute, 'West Pullman');
+    expect(brain.executions, 1);
+  });
+
+  test('route choice: verbal number and name pick, yes re-prompts', () async {
+    final service = makeService();
+    await service.execute(
+      const VoiceCommand(
+        VoiceCommandKind.brainRequest,
+        brainRequest: 'how is my root',
+        rawText: 'how is my root',
+      ),
+    );
+    engine.emit(const VoiceFinal('yes'));
+    await pumpEventQueue();
+    expect(service.confirmationRequest, isNotNull);
+    expect(brain.executions, 0);
+    engine.emit(const VoiceFinal('two'));
+    await pumpEventQueue();
+    expect(service.confirmationRequest, isNull);
+    expect(brain.checkedRoute, 'West Pullman');
+    expect(brain.executions, 1);
+  });
+
+  test('route choice: timeout cancels, nothing checked', () async {
+    final service = makeService(
+      confirmationTimeout: const Duration(milliseconds: 60),
+    );
+    await service.execute(
+      const VoiceCommand(
+        VoiceCommandKind.brainRequest,
+        brainRequest: 'how is my route',
+        rawText: 'how is my route',
+      ),
+    );
+    expect(service.confirmationRequest, isNotNull);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(service.confirmationRequest, isNull);
+    expect(brain.checkedRoute, isNull);
+    expect(brain.executions, 0);
     expect(tts.spoken.last, contains('cancelled'));
   });
 }
@@ -261,6 +319,7 @@ class _FakeBrain extends BrainService {
 
   int proposals = 0;
   int executions = 0;
+  String? checkedRoute;
 
   // The fake host throws on any touch; the deterministic
   // pre-parser check (2026-12-27) reads saved route names
@@ -272,8 +331,32 @@ class _FakeBrain extends BrainService {
   Future<bool> isConfigured() async => true;
 
   @override
+  Future<BrainProposal> proposeCheckRoute(String routeName) async {
+    checkedRoute = routeName;
+    proposals++;
+    return BrainProposal(
+      request: 'check route $routeName',
+      actions: const [
+        BrainAction(
+          kind: BrainActionKind.checkRoute,
+          routeName: 'West Pullman',
+        ),
+      ],
+      dropped: const [],
+    );
+  }
+
+  @override
   Future<BrainProposal> propose(String request) async {
     proposals++;
+    if (request.contains('route') || request.contains('root')) {
+      return BrainProposal(
+        request: request,
+        actions: const [],
+        dropped: const [],
+        routeChoices: const ['Chicago Heights', 'West Pullman'],
+      );
+    }
     return BrainProposal(
       request: request,
       actions: const [

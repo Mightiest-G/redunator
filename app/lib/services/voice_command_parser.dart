@@ -572,6 +572,18 @@ const double kCameraMatchMargin = 0.12;
 /// "play some music" stays unknown.
 bool isExplicitBrainRequest(List<String> tokens) {
   if (tokens.isEmpty) return false;
+  // Any route/root mention is a route ask for the direct
+  // parser / brain — never a camera risk query. Without
+  // this, "what about my West Pullman route" and "how bad
+  // is my route" were swallowed by the risk-at extractor
+  // below (Gabriel, 2026-12-27). "root" is the recognizer's
+  // usual mishear of "route".
+  if (tokens.contains('route') ||
+      tokens.contains('routes') ||
+      tokens.contains('root') ||
+      tokens.contains('roots')) {
+    return true;
+  }
   bool startsWith(List<String> phrase) =>
       tokens.length >= phrase.length &&
       List.generate(

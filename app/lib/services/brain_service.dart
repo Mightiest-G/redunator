@@ -32,6 +32,7 @@ class BrainProposal {
     required this.dropped,
     this.departurePlans = const {},
     this.routePreviews = const {},
+    this.routeChoices = const [],
     this.now,
   });
 
@@ -53,10 +54,29 @@ class BrainProposal {
   /// readback speaks the intersections BEFORE confirmation.
   final Map<int, RoutePreview> routePreviews;
 
+  /// Saved-route names the driver must pick from before a
+  /// check can run (bare/ambiguous/unknown route ask with
+  /// several saved). Non-empty means [actions] is empty and
+  /// the voice service speaks this numbered list and shows
+  /// tap buttons; picking one re-proposes check_route for
+  /// exactly that route. Never a silent guess.
+  final List<String> routeChoices;
+
   /// Proposal clock, for spoken day labels in plan readbacks.
   final DateTime? now;
 
   bool get needsConfirmation => actions.any((a) => a.consequential);
+
+  /// Spoken numbered list for [routeChoices].
+  String routeChoicePrompt() {
+    final list = [
+      for (var i = 0; i < routeChoices.length; i++)
+        '${i + 1}, ${routeChoices[i]}',
+    ].join('. ');
+    return 'Which route do you mean? $list. '
+        'Say the number or the name, or tap it on screen.';
+  }
+
   bool get isEmpty => actions.isEmpty;
 
   /// Short spoken readback: dropped steps first (plainly), then
@@ -75,10 +95,14 @@ class BrainProposal {
       );
     }
     if (actions.isEmpty) {
-      parts.add(
-        'I could not turn that into a safe action. '
-        'Try a direct command, like nearest camera, or say help.',
-      );
+      // A plain no-saved-routes answer stands alone; the
+      // generic guidance after it only confuses.
+      if (!dropped.any((d) => d.spoken.contains('no saved route'))) {
+        parts.add(
+          'I could not turn that into a safe action. '
+          'Try a direct command, like nearest camera, or say help.',
+        );
+      }
       return parts.join(' ');
     }
     if (actions.length == 1 && !needsConfirmation) {
@@ -185,12 +209,38 @@ class BrainService {
   /// True when [request] is a clear route/settings command the
   /// deterministic pre-parser handles — those work even with
   /// no brain configured, and never wait on a model.
-  bool hasDirectCommand(String request) =>
-      parseDirectBrainCommand(
-        request,
+  bool hasDirectCommand(String request) {
+    final names = host.savedRoutes().map((r) => r.name).toList();
+    return parseDirectBrainCommand(request, savedRouteNames: names) != null ||
+        parseDirectRouteChoice(request, savedRouteNames: names) != null;
+  }
+
+  /// Validated check_route proposal for one exact saved
+  /// route — the pick from a [BrainProposal.routeChoices]
+  /// list, by voice or tap.
+  Future<BrainProposal> proposeCheckRoute(String routeName) async {
+    final cameras = await host.cameras();
+    final validation = validateBrainPlan(
+      [
+        {'action': 'check_route', 'route': routeName},
+      ],
+      BrainValidationContext(
+        cameras: cameras
+            .map((c) => (cameraId: c.cameraId, intersection: c.intersection))
+            .toList(),
+        savedCameraIds: host.saved().map((s) => s.cameraId).toSet(),
+        watchAreaNames: host.watchAreas().map((a) => a.name).toList(),
         savedRouteNames: host.savedRoutes().map((r) => r.name).toList(),
-      ) !=
-      null;
+        now: _now(),
+      ),
+    );
+    return BrainProposal(
+      request: 'check route $routeName',
+      actions: validation.actions,
+      dropped: validation.dropped,
+      now: _now(),
+    );
+  }
 
   Future<BrainProposal> propose(String request) async {
     final config = configProvider();
@@ -239,6 +289,19 @@ class BrainService {
     // validator/preview/confirmation as model proposals.
     // A clear refusal ([]) also returns here, so bait never
     // reaches a model that might substitute an action.
+    final choice = parseDirectRouteChoice(
+      request,
+      savedRouteNames: validationContext.savedRouteNames,
+    );
+    if (choice != null) {
+      return BrainProposal(
+        request: request,
+        actions: const [],
+        dropped: const [],
+        routeChoices: choice.options,
+        now: _now(),
+      );
+    }
     final direct = parseDirectBrainCommand(
       request,
       savedRouteNames: validationContext.savedRouteNames,

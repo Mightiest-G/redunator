@@ -821,7 +821,7 @@ void main() {
         await voice.execute(
           const VoiceCommand(
             VoiceCommandKind.unknown,
-            rawText: 'how is my route looking tomorrow',
+            rawText: 'how is my morning looking tomorrow',
           ),
         );
         expect(tts.spoken.first, 'Let me think about that.');
