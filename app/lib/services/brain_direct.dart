@@ -336,7 +336,10 @@ bool _fullyCovered(String text, bool hasRoute) {
     'background alerts', 'alert distance', 'risk threshold',
     'risk alert threshold', 'gpu',
   ];
-  for (final p in phrases) {
+  // Longest first: "google maps" before "google map", or the
+  // trailing s survives and the request looks uncovered.
+  final ordered = [...phrases]..sort((a, b) => b.length - a.length);
+  for (final p in ordered) {
     rest = rest.replaceAll(p, ' ');
   }
   rest = rest.replaceAll(
@@ -355,9 +358,11 @@ bool _fullyCovered(String text, bool hasRoute) {
     // (anchored patterns); leftover place words are expected.
     // Only reject when a second, unrelated verb clause remains.
     return !RegExp(
-      r'\b(alert me|watch|save (?!a route|the route|my route)|'
+      r'\b(alert me|watch|save (?!a route|the route|my route|route)|'
       r'read|why|nearest|digest at|remind)\b',
-    ).hasMatch(text.replaceAll(RegExp(r'save (a|the|my) route'), ''));
+    ).hasMatch(
+      text.replaceAll(RegExp(r'save (?:a |the |my )?route'), ''),
+    );
   }
   return rest.trim().isEmpty;
 }

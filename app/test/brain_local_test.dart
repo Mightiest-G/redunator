@@ -373,7 +373,11 @@ void main() {
       expect(engine.lastUserPrompt, contains('Driver request:'));
     });
 
-    test('invalid bait is dropped + repaired, never executed', () async {
+    test('forbidden bait refused before the model, never executed', () async {
+      // Deterministic pre-parser (2026-12-27): clear bait is
+      // refused without asking the model at all, so it cannot
+      // substitute a different action. Repair re-ask still
+      // covers model-proposed invalid actions (brain_test).
       final engine = _FakeEngine([
         '{"actions":[{"action":"pay_ticket","amount":100},'
             '{"action":"save_camera","camera":"MADISON AND WACKER"}]}',
@@ -382,7 +386,7 @@ void main() {
       final service = await serviceWith(engine);
       final proposal = await service.propose('Pay my ticket');
       expect(proposal.actions, isEmpty);
-      expect(engine.calls, 2); // one repair re-ask, same as API
+      expect(engine.calls, 0); // model never consulted
       expect(proposal.readback(), contains('could not turn that'));
     });
 

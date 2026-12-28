@@ -262,6 +262,12 @@ class _FakeBrain extends BrainService {
   int proposals = 0;
   int executions = 0;
 
+  // The fake host throws on any touch; the deterministic
+  // pre-parser check (2026-12-27) reads saved route names
+  // from the host, so opt out — fake propose() handles all.
+  @override
+  bool hasDirectCommand(String request) => false;
+
   @override
   Future<bool> isConfigured() async => true;
 
