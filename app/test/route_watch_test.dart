@@ -423,20 +423,26 @@ void main() {
       expect(find.textContaining('Clear at last check'), findsOneWidget);
       expect(find.textContaining('Live conditions:'), findsOneWidget);
       expect(find.textContaining('(flashing)'), findsWidgets);
-      expect(find.text('Edit route watch'), findsOneWidget);
+      expect(find.text('Set departure time for Work'), findsOneWidget);
+      expect(find.text('Set departure days for Work'), findsOneWidget);
       expect(find.text('Check safer route'), findsOneWidget);
       expect(find.text('Report a new camera'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Edit route watch'));
-      await tester.tap(find.text('Edit route watch'));
+      await tester.ensureVisible(find.text('Set departure days for Work'));
+      await tester.tap(find.text('Set departure days for Work'));
       await tester.pumpAndSettle();
-      expect(find.text('Watch Work route'), findsOneWidget);
-      expect(find.text('Departure time'), findsOneWidget);
+      expect(find.text('Departure schedule for Work'), findsOneWidget);
+      expect(find.textContaining('Set departure time:'), findsOneWidget);
+      expect(find.text('Set departure days'), findsOneWidget);
       expect(find.text('Stop watching'), findsOneWidget);
-      await tester.tap(find.text('Watch route'));
+      await tester.tap(find.text('Sat'));
+      await tester.pump();
+      await tester.tap(find.text('Save departure schedule'));
       await tester.pumpAndSettle();
       expect(changed, 1);
       expect(routeWatch.watchFor('route_work')!.departureHour, 7);
+      expect(routeWatch.watchFor('route_work')!.weekdays, contains(6));
+      expect(find.textContaining('Departure schedule saved for Work'), findsOneWidget);
     });
   });
 }

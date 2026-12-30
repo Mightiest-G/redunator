@@ -315,6 +315,7 @@ class _SavedListViewState extends State<_SavedListView> {
     final service = widget.routeWatch;
     if (service == null) return;
     final existing = service.watchFor(route.id);
+    final messenger = ScaffoldMessenger.of(context);
     final result = await showDialog<RouteWatch?>(
       context: context,
       builder: (context) => _RouteWatchDialog(route: route, existing: existing),
@@ -322,8 +323,20 @@ class _SavedListViewState extends State<_SavedListView> {
     if (result == null) return; // cancelled (dialog returns watch or sentinel)
     if (result.routeId.isEmpty) {
       await service.removeWatch(route.id);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Stopped watching your ${route.name} route.')),
+      );
     } else {
       await service.setWatch(result);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Departure schedule saved for ${route.name}: '
+            'leave ${result.scheduleLabel}, recheck '
+            '${result.leadMinutes} minutes before.',
+          ),
+        ),
+      );
     }
     widget.onRouteWatchChanged?.call();
     if (mounted) setState(() {});
@@ -541,93 +554,17 @@ class _SavedListViewState extends State<_SavedListView> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    // Saved routes are local data: never block them (or their
+    // departure time/days editor) behind saved-intersection
+    // network loading (Gabriel, apk92: Saved tab schedule did
+    // not work — the whole tab was a spinner).
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Saved intersections',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Refresh',
-                icon: const Icon(Icons.refresh),
-                onPressed: () {
-                  unawaited(widget.sound.playTap());
-                  _load();
-                },
-              ),
-            ],
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(_error!, style: const TextStyle(color: Colors.red)),
-            ),
-          if (_rows.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 24),
-              child: Text(
-                'No saved intersections yet.\n\nTap a camera on the '
-                'Map tab and save it — it will show up here with '
-                'today’s risk and a spike flag when today looks much '
-                'worse than its recent normal.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ..._rows.map((row) {
-            final pred = row.prediction;
-            return Card(
-              child: ListTile(
-                leading: Icon(
-                  row.hasSpike ? Icons.warning_amber : Icons.bookmark,
-                  color: row.hasSpike
-                      ? Colors.red
-                      : (pred == null
-                            ? Colors.grey
-                            : _riskColor(pred.riskScore)),
-                ),
-                title: Text(row.saved.intersection),
-                subtitle: Text(
-                  '${pred == null ? 'Today’s risk unavailable.' : 'Today: ${pred.dailyPrediction.toStringAsFixed(1)}/day (${pred.riskLevel})${row.mean7d == null ? '' : ' · 7-day mean ${row.mean7d!.toStringAsFixed(1)}/day'}'}'
-                  '${_statusFor(row.saved.cameraId)?.kind.needsAttention == true ? '\nReported ${_statusFor(row.saved.cameraId)!.kind.label}.' : ''}',
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (row.hasSpike)
-                      const Chip(
-                        label: Text('SPIKE'),
-                        backgroundColor: Colors.red,
-                        labelStyle: TextStyle(color: Colors.white),
-                      ),
-                    IconButton(
-                      tooltip: 'Remove from saved',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        unawaited(widget.sound.playTap());
-                        await widget.saved.unsave(row.saved.cameraId);
-                      },
-                    ),
-                  ],
-                ),
-                onTap: () {
-                  unawaited(widget.sound.playTap());
-                  _showDetail(row);
-                },
-              ),
-            );
-          }),
           if (widget.savedRoutes != null) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 0),
             const Text(
               'Saved routes',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -749,23 +686,41 @@ class _SavedListViewState extends State<_SavedListView> {
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
-                                  if (widget.routeWatch != null)
+                                  if (widget.routeWatch != null) ...[
                                     OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(0, 56),
+                                      ),
+                                      onPressed: () {
+                                        unawaited(widget.sound.playTap());
+                                        unawaited(_editWatch(route));
+                                      },
+                                      icon: const Icon(Icons.schedule),
+                                      label: Text(
+                                        'Set departure time for '
+                                        '${route.name}',
+                                      ),
+                                    ),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(0, 56),
+                                      ),
                                       onPressed: () {
                                         unawaited(widget.sound.playTap());
                                         unawaited(_editWatch(route));
                                       },
                                       icon: const Icon(
-                                        Icons.notifications_active_outlined,
+                                        Icons.calendar_month_outlined,
                                       ),
                                       label: Text(
-                                        widget.routeWatch!
-                                                    .watchFor(route.id)
-                                                    ?.enabled ==
-                                                true
-                                            ? 'Edit route watch'
-                                            : 'Watch this route',
+                                        'Set departure days for '
+                                        '${route.name}',
                                       ),
+                                    ),
+                                  ] else
+                                    const Text(
+                                      'Departure schedule is not '
+                                      'available in this build.',
                                     ),
                                   OutlinedButton.icon(
                                     onPressed: () {
@@ -798,6 +753,89 @@ class _SavedListViewState extends State<_SavedListView> {
               ),
             ),
           ],
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Saved intersections',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh',
+                icon: const Icon(Icons.refresh),
+                onPressed: () {
+                  unawaited(widget.sound.playTap());
+                  _load();
+                },
+              ),
+            ],
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(_error!, style: const TextStyle(color: Colors.red)),
+            ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.only(top: 16),
+              child: Text('Loading saved intersection risk…'),
+            ),
+          if (!_loading && _rows.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 24),
+              child: Text(
+                'No saved intersections yet.\n\nTap a camera on the '
+                'Map tab and save it — it will show up here with '
+                'today’s risk and a spike flag when today looks much '
+                'worse than its recent normal.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ..._rows.map((row) {
+            final pred = row.prediction;
+            return Card(
+              child: ListTile(
+                leading: Icon(
+                  row.hasSpike ? Icons.warning_amber : Icons.bookmark,
+                  color: row.hasSpike
+                      ? Colors.red
+                      : (pred == null
+                            ? Colors.grey
+                            : _riskColor(pred.riskScore)),
+                ),
+                title: Text(row.saved.intersection),
+                subtitle: Text(
+                  '${pred == null ? 'Today’s risk unavailable.' : 'Today: ${pred.dailyPrediction.toStringAsFixed(1)}/day (${pred.riskLevel})${row.mean7d == null ? '' : ' · 7-day mean ${row.mean7d!.toStringAsFixed(1)}/day'}'}'
+                  '${_statusFor(row.saved.cameraId)?.kind.needsAttention == true ? '\nReported ${_statusFor(row.saved.cameraId)!.kind.label}.' : ''}',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (row.hasSpike)
+                      const Chip(
+                        label: Text('SPIKE'),
+                        backgroundColor: Colors.red,
+                        labelStyle: TextStyle(color: Colors.white),
+                      ),
+                    IconButton(
+                      tooltip: 'Remove from saved',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        unawaited(widget.sound.playTap());
+                        await widget.saved.unsave(row.saved.cameraId);
+                      },
+                    ),
+                  ],
+                ),
+                onTap: () {
+                  unawaited(widget.sound.playTap());
+                  _showDetail(row);
+                },
+              ),
+            );
+          }),
           const SizedBox(height: 8),
           // Weekly risk report (Exclusive): one week in review per
           // saved intersection, plus the Sunday digest.
@@ -890,7 +928,7 @@ class _RouteWatchDialogState extends State<_RouteWatchDialog> {
   Widget build(BuildContext context) {
     const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     return AlertDialog(
-      title: Text('Watch ${widget.route.name} route'),
+      title: Text('Departure schedule for ${widget.route.name}'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -903,21 +941,26 @@ class _RouteWatchDialogState extends State<_RouteWatchDialog> {
               'offer. The schedule stays on this phone.',
             ),
             const SizedBox(height: 16),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Departure time'),
-              subtitle: Text(_time.format(context)),
-              trailing: const Icon(Icons.schedule),
-              onTap: () async {
-                final picked = await showTimePicker(
-                  context: context,
-                  initialTime: _time,
-                );
-                if (picked != null) setState(() => _time = picked);
-              },
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 56),
+                  alignment: Alignment.centerLeft,
+                ),
+                icon: const Icon(Icons.schedule),
+                label: Text('Set departure time: ${_time.format(context)}'),
+                onPressed: () async {
+                  final picked = await showTimePicker(
+                    context: context,
+                    initialTime: _time,
+                  );
+                  if (picked != null) setState(() => _time = picked);
+                },
+              ),
             ),
             const SizedBox(height: 8),
-            const Text('Days'),
+            const Text('Set departure days'),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -925,6 +968,10 @@ class _RouteWatchDialogState extends State<_RouteWatchDialog> {
               children: [
                 for (var day = 1; day <= 7; day++)
                   FilterChip(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
                     label: Text(dayNames[day - 1]),
                     selected: _days.contains(day),
                     onSelected: (selected) {
@@ -983,7 +1030,7 @@ class _RouteWatchDialogState extends State<_RouteWatchDialog> {
               leadMinutes: _lead,
             ),
           ),
-          child: const Text('Watch route'),
+          child: const Text('Save departure schedule'),
         ),
       ],
     );

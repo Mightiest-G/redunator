@@ -417,14 +417,16 @@ void main() {
         ),
         isNull,
       );
-      // Watch/conditions asks are not route-choice asks.
-      expect(
-        parseDirectRouteChoice(
-          'watch my route',
-          savedRouteNames: ['Work', 'Mom'],
-        ),
-        isNull,
+      // Bare watch with several saved IS a route-choice ask
+      // (Gabriel, apk92) — schedule preserved in the pending
+      // action; conditions asks still are not.
+      final watchChoice = parseDirectRouteChoice(
+        'watch my route at 7 weekdays',
+        savedRouteNames: ['Work', 'Mom'],
       );
+      expect(watchChoice!.options, ['Work', 'Mom']);
+      expect(watchChoice.pendingAction!['action'], 'watch_route');
+      expect(watchChoice.pendingAction!['hour'], 7);
       expect(
         parseDirectRouteChoice(
           'traffic on my route',

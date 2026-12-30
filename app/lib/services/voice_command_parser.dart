@@ -678,6 +678,16 @@ bool isExplicitBrainRequest(List<String> tokens) {
     ['report', 'a', 'camera'],
     ['report', 'the', 'camera'],
     ['report', 'a', 'new', 'camera'],
+    // Deictic reports (Gabriel, apk92): "report this camera
+    // flashing" resolves to the nearest camera on-device.
+    // "report a ticket" is deliberately NOT here — it keeps
+    // its instant screen-open below.
+    ['report', 'this', 'camera'],
+    ['report', 'that', 'camera'],
+    ['report', 'this', 'one'],
+    ['report', 'that', 'one'],
+    ['this', 'camera'],
+    ['that', 'camera'],
     ['new', 'camera'],
     ['camera', 'is'],
     ['how', 'is', 'the', 'weather'],
@@ -695,6 +705,14 @@ bool isExplicitBrainRequest(List<String> tokens) {
     ['stop', 'watching', 'my'],
   ];
   if (leadIns.any(startsWith)) return true;
+  // "report this flashing camera": status word between the
+  // deictic and "camera".
+  if (tokens.length >= 4 &&
+      tokens.first == 'report' &&
+      (tokens[1] == 'this' || tokens[1] == 'that') &&
+      tokens.contains('camera')) {
+    return true;
+  }
   // "can you save...", "could you watch...", "I want you to
   // plan..." — only when a brain verb follows, so "can you hear
   // me" and "I need the nearest camera" are not captured.
@@ -718,7 +736,8 @@ bool isExplicitBrainRequest(List<String> tokens) {
   };
   if (tokens.length > 2 &&
       (startsWith(['can', 'you']) || startsWith(['could', 'you'])) &&
-      brainVerbs.contains(tokens[2])) {
+      (brainVerbs.contains(tokens[2]) ||
+          isExplicitBrainRequest(tokens.sublist(2)))) {
     return true;
   }
   if (tokens.length > 4 &&
@@ -762,6 +781,10 @@ bool isExplicitBrainRequest(List<String> tokens) {
       containsPhrase(['school', 'zones']) ||
       containsPhrase(['camera', 'status']) ||
       containsPhrase(['new', 'camera']) ||
+      containsPhrase(['report', 'this', 'camera']) ||
+      containsPhrase(['report', 'that', 'camera']) ||
+      containsPhrase(['this', 'camera', 'is']) ||
+      containsPhrase(['that', 'camera', 'is']) ||
       containsPhrase(['camera', 'is', 'flashing']) ||
       containsPhrase(['camera', 'is', 'out']) ||
       containsPhrase(['is', 'flashing']) ||
@@ -775,6 +798,7 @@ const String kVoiceHelpText =
     'Conditions. Traffic on my route. Are school zones active. '
     'Camera status at State and 79th. '
     'Report the camera at State and 79th is flashing. '
+    'Or report this camera flashing. '
     'Watch my route at 7 on weekdays. '
     'Undo that. Repeat that. Or stop. '
     'With the brain set up, you can also ask me to plan, '

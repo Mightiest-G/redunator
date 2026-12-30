@@ -280,6 +280,10 @@ class VoiceCommandService extends ChangeNotifier {
   /// Saved-route names awaiting a pick (routeChoice popup).
   List<String>? _pendingRouteChoices;
 
+  /// Action waiting on that pick (watch_route + spoken
+  /// schedule), or null for a plain route check.
+  Map<String, Object?>? _pendingRouteChoiceAction;
+
   /// Pending plan offers a safer route: answer is safer /
   /// original / cancel (voice or tap), never a bare yes.
   bool _pendingSaferChoice = false;
@@ -319,6 +323,7 @@ class VoiceCommandService extends ChangeNotifier {
     BrainProposal? plan,
     CameraMatch? match,
     List<String>? routeChoices,
+    Map<String, Object?>? routeChoiceAction,
     bool saferChoice = false,
   }) {
     _confirmationTimer?.cancel();
@@ -327,6 +332,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingBrainPlan = plan;
     _pendingMatch = match;
     _pendingRouteChoices = routeChoices;
+    _pendingRouteChoiceAction = routeChoiceAction;
     _confirmationRequest = request;
     if (!_disposed) notifyListeners();
   }
@@ -361,10 +367,12 @@ class VoiceCommandService extends ChangeNotifier {
     final choices = _pendingRouteChoices;
     if (_confirmationRequest == null || choices == null) return false;
     if (!choices.contains(routeName)) return false;
+    final pendingAction = _pendingRouteChoiceAction;
     _confirmationRequest = null;
     _confirmationTimer?.cancel();
     _confirmationTimer = null;
     _pendingRouteChoices = null;
+    _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
     _pendingBrainPlan = null;
     _pendingMatch = null;
@@ -376,23 +384,35 @@ class VoiceCommandService extends ChangeNotifier {
     if (brainService == null) {
       await _speak(kVoiceUnknownText);
     } else {
-      final proposal = await brainService.proposeCheckRoute(routeName);
+      final proposal = await brainService.proposeRouteChoice(
+        routeName,
+        pendingAction: pendingAction,
+      );
       if (proposal.needsConfirmation && !proposal.isEmpty) {
+        // A safer-route offer asks safer/original; any other
+        // consequential pick (a watch with its schedule)
+        // confirms yes/no, readback naming route + schedule.
+        // Nothing executes on the pick alone.
         final readback = proposal.readback();
+        final safer = proposal.hasSaferChoice;
         _beginConfirmation(
           VoiceConfirmationRequest(
             kind: VoiceConfirmationKind.brainPlan,
-            title: 'Safer route found',
-            body:
-                '$readback\n\nSay safer or original, or tap a button '
-                'below. No answer cancels — nothing is changed.',
+            title: safer ? 'Safer route found' : 'Confirm: do this plan?',
+            body: safer
+                ? '$readback\n\nSay safer or original, or tap a button '
+                      'below. No answer cancels — nothing is changed.'
+                : '$readback\n\nSay yes or no, or tap a button below. '
+                      'No answer cancels — nothing is done.',
             yesLabel: 'Yes, do it',
             noLabel: 'No, cancel',
             timeout: confirmationTimeout,
-            options: const ['Save safer route', 'Keep original route'],
+            options: safer
+                ? const ['Save safer route', 'Keep original route']
+                : const [],
           ),
           plan: proposal,
-          saferChoice: true,
+          saferChoice: safer,
         );
         await _speak(readback);
         if (_confirmationRequest != null && _pendingBrainPlan == proposal) {
@@ -433,6 +453,9 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingMatch = null;
     final choices = _pendingRouteChoices;
     _pendingRouteChoices = null;
+    final choiceWasWatch =
+        _pendingRouteChoiceAction?['action'] == 'watch_route';
+    _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
     // A tap can land during the readback: cut the speech so the
     // result summary is not talked over. Verbal answers arrive
@@ -453,13 +476,14 @@ class VoiceCommandService extends ChangeNotifier {
       await _speak(
         choices != null
             ? 'I did not hear a route, so I cancelled. '
-                  'Ask how your route is any time.'
+                  '${choiceWasWatch ? 'Nothing is being watched. Ask me to watch your route any time.' : 'Ask how your route is any time.'}'
             : 'I did not hear yes, so I cancelled. Nothing was done.',
       );
     } else {
       await _speak(
         choices != null
-            ? 'Okay, cancelled. Ask how your route is any time.'
+            ? 'Okay, cancelled. '
+                  '${choiceWasWatch ? 'Nothing is being watched.' : 'Ask how your route is any time.'}'
             : plan != null
             ? 'Okay, cancelled. Nothing was done.'
             : 'Okay, cancelled. Say the intersection again, '
@@ -487,6 +511,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingBrainPlan = null;
     _pendingMatch = null;
     _pendingRouteChoices = null;
+    _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
     _speechGeneration++;
     if (!_disposed) notifyListeners();
@@ -981,13 +1006,16 @@ class VoiceCommandService extends ChangeNotifier {
         VoiceConfirmationRequest(
           kind: VoiceConfirmationKind.routeChoice,
           title: 'Which route?',
-          body: '$prompt\n\nNo answer cancels — nothing is checked.',
+          body:
+              '$prompt\n\nNo answer cancels — '
+              '${proposal.routeChoiceAction?['action'] == 'watch_route' ? 'nothing is watched.' : 'nothing is checked.'}',
           yesLabel: '',
           noLabel: 'Cancel',
           timeout: confirmationTimeout,
           options: proposal.routeChoices,
         ),
         routeChoices: proposal.routeChoices,
+        routeChoiceAction: proposal.routeChoiceAction,
       );
       await _speak(prompt);
       if (_confirmationRequest != null && _pendingRouteChoices != null) {

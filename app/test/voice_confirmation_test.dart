@@ -331,7 +331,10 @@ class _FakeBrain extends BrainService {
   Future<bool> isConfigured() async => true;
 
   @override
-  Future<BrainProposal> proposeCheckRoute(String routeName) async {
+  Future<BrainProposal> proposeRouteChoice(
+    String routeName, {
+    Map<String, Object?>? pendingAction,
+  }) async {
     checkedRoute = routeName;
     proposals++;
     return BrainProposal(

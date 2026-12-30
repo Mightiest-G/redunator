@@ -19,26 +19,58 @@
 //    model into a substitute action).
 //  - action maps in the brain's wire format -> validate as usual.
 
-/// A check-route ask that cannot pick one saved route:
-/// bare "how is my route" with several saved, a fuzzy name
-/// matching several, or a name matching none. The voice
-/// service speaks [options] as a numbered list and shows
-/// them as tap buttons; the driver answers by number, by
-/// name, or by tap. Never a silent guess (Gabriel,
-/// 2026-12-27: asking about the route did not work well).
+/// A route ask that cannot pick one saved route: bare
+/// "how is my route" or "watch my route at 7 weekdays"
+/// with several saved, a fuzzy name matching several, or a
+/// name matching none. The voice service speaks [options]
+/// as a numbered list and shows them as tap buttons; the
+/// driver answers by number, by name, or by tap. Never a
+/// silent guess (Gabriel, 2026-12-27: asking about the
+/// route did not work well; 2026-12-30, apk92: bare
+/// "watch my route at 7 weekdays" fell to the local brain
+/// instead of asking which route).
 class DirectRouteChoice {
-  const DirectRouteChoice(this.options, {this.spokenName});
+  const DirectRouteChoice(this.options, {this.spokenName, this.pendingAction});
   final List<String> options;
   final String? spokenName;
+
+  /// The action waiting on the pick, in wire format WITHOUT
+  /// its 'route' field — e.g. a watch_route carrying the
+  /// spoken departure hour/weekdays, so the schedule the
+  /// driver already said survives the choice. Null means a
+  /// plain check_route. Picking a route still goes through
+  /// validation and, for consequential actions, the spoken
+  /// yes/no confirmation naming route + schedule.
+  final Map<String, Object?>? pendingAction;
 }
 
+/// Lead-in filler shared by the watch/report/conditions
+/// forms: "hey Freda, please can you watch..." -> "watch...".
+String _stripLeadIns(String text) => text
+    .replaceAll(
+      RegExp(
+        r"^(?:hey )?(?:freda|frida)?,? ?(?:please,? )?"
+        r"(?:can you |could you |would you )?(?:please,? )?",
+      ),
+      '',
+    )
+    .replaceAll(RegExp(r'\s+(?:please|for me)$'), '')
+    .trim();
+
 /// The route-choice for [request], or null when the ask
-/// resolves to one route (or is not a route check at all).
+/// resolves to one route (or is not a route ask at all).
 DirectRouteChoice? parseDirectRouteChoice(
   String request, {
   List<String> savedRouteNames = const [],
 }) {
   if (savedRouteNames.length < 2) return null;
+  // Watch asks first: "watch my route at 7 weekdays" is a
+  // watch with a schedule to preserve, not a route check.
+  final watch = _parseWatchRoute(
+    _stripLeadIns(_normalize(request)),
+    savedRouteNames,
+  );
+  if (watch != null) return watch.choice;
   final intent = _checkRouteIntent(_normalize(request));
   if (intent == null) return null;
   final name = intent.trim();
@@ -51,6 +83,58 @@ DirectRouteChoice? parseDirectRouteChoice(
     (candidates.isEmpty ? savedRouteNames : candidates).take(10).toList(),
     spokenName: name,
   );
+}
+
+/// A deictic camera report: "report this camera flashing",
+/// "that camera is out". The camera is whichever real
+/// camera is nearest the phone — resolved on-device by
+/// the brain service from the driver's position, which is
+/// used locally for the distance check and never sent.
+/// The confirmation names the resolved camera before
+/// anything is reported (Gabriel, apk92: this phrase
+/// failed outright).
+class DirectNearestCameraReport {
+  const DirectNearestCameraReport(this.reportType);
+
+  /// flashing / out / removed (never 'new': "this camera"
+  /// is a camera that exists).
+  final String reportType;
+}
+
+/// How near the nearest known camera must be for "this
+/// camera" to mean it. Beyond this the report fails
+/// plainly instead of naming a camera the driver may not
+/// be looking at; the confirmation readback is the second
+/// guard either way.
+const double kNearestCameraReportMaxM = 500;
+
+/// Parses "report this/that camera flashing/out/etc", or
+/// null when [request] is not that shape. Anchored: a
+/// named intersection ("report the camera at State and
+/// 79th is flashing") is the named-report parser's, and
+/// "report this camera" with no status word claims
+/// nothing.
+DirectNearestCameraReport? parseDirectNearestCameraReport(String request) {
+  final t = _stripLeadIns(_normalize(request));
+  const kindWords =
+      r'(flashing|flash|out of service|out|down|broken|dark|'
+      r'not working|removed|gone|missing)';
+  String kindOf(String word) => switch (word) {
+    'flashing' || 'flash' => 'flashing',
+    'removed' || 'gone' || 'missing' => 'removed',
+    _ => 'out',
+  };
+  // "report this camera flashing" / "report that camera is
+  // out" / "this camera is flashing" / "that camera out" /
+  // "report this one as flashing".
+  var m = RegExp(
+    '^(?:report )?(?:this|that) (?:camera|one) '
+    '(?:is )?(?:as )?$kindWords\$',
+  ).firstMatch(t);
+  // "report this flashing camera".
+  m ??= RegExp('^report (?:this|that) $kindWords camera\$').firstMatch(t);
+  if (m == null) return null;
+  return DirectNearestCameraReport(kindOf(m.group(1)!));
 }
 
 /// Matches a spoken answer to a route-choice list: a number
@@ -126,8 +210,10 @@ String? matchRouteChoiceAnswer(String answer, List<String> options) {
       }
     }
   }
-  // Name said back, with any check phrasing around it.
+  // Name said back, with any check/watch phrasing around it
+  // ("watch West Pullman", "the West Pullman route").
   var name = _checkRouteIntent(text) ?? text;
+  name = name.replaceAll(RegExp(r'^(?:watch|check|keep an eye on)\s+'), '');
   name = name
       .replaceAll(RegExp(r'\b(my|the|route|root|routes|roots|please)\b'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
@@ -226,6 +312,85 @@ String _cleanPlace(String raw) {
   return p;
 }
 
+/// One parsed watch ask: exactly one of [action] (route
+/// resolved) or [choice] (several saved, pick one first —
+/// the spoken schedule rides in the choice's pending
+/// action). Null return = not a watch ask at all.
+({Map<String, Object?>? action, DirectRouteChoice? choice})? _parseWatchRoute(
+  String t,
+  List<String> saved,
+) {
+  const r = r'(?:route|root|routes|roots)';
+  // "watch my work route at 7 on weekdays", "watch my route
+  // at 7 weekdays" (no "on"), "watch my root at seven
+  // weekly", "keep an eye on my route, i leave at 6 30 in
+  // the morning", "watch my route" (defaults spoken in the
+  // confirmation).
+  final m = RegExp('^(?:watch|keep an eye on) (?:my |the )?(.+? )?$r\\b(.*)\$')
+      .firstMatch(t);
+  if (m == null) return null;
+  var name = (m.group(1) ?? '').trim();
+  var rest = (m.group(2) ?? '').trim();
+  // "watch my route to work at 7": destination words are the
+  // route name hint when no name preceded "route".
+  if (name.isEmpty && rest.startsWith('to ')) {
+    final hint = RegExp(
+      r'^to (.+?)(?=\s+(?:at|on|every|weekly|weekdays?|weekends?|'
+      r'monday|tuesday|wednesday|thursday|friday|saturday|'
+      r'sunday|leaving|departing)\b|$)',
+    ).firstMatch(rest);
+    if (hint != null) {
+      name = hint.group(1)!.trim();
+      rest = rest.substring(hint.end).trim();
+    }
+  }
+  // Schedule first, so an ambiguous route name keeps the
+  // departure time/days the driver already said.
+  final schedule = _parseWatchSchedule(rest);
+  Map<String, Object?> watchAction(String? route) => {
+    'action': 'watch_route',
+    'route': ?route,
+    if (schedule.hour != null) 'hour': schedule.hour,
+    if (schedule.minute != null) 'minute': schedule.minute,
+    if (schedule.weekdays.isNotEmpty) 'weekdays': schedule.weekdays,
+    if (schedule.leadMinutes != null) 'lead_minutes': schedule.leadMinutes,
+  };
+  if (saved.length == 1) {
+    return (action: watchAction(saved.single), choice: null);
+  }
+  if (saved.isEmpty) {
+    // Still parses; the validator answers plainly that
+    // there are no saved routes yet.
+    return (
+      action: watchAction(name.isEmpty ? 'saved route' : _titleish(name)),
+      choice: null,
+    );
+  }
+  if (name.isNotEmpty) {
+    final candidates = _routeCandidates(name, saved);
+    if (candidates.length == 1) {
+      return (action: watchAction(candidates.single), choice: null);
+    }
+    return (
+      action: null,
+      choice: DirectRouteChoice(
+        (candidates.isEmpty ? saved : candidates).take(10).toList(),
+        spokenName: name,
+        pendingAction: watchAction(null),
+      ),
+    );
+  }
+  // Bare "my route" with several saved: ask which, keeping
+  // the schedule — never guess, never the local brain.
+  return (
+    action: null,
+    choice: DirectRouteChoice(
+      saved.take(10).toList(),
+      pendingAction: watchAction(null),
+    ),
+  );
+}
+
 /// Route watch, live conditions, camera status, and camera
 /// reports — clear forms only, anchored to the whole sentence.
 /// Anything fuzzier returns null for the brain. Route-name
@@ -236,16 +401,7 @@ Map<String, Object?>? _parseWatchConditionsReport(
   List<String> saved,
 ) {
   const r = r'(?:route|root|routes|roots)';
-  var t = text
-      .replaceAll(
-        RegExp(
-          r"^(?:hey )?(?:freda |frida )?(?:please )?"
-          r"(?:can you |could you |would you )?(?:please )?",
-        ),
-        '',
-      )
-      .replaceAll(RegExp(r'\s+(?:please|for me)$'), '')
-      .trim();
+  final t = _stripLeadIns(text);
 
   String? resolveRoute(String spoken) {
     final name = spoken
@@ -272,47 +428,25 @@ Map<String, Object?>? _parseWatchConditionsReport(
     return {'action': 'stop_route_watch', 'route': route};
   }
 
-  // --- Watch route: "watch my work route at 7 on weekdays",
-  // "keep an eye on my route, i leave at 6 30 in the morning",
-  // "watch my route" (defaults spoken in the confirmation). ---
-  m = RegExp('^(?:watch|keep an eye on) (?:my |the )?(.+? )?$r\\b(.*)\$')
-      .firstMatch(t);
-  if (m != null) {
-    var name = (m.group(1) ?? '').trim();
-    var rest = (m.group(2) ?? '').trim();
-    // "watch my route to work at 7": destination words are the
-    // route name hint when no name preceded "route".
-    if (name.isEmpty && rest.startsWith('to ')) {
-      final hint = RegExp(
-        r'^to (.+?)(?=\s+(?:at|on|every|weekdays?|weekends?|'
-        r'monday|tuesday|wednesday|thursday|friday|saturday|'
-        r'sunday|leaving|departing)\b|$)',
-      ).firstMatch(rest);
-      if (hint != null) {
-        name = hint.group(1)!.trim();
-        rest = rest.substring(hint.end).trim();
-      }
-    }
-    final route = resolveRoute(name);
-    if (route == null) return null;
-    final schedule = _parseWatchSchedule(rest);
-    return {
-      'action': 'watch_route',
-      'route': route,
-      if (schedule.hour != null) 'hour': schedule.hour,
-      if (schedule.minute != null) 'minute': schedule.minute,
-      if (schedule.weekdays.isNotEmpty) 'weekdays': schedule.weekdays,
-      if (schedule.leadMinutes != null) 'lead_minutes': schedule.leadMinutes,
-    };
-  }
+  // --- Watch route (see _parseWatchRoute). Ambiguous
+  // with several saved returns null here; the route-choice
+  // list owns that ask, schedule preserved. ---
+  final watch = _parseWatchRoute(t, saved);
+  if (watch != null) return watch.action;
 
   // --- Camera report ---
+  // "report this camera flashing" resolves to the nearest
+  // real camera on-device (brain service, position never
+  // sent); it is not a named camera called "This".
+  if (parseDirectNearestCameraReport(t) != null) return null;
   String reportKind(String word) => switch (word) {
     'flashing' || 'flash' => 'flashing',
     'removed' || 'gone' || 'missing' => 'removed',
     _ => 'out',
   };
-  const kindWords = r'(flashing|flash|out|down|broken|dark|removed|gone)';
+  const kindWords =
+      r'(flashing|flash|out of service|out|down|broken|dark|'
+      r'not working|removed|gone|missing)';
   // "report a new camera at state and 79th" / "new camera at ..."
   m = RegExp(
     r'^(?:report |there is |there s |i see |spotted )?'
@@ -473,12 +607,17 @@ _parseWatchSchedule(String rest) {
   }
 
   var weekdays = const <int>[];
-  if (RegExp(r'\bweekdays?\b').hasMatch(text)) {
-    weekdays = const [1, 2, 3, 4, 5];
-  } else if (RegExp(r'\bweekends?\b').hasMatch(text)) {
+  // "weekly" / "every week" alone means the recurring
+  // weekday watch (the confirmation readback says
+  // "weekdays", so the driver hears exactly what will be
+  // set). A more specific day word alongside it wins:
+  // "weekly on weekends", "every week on mondays".
+  if (RegExp(r'\bweekends?\b').hasMatch(text)) {
     weekdays = const [6, 7];
   } else if (RegExp(r'\b(?:every day|daily)\b').hasMatch(text)) {
     weekdays = const [1, 2, 3, 4, 5, 6, 7];
+  } else if (RegExp(r'\bweekdays?\b').hasMatch(text)) {
+    weekdays = const [1, 2, 3, 4, 5];
   } else {
     const dayWords = {
       'monday': 1,
@@ -508,7 +647,11 @@ _parseWatchSchedule(String rest) {
       final day = dayWords[token];
       if (day != null) found.add(day);
     }
-    if (found.isNotEmpty) weekdays = found.toList()..sort();
+    if (found.isNotEmpty) {
+      weekdays = found.toList()..sort();
+    } else if (RegExp(r'\b(?:weekly|every week)\b').hasMatch(text)) {
+      weekdays = const [1, 2, 3, 4, 5];
+    }
   }
 
   int? hour;

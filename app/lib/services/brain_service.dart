@@ -17,6 +17,8 @@
 // alerts. The voice service only routes requests here when
 // [enabled] is true; the brain additionally needs the user's
 // own provider/key in Settings.
+import '../api/models.dart';
+import '../api/routing.dart';
 import 'brain_action.dart';
 import 'brain_client.dart';
 import 'brain_direct.dart';
@@ -34,6 +36,8 @@ class BrainProposal {
     this.routePreviews = const {},
     this.routeCheckPreviews = const {},
     this.routeChoices = const [],
+    this.routeChoiceAction,
+    this.notice,
     this.now,
   });
 
@@ -73,20 +77,69 @@ class BrainProposal {
   /// exactly that route. Never a silent guess.
   final List<String> routeChoices;
 
+  /// Action waiting on a [routeChoices] pick, wire format
+  /// without 'route' (a watch_route with its spoken
+  /// schedule). Null = plain check_route. The pick fills
+  /// the route in and re-validates; consequential actions
+  /// still confirm by voice/tap before executing.
+  final Map<String, Object?>? routeChoiceAction;
+
+  /// Plain spoken outcome with no actions — e.g. a
+  /// "report this camera" that could not resolve (no
+  /// location, nearest camera too far). Spoken as-is;
+  /// nothing was sent or changed.
+  final String? notice;
+
   /// Proposal clock, for spoken day labels in plan readbacks.
   final DateTime? now;
 
   bool get needsConfirmation =>
       actions.any((a) => a.consequential) || hasSaferChoice;
 
-  /// Spoken numbered list for [routeChoices].
+  /// Spoken numbered list for [routeChoices]. A pending
+  /// watch names its schedule in the question, so the
+  /// driver hears the departure time/days being kept.
   String routeChoicePrompt() {
     final list = [
       for (var i = 0; i < routeChoices.length; i++)
         '${i + 1}, ${routeChoices[i]}',
     ].join('. ');
+    final pending = routeChoiceAction;
+    if (pending != null && pending['action'] == 'watch_route') {
+      final hour = pending['hour'];
+      final minute = pending['minute'];
+      final days = pending['weekdays'];
+      final when = [
+        if (hour is int)
+          'leaving ${spokenTime(hour, minute is int ? minute : 0)}',
+        if (days is List && days.isNotEmpty)
+          'on ${_weekdayListLabel(days.whereType<int>().toList())}',
+      ].join(' ');
+      return 'Which route should I watch${when.isEmpty ? '' : ', $when'}? '
+          '$list. Say the number or the name, or tap it on screen.';
+    }
     return 'Which route do you mean? $list. '
         'Say the number or the name, or tap it on screen.';
+  }
+
+  static String _weekdayListLabel(List<int> days) {
+    final set = days.toSet();
+    if (set.length == 7) return 'every day';
+    if (set.length == 5 && set.containsAll(const {1, 2, 3, 4, 5})) {
+      return 'weekdays';
+    }
+    if (set.length == 2 && set.containsAll(const {6, 7})) return 'weekends';
+    const names = [
+      'Mondays',
+      'Tuesdays',
+      'Wednesdays',
+      'Thursdays',
+      'Fridays',
+      'Saturdays',
+      'Sundays',
+    ];
+    final sorted = [...set]..sort();
+    return sorted.map((d) => names[d - 1]).join(', ');
   }
 
   bool get isEmpty => actions.isEmpty;
@@ -105,6 +158,9 @@ class BrainProposal {
         '${dropped.length == 1 ? 'was' : 'were'} not valid: '
         '$shown$more.',
       );
+    }
+    if (actions.isEmpty && notice != null) {
+      return notice!;
     }
     if (actions.isEmpty) {
       // A plain no-saved-routes answer stands alone; the
@@ -235,18 +291,32 @@ class BrainService {
   bool hasDirectCommand(String request) {
     final names = host.savedRoutes().map((r) => r.name).toList();
     return parseDirectBrainCommand(request, savedRouteNames: names) != null ||
-        parseDirectRouteChoice(request, savedRouteNames: names) != null;
+        parseDirectRouteChoice(request, savedRouteNames: names) != null ||
+        parseDirectNearestCameraReport(request) != null;
   }
 
   /// Validated check_route proposal for one exact saved
   /// route — the pick from a [BrainProposal.routeChoices]
   /// list, by voice or tap.
-  Future<BrainProposal> proposeCheckRoute(String routeName) async {
+  Future<BrainProposal> proposeCheckRoute(String routeName) =>
+      proposeRouteChoice(routeName);
+
+  /// Validated proposal for the route picked from a
+  /// [BrainProposal.routeChoices] list: the pending action
+  /// (a watch_route with its spoken schedule) with the
+  /// picked route filled in, or a plain check_route when
+  /// there is no pending action. Consequential picks still
+  /// confirm by voice/tap in the voice service.
+  Future<BrainProposal> proposeRouteChoice(
+    String routeName, {
+    Map<String, Object?>? pendingAction,
+  }) async {
     final cameras = await host.cameras();
+    final action = pendingAction == null
+        ? {'action': 'check_route', 'route': routeName}
+        : {...pendingAction, 'route': routeName};
     final validation = validateBrainPlan(
-      [
-        {'action': 'check_route', 'route': routeName},
-      ],
+      [action],
       BrainValidationContext(
         cameras: cameras
             .map((c) => (cameraId: c.cameraId, intersection: c.intersection))
@@ -259,18 +329,103 @@ class BrainService {
     );
     if (validation.actions.isEmpty) {
       return BrainProposal(
-        request: 'check route $routeName',
+        request: '${action['action']} $routeName',
         actions: validation.actions,
         dropped: validation.dropped,
         now: _now(),
       );
     }
-    return _withDeparturePreviews('check route $routeName', validation);
+    return _withDeparturePreviews('${action['action']} $routeName', validation);
+  }
+
+  /// "Report this camera flashing" -> validated
+  /// report_camera for the nearest real camera, or a plain
+  /// spoken failure ([BrainProposal.notice]) when there is
+  /// no location or the nearest camera is too far to be
+  /// "this camera". Position stays on the phone: only the
+  /// public camera's id/intersection enter the plan, and
+  /// the confirmation readback names that camera before
+  /// the driver says yes.
+  Future<BrainProposal> _proposeNearestCameraReport(
+    String request,
+    DirectNearestCameraReport report,
+    List<Intersection> cameras,
+    BrainValidationContext validationContext,
+  ) async {
+    BrainProposal fail(String notice) => BrainProposal(
+      request: request,
+      actions: const [],
+      dropped: const [],
+      notice: notice,
+      now: _now(),
+    );
+    const sayIntersection =
+        'Say the intersection instead, like: report the camera '
+        'at State and 79th is flashing.';
+    ({double latitude, double longitude})? pos;
+    try {
+      pos = await host.position();
+    } catch (_) {
+      pos = null;
+    }
+    if (pos == null) {
+      return fail(
+        'I need your location to find this camera, so I did '
+        'not send a report. Check location permission. '
+        '$sayIntersection',
+      );
+    }
+    Intersection? best;
+    var bestM = double.infinity;
+    for (final cam in cameras) {
+      if (cam.latitude == null || cam.longitude == null) continue;
+      final d = RouteService.distanceM(
+        LatLngPoint(pos.latitude, pos.longitude),
+        LatLngPoint(cam.latitude!, cam.longitude!),
+      );
+      if (d < bestM) {
+        bestM = d;
+        best = cam;
+      }
+    }
+    if (best == null) {
+      return fail(
+        'I could not find a camera near you, so I did not '
+        'send a report. $sayIntersection',
+      );
+    }
+    if (bestM > kNearestCameraReportMaxM) {
+      final away = bestM >= 1000
+          ? '${(bestM / 1000).toStringAsFixed(1)} kilometres'
+          : '${bestM.round()} metres';
+      return fail(
+        'The nearest camera I know is ${best.intersection}, '
+        'about $away away. That is too far to call it this '
+        'camera, so I did not send a report. $sayIntersection',
+      );
+    }
+    final validation = validateBrainPlan([
+      {
+        'action': 'report_camera',
+        'report_type': report.reportType,
+        'camera': best.intersection,
+      },
+    ], validationContext);
+    return _withDeparturePreviews(request, validation);
   }
 
   Future<BrainProposal> propose(String request) async {
     final config = configProvider();
-    final cameras = await host.cameras();
+    // A deictic camera report with an unloadable camera
+    // list fails plainly (empty list -> no camera near
+    // you, nothing sent) instead of a generic brain error.
+    List<Intersection> cameras;
+    try {
+      cameras = await host.cameras();
+    } catch (_) {
+      if (parseDirectNearestCameraReport(request) == null) rethrow;
+      cameras = const [];
+    }
     final saved = host.saved();
     final context = BrainContext(
       nowLabel: _nowLabel(),
@@ -325,7 +480,24 @@ class BrainService {
         actions: const [],
         dropped: const [],
         routeChoices: choice.options,
+        routeChoiceAction: choice.pendingAction,
         now: _now(),
+      );
+    }
+    // "Report this camera flashing": resolve "this camera"
+    // to the nearest real camera ON THE PHONE. The driver's
+    // position is used only for this local distance check —
+    // it is never sent; the validated report carries only
+    // the public camera, and the confirmation names it.
+    // No location / nearest too far fails plainly with
+    // nothing sent, never a guess and never the model.
+    final nearestReport = parseDirectNearestCameraReport(request);
+    if (nearestReport != null) {
+      return _proposeNearestCameraReport(
+        request,
+        nearestReport,
+        cameras,
+        validationContext,
       );
     }
     final direct = parseDirectBrainCommand(

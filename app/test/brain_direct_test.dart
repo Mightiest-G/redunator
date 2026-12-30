@@ -356,4 +356,194 @@ void main() {
       }
     });
   });
+
+  group('watch route phrases (Gabriel, apk92)', () {
+    const saved = ['Chicago Heights', 'West Pullman'];
+
+    test('bare my route, several saved: choice keeps schedule', () {
+      // The exact failing phrase, plus root / no-on / seven /
+      // weekly variants. None may fall through to the brain:
+      // each is a route choice carrying hour 7 + weekdays.
+      for (final phrase in [
+        'Watch my route at 7 weekdays',
+        'watch my route at 7 on weekdays',
+        'watch my root at 7 weekdays',
+        'watch my route at seven weekdays',
+        'watch my route at 7 weekly',
+        'watch my route weekly at seven',
+        'hey Freda, watch my route at 7 weekdays',
+        'can you watch my route at 7 weekdays',
+        'please watch my root at seven weekly',
+      ]) {
+        final choice = parseDirectRouteChoice(phrase, savedRouteNames: saved);
+        expect(choice, isNotNull, reason: phrase);
+        expect(choice!.options, saved, reason: phrase);
+        expect(choice.pendingAction, {
+          'action': 'watch_route',
+          'hour': 7,
+          'minute': 0,
+          'weekdays': [1, 2, 3, 4, 5],
+        }, reason: phrase);
+        // Not a direct action: the pick must come first.
+        expect(
+          parseDirectBrainCommand(phrase, savedRouteNames: saved),
+          isNull,
+          reason: phrase,
+        );
+        // Voice routing: brain request, never a camera query.
+        expect(
+          parseVoiceCommand(phrase).kind,
+          VoiceCommandKind.brainRequest,
+          reason: phrase,
+        );
+      }
+    });
+
+    test('named route watch parses directly, weekly included', () {
+      for (final phrase in [
+        'watch my West Pullman route at 7 weekdays',
+        'watch my West Pullman root at seven weekly',
+        'watch my west pull man route at 7 on weekdays',
+      ]) {
+        final r = parseDirectBrainCommand(phrase, savedRouteNames: saved);
+        expect(r!.single, {
+          'action': 'watch_route',
+          'route': 'West Pullman',
+          'hour': 7,
+          'minute': 0,
+          'weekdays': [1, 2, 3, 4, 5],
+        }, reason: phrase);
+        expect(
+          parseDirectRouteChoice(phrase, savedRouteNames: saved),
+          isNull,
+          reason: phrase,
+        );
+      }
+    });
+
+    test('one saved route: bare watch resolves to it', () {
+      expect(
+        parseDirectBrainCommand(
+          'watch my route at 7 weekdays',
+          savedRouteNames: ['West Pullman'],
+        )!.single['route'],
+        'West Pullman',
+      );
+    });
+
+    test('unknown/ambiguous name: choice, schedule kept', () {
+      final unknown = parseDirectRouteChoice(
+        'watch my Gary route at 7 weekdays',
+        savedRouteNames: saved,
+      );
+      expect(unknown!.options, saved);
+      expect(unknown.pendingAction!['hour'], 7);
+      final ambiguous = parseDirectRouteChoice(
+        'watch my heights route at 7 weekdays',
+        savedRouteNames: ['Chicago Heights', 'Gary Heights', 'Work'],
+      );
+      expect(ambiguous!.options, ['Chicago Heights', 'Gary Heights']);
+      expect(ambiguous.pendingAction!['weekdays'], [1, 2, 3, 4, 5]);
+    });
+
+    test('weekly yields to a more specific day word', () {
+      final r = parseDirectBrainCommand(
+        'watch my West Pullman route at 7 weekly on weekends',
+        savedRouteNames: saved,
+      );
+      expect(r!.single['weekdays'], [6, 7]);
+      final mondays = parseDirectBrainCommand(
+        'watch my West Pullman route every week on mondays at 7',
+        savedRouteNames: saved,
+      );
+      expect(mondays!.single['weekdays'], [1]);
+    });
+
+    test('choice answer accepts watch phrasing', () {
+      expect(
+        matchRouteChoiceAnswer('watch West Pullman', saved),
+        'West Pullman',
+      );
+      expect(matchRouteChoiceAnswer('two', saved), 'West Pullman');
+    });
+  });
+
+  group('report this camera (Gabriel, apk92)', () {
+    test('deictic forms parse to a nearest-camera report', () {
+      final cases = {
+        'Report this camera flashing': 'flashing',
+        'report that camera flashing': 'flashing',
+        'report this camera is flashing': 'flashing',
+        'this camera is flashing': 'flashing',
+        'that camera is out': 'out',
+        'report this camera out of service': 'out',
+        'report that camera down': 'out',
+        'report this camera broken': 'out',
+        'report this camera dark': 'out',
+        'report this camera not working': 'out',
+        'report that camera removed': 'removed',
+        'report this camera gone': 'removed',
+        'report this camera missing': 'removed',
+        'report this one as flashing': 'flashing',
+        'report this flashing camera': 'flashing',
+        'hey Freda, report this camera flashing': 'flashing',
+        'please report that camera flashing': 'flashing',
+        'can you report this camera flashing': 'flashing',
+        'could you report that camera is out': 'out',
+      };
+      cases.forEach((phrase, kind) {
+        expect(
+          parseDirectNearestCameraReport(phrase)?.reportType,
+          kind,
+          reason: phrase,
+        );
+        // Voice routing lead-ins send it to the direct
+        // parser, never unknown/local-brain fallback.
+        expect(
+          parseVoiceCommand(phrase).kind,
+          VoiceCommandKind.brainRequest,
+          reason: phrase,
+        );
+        // The pure parser must not invent a camera named
+        // "This": resolution needs the phone's position.
+        expect(parseDirectBrainCommand(phrase), isNull, reason: phrase);
+      });
+    });
+
+    test('named reports and ticket report are untouched', () {
+      expect(
+        parseDirectNearestCameraReport(
+          'report the camera at State and 79th is flashing',
+        ),
+        isNull,
+      );
+      expect(
+        parseDirectBrainCommand(
+          'report the camera at State and 79th is flashing',
+        )!.single,
+        {
+          'action': 'report_camera',
+          'report_type': 'flashing',
+          'camera': 'State And 79th',
+        },
+      );
+      expect(
+        parseDirectBrainCommand(
+          'report the camera at State and 79th is out of service',
+        )!.single['report_type'],
+        'out',
+      );
+      // No status word: claims nothing.
+      expect(parseDirectNearestCameraReport('report this camera'), isNull);
+      // Ticket reporting keeps its instant deterministic path.
+      expect(
+        parseVoiceCommand('report a ticket').kind,
+        VoiceCommandKind.reportTicket,
+      );
+      expect(
+        parseVoiceCommand('can you report a ticket').kind,
+        isNot(VoiceCommandKind.brainRequest),
+      );
+    });
+  });
 }
