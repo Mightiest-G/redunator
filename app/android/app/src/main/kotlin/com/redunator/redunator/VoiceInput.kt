@@ -66,6 +66,10 @@ private val WAKE_PHRASES = listOf(
     listOf("hey", "frieda"), listOf("okay", "frieda"), listOf("ok", "frieda"),
     listOf("hey", "free", "da"), listOf("okay", "free", "da"),
     listOf("ok", "free", "da"),
+    listOf("hey", "fred", "ah"), listOf("okay", "fred", "ah"),
+    listOf("ok", "fred", "ah"),
+    listOf("hey", "free", "dah"), listOf("okay", "free", "dah"),
+    listOf("ok", "free", "dah"),
 )
 
 private fun normalize(text: String): List<String> =
@@ -106,7 +110,7 @@ private fun recognizerIntent(): Intent =
         // On-device only: prefer offline recognition; the on-device
         // recognizer (when used) never leaves the phone at all.
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 8)
         // Noise robustness hints (recognizers may ignore):
         // longer endpoint silence so road noise / pauses do
         // not clip commands; focused biasing on API 33+.
@@ -134,6 +138,12 @@ private fun recognizerIntent(): Intent =
                     "read my digest", "safest time to leave",
                     "State and 79th", "Cicero and I55",
                     "Chicago Heights", "West Pullman",
+                    "yes", "no", "stop", "undo that", "help",
+                    "save a route", "how is my route",
+                    "is there a safer route", "stop watching",
+                    "report this camera out", "weather",
+                    "turn on dark mode", "use the offline map",
+                    "use Google maps", "repeat that",
                 ),
             )
         }

@@ -245,7 +245,7 @@ saved, renamed, or removed without your yes.
 ## Noise robustness (2026-12-31)
 
 Gabriel was unsure Freda can hear through a lot of noise.
-Built: recognizer returns 5 alternatives with confidence;
+Built: recognizer returns 8 alternatives with confidence;
 Freda ranks every alternative against her command list (a
 real command ranked second beats a garble ranked first);
 wake variants freida/fredda/freeda/frieda/free-da (hey/okay/
@@ -256,7 +256,14 @@ level tracked. When confidence is low — or noise is high
 and confidence middling — she repeats back "I heard: … Is
 that right? Say yes or no" (tap buttons too) and does
 nothing on no/silence. A low-confidence "yes" never
-executes a pending plan; "stop" always acts at once.
+executes a pending plan or a repeat-back command (she asks
+again; tap Yes always works); "stop" always acts at once.
+Confirming a repeat-back by voice or tap runs the original
+command — fixed after apk96, where the echo guard swallowed
+confirmed commands over two words. Ranking is by specificity
+(yes/no/stop > direct command > generic request > garble),
+biasing covers yes/no/stop and the route/report/settings
+phrases, and wake variants include fred-ah / free-dah.
 Honest limit: Android's recognizer owns the microphone, so
 app-level noise suppression/gain cannot attach to it; the
 recognizer's own front end does that work. Recorded-noise

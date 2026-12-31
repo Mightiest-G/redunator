@@ -502,6 +502,7 @@ class VoiceCommandService extends ChangeNotifier {
     _confirmationTimer = null;
     final plan = _pendingBrainPlan;
     final heardCommand = _pendingHeardCommand;
+    _pendingHeardCommand = null;
     _pendingBrainPlan = null;
     final match = _pendingMatch;
     _pendingMatch = null;
@@ -823,7 +824,7 @@ class VoiceCommandService extends ChangeNotifier {
         confidence != null &&
         (confidence < kVoiceLowConfidence || (noisy && confidence < 0.65));
     if (unsure && kind != VoiceCommandKind.stop) {
-      if (confirming && _pendingHeardCommand == null) {
+      if (confirming) {
         if (kind == VoiceCommandKind.confirmYes) {
           final readback = _lastSpoken;
           await _speak(
@@ -879,8 +880,14 @@ class VoiceCommandService extends ChangeNotifier {
     _lastHeard = transcript;
     // Echo guard: never obey our own spoken reply picked up by the
     // mic (e.g. "stop" inside a longer sentence we just said).
+    // A repeat-back command the driver just confirmed is the one
+    // exception: the question itself contains the command ("I
+    // heard: watch my route at 7 weekdays"), so without this the
+    // guard silently swallowed every confirmed command over two
+    // words and Freda never continued the task (apk96).
     final heard = normalizeVoiceText(transcript);
-    if (_lastSpoken.isNotEmpty &&
+    if (!confirmedHeard &&
+        _lastSpoken.isNotEmpty &&
         heard.isNotEmpty &&
         normalizeVoiceText(_lastSpoken).contains(heard) &&
         heard.split(' ').length > 2) {
@@ -892,8 +899,12 @@ class VoiceCommandService extends ChangeNotifier {
       }
       return;
     }
+    // A confirmed repeat-back is a fresh command, not an answer
+    // to the popup that just resolved: parse it standalone even
+    // though the phase still reads confirming.
     final confirming =
-        _confirmationRequest != null || _phase == VoicePhase.confirming;
+        !confirmedHeard &&
+        (_confirmationRequest != null || _phase == VoicePhase.confirming);
     final command = parseVoiceCommand(
       transcript,
       awaitingConfirmation: confirming,

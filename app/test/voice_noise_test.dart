@@ -96,6 +96,8 @@ void main() {
         'ok freeda help',
         'hey frieda nearest camera',
         'hey free da nearest camera',
+        'hey fred ah nearest camera',
+        'okay free dah stop',
       ]) {
         expect(containsWakePhrase(phrase), isTrue, reason: phrase);
       }
@@ -123,6 +125,9 @@ void main() {
       ('what are condishuns', VoiceCommandKind.brainRequest),
       ('traffick on my rout', VoiceCommandKind.brainRequest),
       ('is there a safe er root', VoiceCommandKind.brainRequest),
+      ('near east cam ra', VoiceCommandKind.nearestCamera),
+      ('wether and trafic', VoiceCommandKind.brainRequest),
+      ('scool zones', VoiceCommandKind.brainRequest),
     ];
     test('all parse to the intended command', () {
       for (final (text, kind) in corpus) {
@@ -138,6 +143,26 @@ void main() {
         VoiceTranscriptCandidate('nearest camera', confidence: 0.41),
       ]);
       expect(chosen.text, 'nearest camera');
+    });
+    test('deterministic command beats generic brain garble', () {
+      final chosen = chooseVoiceTranscript(const [
+        VoiceTranscriptCandidate(
+          'watch the thing over there by the road',
+          confidence: 0.85,
+        ),
+        VoiceTranscriptCandidate('nearest camera', confidence: 0.35),
+      ]);
+      expect(chosen.text, 'nearest camera');
+    });
+    test('yes answer beats garble while confirming', () {
+      final chosen = chooseVoiceTranscript(
+        const [
+          VoiceTranscriptCandidate('watch my route', confidence: 0.80),
+          VoiceTranscriptCandidate('yes', confidence: 0.40),
+        ],
+        awaitingConfirmation: true,
+      );
+      expect(chosen.text, 'yes');
     });
     test('confidence breaks ties between known commands', () {
       final chosen = chooseVoiceTranscript(const [
@@ -183,6 +208,61 @@ void main() {
       expect(tts.spoken.last, isNot(contains('metres')));
       engine.emit(const VoiceFinal('yes', confidence: 0.9));
       await pumpEventQueue();
+      expect(tts.spoken.last, contains('STATE AND 79TH'));
+    });
+
+    // Regression (apk96, Gabriel): the repeat-back question
+    // contains the command, so the echo guard swallowed every
+    // confirmed command over two words — Freda asked, Gabriel
+    // said yes, and nothing happened. Multi-word commands must
+    // continue after a voice yes AND a tap yes.
+    test('multi-word command: voice yes continues the task', () async {
+      engine.emit(
+        const VoiceFinal('what is the nearest camera', confidence: 0.30),
+      );
+      await pumpEventQueue();
+      expect(
+        service.confirmationRequest?.kind,
+        VoiceConfirmationKind.heardCommand,
+      );
+      expect(tts.spoken.last, contains('I heard: what is the nearest camera'));
+      engine.emit(const VoiceFinal('yes', confidence: 0.9));
+      await pumpEventQueue();
+      expect(service.confirmationRequest, isNull);
+      expect(tts.spoken.last, contains('STATE AND 79TH'));
+    });
+
+    test('multi-word command: tap yes continues the task', () async {
+      engine.emit(
+        const VoiceFinal('watch my route at 7 weekdays', confidence: 0.30),
+      );
+      await pumpEventQueue();
+      expect(
+        service.confirmationRequest?.kind,
+        VoiceConfirmationKind.heardCommand,
+      );
+      await service.confirmByTap(true);
+      await pumpEventQueue();
+      expect(service.confirmationRequest, isNull);
+      // No brain in this harness: continuing the task means the
+      // brain-request flow runs and answers plainly, not silence.
+      expect(tts.spoken.last, isNot(contains('I heard:')));
+      expect(tts.spoken.last, contains('brain'));
+    });
+
+    test('low-confidence yes to repeat-back re-prompts, then yes runs',
+        () async {
+      engine.emit(
+        const VoiceFinal('what is the nearest camera', confidence: 0.30),
+      );
+      await pumpEventQueue();
+      engine.emit(const VoiceFinal('yes', confidence: 0.25));
+      await pumpEventQueue();
+      expect(service.confirmationRequest, isNotNull);
+      expect(tts.spoken.last, contains('not sure I heard yes'));
+      engine.emit(const VoiceFinal('yes', confidence: 0.95));
+      await pumpEventQueue();
+      expect(service.confirmationRequest, isNull);
       expect(tts.spoken.last, contains('STATE AND 79TH'));
     });
 

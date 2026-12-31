@@ -99,6 +99,12 @@ const List<List<String>> kWakePhrases = [
   ['hey', 'free', 'da'],
   ['okay', 'free', 'da'],
   ['ok', 'free', 'da'],
+  ['hey', 'fred', 'ah'],
+  ['okay', 'fred', 'ah'],
+  ['ok', 'fred', 'ah'],
+  ['hey', 'free', 'dah'],
+  ['okay', 'free', 'dah'],
+  ['ok', 'free', 'dah'],
 ];
 
 /// Normalizes recognizer text for parsing: lowercase, punctuation
@@ -128,6 +134,11 @@ List<String> _foldNoiseMishears(List<String> tokens) {
     ['flash', 'in']: 'flashing',
     ['near', 'ist']: 'nearest',
     ['close', 'ist']: 'closest',
+    ['near', 'east']: 'nearest',
+    ['cam', 'ra']: 'camera',
+    ['off', 'line']: 'offline',
+    ['goo', 'gle']: 'google',
+    ['dark', 'mode']: 'dark mode',
   };
   const words = {
     'camra': 'camera',
@@ -148,6 +159,18 @@ List<String> _foldNoiseMishears(List<String> tokens) {
     'roote': 'route',
     'weekdaze': 'weekdays',
     'repport': 'report',
+    'wether': 'weather',
+    'wedder': 'weather',
+    'scool': 'school',
+    'skool': 'school',
+    'camras': 'cameras',
+    'cameraz': 'cameras',
+    'roots': 'routes',
+    'routs': 'routes',
+    'weekdais': 'weekdays',
+    'flashhing': 'flashing',
+    'conditons': 'conditions',
+    'trafic': 'traffic',
   };
   final out = <String>[];
   var i = 0;
@@ -335,11 +358,23 @@ VoiceTranscriptCandidate chooseVoiceTranscript(
       c.text,
       awaitingConfirmation: awaitingConfirmation,
     ).kind;
-    final known =
-        kind != VoiceCommandKind.unknown || (isDirect?.call(c.text) ?? false);
-    // Known shape dominates; then confidence; then rank.
+    final direct = isDirect?.call(c.text) ?? false;
+    // Specificity tiers: a yes/no/stop answer while confirming
+    // beats everything; a deterministic or direct command beats
+    // a generic brain request, which beats unknown speech. Car
+    // noise often ranks a long garble (parsed as a brain
+    // request) above the short real command.
+    final tier = switch (kind) {
+      VoiceCommandKind.confirmYes ||
+      VoiceCommandKind.confirmNo ||
+      VoiceCommandKind.stop =>
+        3.0,
+      VoiceCommandKind.unknown => direct ? 2.0 : 0.0,
+      VoiceCommandKind.brainRequest => direct ? 2.0 : 1.0,
+      _ => 2.0,
+    };
     final score =
-        (known ? 2.0 : 0.0) + (c.confidence ?? 0.5).clamp(0.0, 1.0) - i * 0.01;
+        tier * 2.0 + (c.confidence ?? 0.5).clamp(0.0, 1.0) - i * 0.01;
     if (score > bestScore) {
       bestScore = score;
       best = c;
