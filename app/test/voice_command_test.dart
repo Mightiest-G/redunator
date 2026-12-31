@@ -71,8 +71,7 @@ void main() {
         stripWakePhrase('hey freda risk at state and 79th'),
         'risk at state and 79th',
       );
-      expect(stripWakePhrase('okay freda nearest camera'),
-          'nearest camera');
+      expect(stripWakePhrase('okay freda nearest camera'), 'nearest camera');
       expect(stripWakePhrase('nearest camera'), isNull);
       expect(containsWakePhrase('um hey freda stop'), isTrue);
       expect(containsWakePhrase('freda'), isFalse);
@@ -96,8 +95,8 @@ void main() {
       expect(containsWakePhrase('hey fred'), isFalse);
       expect(containsWakePhrase('alfreda'), isFalse);
       expect(containsWakePhrase('hey alfreda'), isFalse);
-      // "frida" variant is whole-token: split words don't wake.
-      expect(containsWakePhrase('hey free da'), isFalse);
+      // Split "free da" wakes only after hey/okay/ok.
+      expect(containsWakePhrase('hey free da'), isTrue); // noise split variant
       expect(stripWakePhrase('hey read that'), isNull);
       expect(stripWakePhrase('red light camera risk'), isNull);
     });

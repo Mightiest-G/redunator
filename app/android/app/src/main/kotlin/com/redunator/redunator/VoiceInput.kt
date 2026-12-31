@@ -57,12 +57,15 @@ const val EXTRA_VOICE_TRAILING = "redunator_voice_trailing"
 // rarer than with the common word "red" — documented in
 // Settings/VOICE_COMMANDS.md.
 private val WAKE_PHRASES = listOf(
-    listOf("hey", "freda"),
-    listOf("okay", "freda"),
-    listOf("ok", "freda"),
-    listOf("hey", "frida"),
-    listOf("okay", "frida"),
-    listOf("ok", "frida"),
+    listOf("hey", "freda"), listOf("okay", "freda"), listOf("ok", "freda"),
+    listOf("hey", "frida"), listOf("okay", "frida"), listOf("ok", "frida"),
+    // Car-noise variants, mirrored from Dart kWakePhrases.
+    listOf("hey", "freida"), listOf("okay", "freida"), listOf("ok", "freida"),
+    listOf("hey", "fredda"), listOf("okay", "fredda"), listOf("ok", "fredda"),
+    listOf("hey", "freeda"), listOf("okay", "freeda"), listOf("ok", "freeda"),
+    listOf("hey", "frieda"), listOf("okay", "frieda"), listOf("ok", "frieda"),
+    listOf("hey", "free", "da"), listOf("okay", "free", "da"),
+    listOf("ok", "free", "da"),
 )
 
 private fun normalize(text: String): List<String> =
@@ -103,7 +106,37 @@ private fun recognizerIntent(): Intent =
         // On-device only: prefer offline recognition; the on-device
         // recognizer (when used) never leaves the phone at all.
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+        // Noise robustness hints (recognizers may ignore):
+        // longer endpoint silence so road noise / pauses do
+        // not clip commands; focused biasing on API 33+.
+        putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+            1800L,
+        )
+        putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+            1100L,
+        )
+        putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+            1200L,
+        )
+        if (Build.VERSION.SDK_INT >= 33) {
+            putStringArrayListExtra(
+                RecognizerIntent.EXTRA_BIASING_STRINGS,
+                arrayListOf(
+                    "hey Freda", "nearest camera", "risk at",
+                    "watch my route at 7 weekdays",
+                    "report this camera flashing",
+                    "safer route", "conditions", "traffic",
+                    "school zones", "camera status",
+                    "read my digest", "safest time to leave",
+                    "State and 79th", "Cicero and I55",
+                    "Chicago Heights", "West Pullman",
+                ),
+            )
+        }
     }
 
 private fun createRecognizer(context: Context): SpeechRecognizer? {
@@ -129,6 +162,23 @@ private fun bestText(results: Bundle?): String {
     return list?.firstOrNull { it.isNotBlank() } ?: ""
 }
 
+/** All alternatives with confidence (-1/absent = unknown). */
+private fun alternatives(results: Bundle?): List<Map<String, Any>> {
+    val list = results
+        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+        ?: return emptyList()
+    val scores = results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+    return list.mapIndexedNotNull { i, text ->
+        if (text.isBlank()) null else mapOf(
+            "text" to text,
+            "confidence" to (scores?.getOrNull(i)?.toDouble() ?: -1.0),
+        )
+    }
+}
+
+private fun topConfidence(results: Bundle?): Double =
+    alternatives(results).firstOrNull()?.get("confidence") as? Double ?: -1.0
+
 /**
  * Dart-facing plugin: channels redunator/voice (methods) and
  * redunator/voice_events (partial/final/wake/error events).
@@ -136,6 +186,8 @@ private fun bestText(results: Bundle?): String {
 class VoiceInputPlugin(private val activity: Activity) {
     private var eventSink: EventChannel.EventSink? = null
     private var commandRecognizer: SpeechRecognizer? = null
+    private var ambientRmsDb: Double? = null
+    private var speechBegan = false
     private var permissionResult: MethodChannel.Result? = null
 
     // Wake event that arrived via notification intent before Dart
@@ -165,9 +217,15 @@ class VoiceInputPlugin(private val activity: Activity) {
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, sink: EventChannel.EventSink?) {
                     eventSink = sink
-                    WakeWordService.listener = { trailing ->
+                    WakeWordService.listener = { trailing, confidence ->
                         Handler(Looper.getMainLooper()).post {
-                            emit(mapOf("type" to "wake", "text" to trailing))
+                            emit(
+                                mapOf(
+                                    "type" to "wake",
+                                    "text" to trailing,
+                                    "confidence" to confidence,
+                                ),
+                            )
                         }
                     }
                     pendingWakeTrailing?.let { trailing ->
@@ -238,6 +296,8 @@ class VoiceInputPlugin(private val activity: Activity) {
         // One recognizer at a time: pause the wake loop while a
         // command session runs (Dart resumes it afterwards).
         WakeWordService.pauseLoop()
+        ambientRmsDb = null
+        speechBegan = false
         val recognizer = createRecognizer(activity) ?: return false
         commandRecognizer = recognizer
         recognizer.setRecognitionListener(object : RecognitionListener {
@@ -245,8 +305,14 @@ class VoiceInputPlugin(private val activity: Activity) {
                 emit(mapOf("type" to "listening", "listening" to true))
             }
 
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBeginningOfSpeech() { speechBegan = true }
+            override fun onRmsChanged(rmsdB: Float) {
+                // Pre-speech RMS = rough ambient noise gauge.
+                if (!speechBegan) {
+                    val v = rmsdB.toDouble()
+                    ambientRmsDb = maxOf(ambientRmsDb ?: v, v)
+                }
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
                 emit(mapOf("type" to "listening", "listening" to false))
@@ -264,7 +330,15 @@ class VoiceInputPlugin(private val activity: Activity) {
             }
 
             override fun onResults(results: Bundle?) {
-                emit(mapOf("type" to "final", "text" to bestText(results)))
+                emit(
+                    mapOf(
+                        "type" to "final",
+                        "text" to bestText(results),
+                        "alternatives" to alternatives(results),
+                        "confidence" to topConfidence(results),
+                        "ambientRmsDb" to (ambientRmsDb ?: -100.0),
+                    ),
+                )
                 destroyCommandRecognizer()
             }
 
@@ -479,10 +553,21 @@ class WakeWordService : Service() {
             }
 
             override fun onResults(results: Bundle?) {
-                val trailing = trailingAfterWake(bestText(results))
+                // Scan every alternative: in noise the wake
+                // phrase often ranks second behind a garble.
+                var trailing: String? = null
+                var confidence = -1.0
+                for (alt in alternatives(results)) {
+                    val t = trailingAfterWake(alt["text"] as String)
+                    if (t != null) {
+                        trailing = t
+                        confidence = alt["confidence"] as Double
+                        break
+                    }
+                }
                 if (trailing != null) {
                     backoffMs = 400L
-                    onWake(trailing)
+                    onWake(trailing, confidence)
                     // Pause briefly so the command session (or the
                     // spoken reply) is not re-heard as a wake phrase.
                     scheduleRestart(6000)
@@ -495,15 +580,23 @@ class WakeWordService : Service() {
                 // Early wake on partials makes "hey Freda, nearest
                 // camera" feel responsive; require a trailing word
                 // or a full phrase so fragments do not trip it.
-                val text = bestText(partialResults)
-                val trailing = trailingAfterWake(text)
-                if (trailing != null && trailing.isNotEmpty()) {
+                var trailing: String? = null
+                var confidence = -1.0
+                for (alt in alternatives(partialResults)) {
+                    val t = trailingAfterWake(alt["text"] as String)
+                    if (t != null && t.isNotEmpty()) {
+                        trailing = t
+                        confidence = alt["confidence"] as Double
+                        break
+                    }
+                }
+                if (trailing != null) {
                     try {
                         recognizer?.cancel()
                     } catch (_: Exception) {
                     }
                     backoffMs = 400L
-                    onWake(trailing)
+                    onWake(trailing, confidence)
                     scheduleRestart(6000)
                 }
             }
@@ -523,10 +616,10 @@ class WakeWordService : Service() {
         handler.postDelayed({ listenOnce() }, delayMs)
     }
 
-    private fun onWake(trailing: String) {
+    private fun onWake(trailing: String, confidence: Double = -1.0) {
         val current = listener
         if (current != null) {
-            current(trailing)
+            current(trailing, confidence)
             return
         }
         // App UI not listening (backgrounded/killed): bring
@@ -566,7 +659,7 @@ class WakeWordService : Service() {
 
     companion object {
         /** Set by VoiceInputPlugin while Dart is subscribed. */
-        var listener: ((String) -> Unit)? = null
+        var listener: ((String, Double) -> Unit)? = null
 
         private var instance: WakeWordService? = null
 

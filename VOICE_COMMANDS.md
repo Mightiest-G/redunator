@@ -242,6 +242,29 @@ you meant, whether the intersections spoken match the drive
 you know, how long the save preview took, and any route that
 saved, renamed, or removed without your yes.
 
+## Noise robustness (2026-12-31)
+
+Gabriel was unsure Freda can hear through a lot of noise.
+Built: recognizer returns 5 alternatives with confidence;
+Freda ranks every alternative against her command list (a
+real command ranked second beats a garble ranked first);
+wake variants freida/fredda/freeda/frieda/free-da (hey/okay/
+ok still required); command mishear folds (cam era, week
+days, flash in, die jest, root); longer endpoint silence +
+command biasing strings on Android 13+; pre-speech noise
+level tracked. When confidence is low — or noise is high
+and confidence middling — she repeats back "I heard: … Is
+that right? Say yes or no" (tap buttons too) and does
+nothing on no/silence. A low-confidence "yes" never
+executes a pending plan; "stop" always acts at once.
+Honest limit: Android's recognizer owns the microphone, so
+app-level noise suppression/gain cannot attach to it; the
+recognizer's own front end does that work. Recorded-noise
+fixtures: `tools/voice_noise_fixtures.py` mixes command
+phrases with car-like noise at +15..-5 dB SNR for phone
+A/B. Real-car proof is still Gabriel's phone test: radio/
+road noise, say each phrase, note wake / parse / repeat-back.
+
 ## What to listen for / report back
 
 - Recognition in real car noise: road noise, radio, passengers.

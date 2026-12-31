@@ -49,7 +49,7 @@ class DirectRouteChoice {
 String _stripLeadIns(String text) => text
     .replaceAll(
       RegExp(
-        r"^(?:hey )?(?:freda|frida)?,? ?(?:please,? )?"
+        r"^(?:hey |okay |ok )?(?:freda|frida|freida|fredda|freeda|frieda|free da)?,? ?(?:please,? )?"
         r"(?:can you |could you |would you )?(?:please,? )?",
       ),
       '',
@@ -288,12 +288,36 @@ List<Map<String, Object?>>? parseDirectBrainCommand(
   return actions;
 }
 
-String _normalize(String s) => s
-    .toLowerCase()
-    .replaceAll('’', "'")
-    .replaceAll(RegExp(r'[.!?]+$'), '')
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim();
+String _normalize(String s) {
+  var t = s
+      .toLowerCase()
+      .replaceAll('’', "'")
+      .replaceAll(RegExp(r'[.!?]+$'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  // Car-noise mishear folds (mirrors voice_command_parser).
+  const folds = {
+    'cam era': 'camera',
+    'camra': 'camera',
+    'week days': 'weekdays',
+    'week day': 'weekday',
+    'weekdaze': 'weekdays',
+    're port': 'report',
+    'flash in': 'flashing',
+    'flashin': 'flashing',
+    'wotch': 'watch',
+    'wach': 'watch',
+    'rout': 'route',
+    'roote': 'route',
+    'safe er': 'safer',
+    'condishuns': 'conditions',
+    'traffick': 'traffic',
+  };
+  folds.forEach((from, to) {
+    t = t.replaceAll(RegExp('\\b${RegExp.escape(from)}\\b'), to);
+  });
+  return t;
+}
 
 String _cleanPlace(String raw) {
   var p = raw.trim();

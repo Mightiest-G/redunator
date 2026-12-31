@@ -1474,7 +1474,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'in car noise. "Freda" is a made-up name, '
                     'so ordinary talk (radio, passengers) '
                     'should false-trigger it less than a common '
-                    'word would, but it can still mishear. '
+                    'word would, but it can still mishear. In noise, '
+                    'Freda repeats back what she heard and asks '
+                    'yes or no instead of guessing. '
                     'Transcripts without the wake phrase '
                     'are discarded immediately.',
                   ),

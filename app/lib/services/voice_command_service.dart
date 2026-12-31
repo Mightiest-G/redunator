@@ -49,8 +49,21 @@ class VoicePartial extends VoiceInputEvent {
 }
 
 class VoiceFinal extends VoiceInputEvent {
-  const VoiceFinal(this.text);
+  const VoiceFinal(
+    this.text, {
+    this.alternatives = const [],
+    this.confidence,
+    this.ambientRmsDb,
+  });
   final String text;
+
+  /// All recognizer alternatives (best first) with confidence.
+  final List<VoiceTranscriptCandidate> alternatives;
+  final double? confidence;
+
+  /// Pre-speech RMS level from the recognizer, when reported:
+  /// a rough ambient-noise gauge for repeat-back decisions.
+  final double? ambientRmsDb;
 }
 
 class VoiceInputError extends VoiceInputEvent {
@@ -63,8 +76,9 @@ class VoiceInputError extends VoiceInputEvent {
 /// it in the same utterance ("hey Freda, nearest camera"), or
 /// empty when the driver only said the wake phrase.
 class VoiceWake extends VoiceInputEvent {
-  const VoiceWake(this.trailingCommand);
+  const VoiceWake(this.trailingCommand, {this.confidence});
   final String trailingCommand;
+  final double? confidence;
 }
 
 class VoiceListeningChanged extends VoiceInputEvent {
@@ -116,9 +130,37 @@ class PlatformVoiceInputEngine implements VoiceInputEngine {
         case 'partial':
           return VoicePartial((m['text'] ?? '').toString());
         case 'final':
-          return VoiceFinal((m['text'] ?? '').toString());
+          final alts = <VoiceTranscriptCandidate>[];
+          final rawAlts = m['alternatives'];
+          if (rawAlts is List) {
+            for (final a in rawAlts) {
+              if (a is Map) {
+                final conf = a['confidence'];
+                alts.add(
+                  VoiceTranscriptCandidate(
+                    (a['text'] ?? '').toString(),
+                    confidence: conf is num && conf >= 0
+                        ? conf.toDouble()
+                        : null,
+                  ),
+                );
+              }
+            }
+          }
+          final conf = m['confidence'];
+          final rms = m['ambientRmsDb'];
+          return VoiceFinal(
+            (m['text'] ?? '').toString(),
+            alternatives: alts,
+            confidence: conf is num && conf >= 0 ? conf.toDouble() : null,
+            ambientRmsDb: rms is num ? rms.toDouble() : null,
+          );
         case 'wake':
-          return VoiceWake((m['text'] ?? '').toString());
+          final wconf = m['confidence'];
+          return VoiceWake(
+            (m['text'] ?? '').toString(),
+            confidence: wconf is num && wconf >= 0 ? wconf.toDouble() : null,
+          );
         case 'listening':
           return VoiceListeningChanged(m['listening'] == true);
         default:
@@ -178,7 +220,12 @@ abstract class VoiceDataSource {
 enum VoicePhase { idle, listening, thinking, speaking, confirming }
 
 /// What a pending yes/no decision is about.
-enum VoiceConfirmationKind { brainPlan, ambiguousCamera, routeChoice }
+enum VoiceConfirmationKind {
+  brainPlan,
+  ambiguousCamera,
+  routeChoice,
+  heardCommand,
+}
 
 /// A pending yes/no decision, shown as a tap Yes/No popup in
 /// main.dart AND answerable by voice ("yes"/"no") — Gabriel's
@@ -288,6 +335,9 @@ class VoiceCommandService extends ChangeNotifier {
   /// original / cancel (voice or tap), never a bare yes.
   bool _pendingSaferChoice = false;
 
+  /// Low-confidence transcript awaiting repeat-back yes/no.
+  String? _pendingHeardCommand;
+
   /// The pending yes/no decision, or null. Non-null is the
   /// single source of truth for "popup showing": main.dart
   /// renders it, and verbal yes/no, tap Yes/No, timeout, and
@@ -325,6 +375,7 @@ class VoiceCommandService extends ChangeNotifier {
     List<String>? routeChoices,
     Map<String, Object?>? routeChoiceAction,
     bool saferChoice = false,
+    String? heardCommand,
   }) {
     _confirmationTimer?.cancel();
     _confirmationTimer = null;
@@ -333,6 +384,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingMatch = match;
     _pendingRouteChoices = routeChoices;
     _pendingRouteChoiceAction = routeChoiceAction;
+    _pendingHeardCommand = heardCommand;
     _confirmationRequest = request;
     if (!_disposed) notifyListeners();
   }
@@ -374,6 +426,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingRouteChoices = null;
     _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
+    _pendingHeardCommand = null;
     _pendingBrainPlan = null;
     _pendingMatch = null;
     _speechGeneration++;
@@ -448,6 +501,7 @@ class VoiceCommandService extends ChangeNotifier {
     _confirmationTimer?.cancel();
     _confirmationTimer = null;
     final plan = _pendingBrainPlan;
+    final heardCommand = _pendingHeardCommand;
     _pendingBrainPlan = null;
     final match = _pendingMatch;
     _pendingMatch = null;
@@ -465,7 +519,9 @@ class VoiceCommandService extends ChangeNotifier {
     await _engine.stopCommand();
     if (_phase == VoicePhase.speaking) await _tts.stop();
     if (yes) {
-      if (plan != null) {
+      if (heardCommand != null) {
+        await _handleTranscript(heardCommand, confirmedHeard: true);
+      } else if (plan != null) {
         await _executeBrainPlan(plan, useSaferRoute: useSaferRoute);
       } else if (match != null) {
         await _answerRisk(match);
@@ -477,6 +533,8 @@ class VoiceCommandService extends ChangeNotifier {
         choices != null
             ? 'I did not hear a route, so I cancelled. '
                   '${choiceWasWatch ? 'Nothing is being watched. Ask me to watch your route any time.' : 'Ask how your route is any time.'}'
+            : heardCommand != null
+            ? 'I did not hear yes, so I did nothing. Say the command again when ready.'
             : 'I did not hear yes, so I cancelled. Nothing was done.',
       );
     } else {
@@ -484,6 +542,8 @@ class VoiceCommandService extends ChangeNotifier {
         choices != null
             ? 'Okay, cancelled. '
                   '${choiceWasWatch ? 'Nothing is being watched.' : 'Ask how your route is any time.'}'
+            : heardCommand != null
+            ? 'Okay, I will not do that. Say the command again.'
             : plan != null
             ? 'Okay, cancelled. Nothing was done.'
             : 'Okay, cancelled. Say the intersection again, '
@@ -513,6 +573,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingRouteChoices = null;
     _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
+    _pendingHeardCommand = null;
     _speechGeneration++;
     if (!_disposed) notifyListeners();
   }
@@ -656,10 +717,10 @@ class VoiceCommandService extends ChangeNotifier {
       case VoicePartial(:final text):
         _lastHeard = text;
         notifyListeners();
-      case VoiceFinal(:final text):
-        unawaited(_handleTranscript(text));
-      case VoiceWake(:final trailingCommand):
-        unawaited(_handleWake(trailingCommand));
+      case VoiceFinal():
+        unawaited(_handleFinal(event));
+      case VoiceWake(:final trailingCommand, :final confidence):
+        unawaited(_handleWake(trailingCommand, confidence: confidence));
       case VoiceInputError(:final code, :final message):
         unawaited(_handleError(code, message));
       case VoiceListeningChanged():
@@ -667,7 +728,7 @@ class VoiceCommandService extends ChangeNotifier {
     }
   }
 
-  Future<void> _handleWake(String trailingCommand) async {
+  Future<void> _handleWake(String trailingCommand, {double? confidence}) async {
     if (!enabled || !_wakeEnabled) return;
     if (_confirmationRequest != null && _phase != VoicePhase.speaking) {
       // Popup is up: "hey Freda, yes/no" answers it; a bare
@@ -692,6 +753,10 @@ class VoiceCommandService extends ChangeNotifier {
     if (trailingCommand.trim().isEmpty) {
       await _speak('Yes?');
       await _listen();
+    } else if (confidence != null &&
+        confidence < kVoiceLowConfidence &&
+        parseVoiceCommand(trailingCommand).kind != VoiceCommandKind.stop) {
+      await _askHeardCommand(trailingCommand);
     } else {
       await _handleTranscript(trailingCommand);
     }
@@ -732,7 +797,85 @@ class VoiceCommandService extends ChangeNotifier {
     await _resumeWakeIfEnabled();
   }
 
-  Future<void> _handleTranscript(String transcript) async {
+  /// Final recognizer result: rank alternatives, then act —
+  /// or, when confidence is low (or ambient noise is high and
+  /// confidence is middling), repeat back and ask yes/no.
+  /// A low-confidence "yes" never executes a pending plan.
+  Future<void> _handleFinal(VoiceFinal event) async {
+    final confirming =
+        _confirmationRequest != null || _phase == VoicePhase.confirming;
+    final candidates = event.alternatives.isNotEmpty
+        ? event.alternatives
+        : [VoiceTranscriptCandidate(event.text, confidence: event.confidence)];
+    final chosen = chooseVoiceTranscript(
+      candidates,
+      awaitingConfirmation: confirming,
+      isDirect: (t) => brain?.hasDirectCommand(t) ?? false,
+    );
+    final transcript = chosen.text.isEmpty ? event.text : chosen.text;
+    final confidence = chosen.confidence ?? event.confidence;
+    final kind = parseVoiceCommand(
+      transcript,
+      awaitingConfirmation: confirming,
+    ).kind;
+    final noisy = (event.ambientRmsDb ?? -100) > 7;
+    final unsure =
+        confidence != null &&
+        (confidence < kVoiceLowConfidence || (noisy && confidence < 0.65));
+    if (unsure && kind != VoiceCommandKind.stop) {
+      if (confirming && _pendingHeardCommand == null) {
+        if (kind == VoiceCommandKind.confirmYes) {
+          final readback = _lastSpoken;
+          await _speak(
+            'It is noisy and I am not sure I heard yes. '
+            'Say yes again, or tap Yes on screen.',
+          );
+          _lastSpoken = readback;
+          if (_confirmationRequest != null) {
+            await _listen(confirming: true);
+          }
+          return;
+        }
+        if (kind == VoiceCommandKind.confirmNo) {
+          // Cancelling on a maybe-no is the safe direction.
+          await _handleTranscript(transcript);
+          return;
+        }
+      }
+      if (!confirming && transcript.trim().isNotEmpty) {
+        await _askHeardCommand(transcript);
+        return;
+      }
+    }
+    await _handleTranscript(transcript);
+  }
+
+  Future<void> _askHeardCommand(String transcript) async {
+    final heard = normalizeVoiceText(transcript);
+    final question =
+        'It is noisy, so I want to be sure. I heard: $heard. '
+        'Is that right? Say yes or no.';
+    _beginConfirmation(
+      VoiceConfirmationRequest(
+        kind: VoiceConfirmationKind.heardCommand,
+        title: 'Did I hear that right?',
+        body: '$question\n\nOr tap a button below. No answer does nothing.',
+        yesLabel: 'Yes, that is right',
+        noLabel: 'No, say it again',
+        timeout: confirmationTimeout,
+      ),
+      heardCommand: transcript,
+    );
+    await _speak(question);
+    if (_confirmationRequest != null && _pendingHeardCommand == transcript) {
+      await _listen(confirming: true);
+    }
+  }
+
+  Future<void> _handleTranscript(
+    String transcript, {
+    bool confirmedHeard = false,
+  }) async {
     _lastHeard = transcript;
     // Echo guard: never obey our own spoken reply picked up by the
     // mic (e.g. "stop" inside a longer sentence we just said).

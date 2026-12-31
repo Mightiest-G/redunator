@@ -82,6 +82,23 @@ const List<List<String>> kWakePhrases = [
   ['hey', 'frida'],
   ['okay', 'frida'],
   ['ok', 'frida'],
+  // Car-noise recognizer variants. The hey/okay/ok prefix is
+  // still required, so these do not wake on ordinary speech.
+  ['hey', 'freida'],
+  ['okay', 'freida'],
+  ['ok', 'freida'],
+  ['hey', 'fredda'],
+  ['okay', 'fredda'],
+  ['ok', 'fredda'],
+  ['hey', 'freeda'],
+  ['okay', 'freeda'],
+  ['ok', 'freeda'],
+  ['hey', 'frieda'],
+  ['okay', 'frieda'],
+  ['ok', 'frieda'],
+  ['hey', 'free', 'da'],
+  ['okay', 'free', 'da'],
+  ['ok', 'free', 'da'],
 ];
 
 /// Normalizes recognizer text for parsing: lowercase, punctuation
@@ -94,7 +111,66 @@ String normalizeVoiceText(String text) {
   t = t.replaceAll(RegExp(r"[^a-z0-9 ]"), ' ');
   t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
   final tokens = t.split(' ').where((w) => w.isNotEmpty).toList();
-  return _foldOrdinals(tokens).join(' ');
+  return _foldOrdinals(_foldNoiseMishears(tokens)).join(' ');
+}
+
+/// Deterministic folds for common car-noise mishears. Only
+/// command-vocabulary words are folded; place names are left
+/// alone for the fuzzy camera/route matchers.
+List<String> _foldNoiseMishears(List<String> tokens) {
+  const sequences = <List<String>, String>{
+    ['cam', 'era']: 'camera',
+    ['week', 'days']: 'weekdays',
+    ['week', 'day']: 'weekday',
+    ['re', 'port']: 'report',
+    ['die', 'jest']: 'digest',
+    ['safe', 'er']: 'safer',
+    ['flash', 'in']: 'flashing',
+    ['near', 'ist']: 'nearest',
+    ['close', 'ist']: 'closest',
+  };
+  const words = {
+    'camra': 'camera',
+    'camerah': 'camera',
+    'nearist': 'nearest',
+    'closist': 'closest',
+    'safeist': 'safest',
+    'diegest': 'digest',
+    'digist': 'digest',
+    'traffick': 'traffic',
+    'condishuns': 'conditions',
+    'condishions': 'conditions',
+    'flashin': 'flashing',
+    'wotch': 'watch',
+    'wach': 'watch',
+    'rroute': 'route',
+    'rout': 'route',
+    'roote': 'route',
+    'weekdaze': 'weekdays',
+    'repport': 'report',
+  };
+  final out = <String>[];
+  var i = 0;
+  while (i < tokens.length) {
+    var folded = false;
+    for (final entry in sequences.entries) {
+      final seq = entry.key;
+      if (i + seq.length <= tokens.length &&
+          List.generate(
+            seq.length,
+            (j) => tokens[i + j] == seq[j],
+          ).every((e) => e)) {
+        out.add(entry.value);
+        i += seq.length;
+        folded = true;
+        break;
+      }
+    }
+    if (folded) continue;
+    out.add(words[tokens[i]] ?? tokens[i]);
+    i++;
+  }
+  return out;
 }
 
 const Map<String, int> _ones = {
@@ -228,6 +304,50 @@ bool containsWakePhrase(String normalized) {
 
 const Set<String> _filler = {'please', 'um', 'uh', 'hey', 'okay', 'ok'};
 
+/// One recognizer alternative with Android's confidence
+/// (0..1, or null when the recognizer reports none / -1).
+class VoiceTranscriptCandidate {
+  const VoiceTranscriptCandidate(this.text, {this.confidence});
+  final String text;
+  final double? confidence;
+}
+
+/// Below this, Freda repeats back what she heard and asks
+/// yes/no instead of acting on a guess (stop always acts).
+const double kVoiceLowConfidence = 0.45;
+
+/// Picks the alternative most likely to be a real command:
+/// a known command shape beats unknown speech even when the
+/// recognizer ranked it second (car noise often ranks a
+/// garble first); confidence breaks ties. [isDirect] lets
+/// the service count direct brain commands as known.
+VoiceTranscriptCandidate chooseVoiceTranscript(
+  List<VoiceTranscriptCandidate> candidates, {
+  bool awaitingConfirmation = false,
+  bool Function(String text)? isDirect,
+}) {
+  VoiceTranscriptCandidate? best;
+  var bestScore = -1.0;
+  for (var i = 0; i < candidates.length; i++) {
+    final c = candidates[i];
+    if (c.text.trim().isEmpty) continue;
+    final kind = parseVoiceCommand(
+      c.text,
+      awaitingConfirmation: awaitingConfirmation,
+    ).kind;
+    final known =
+        kind != VoiceCommandKind.unknown || (isDirect?.call(c.text) ?? false);
+    // Known shape dominates; then confidence; then rank.
+    final score =
+        (known ? 2.0 : 0.0) + (c.confidence ?? 0.5).clamp(0.0, 1.0) - i * 0.01;
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best ?? const VoiceTranscriptCandidate('');
+}
+
 /// Parses one recognizer transcript into a command. Wake prefix is
 /// stripped if present. [awaitingConfirmation] enables bare
 /// yes/no answers (the "did you mean…?" flow).
@@ -247,13 +367,28 @@ VoiceCommand parseVoiceCommand(
   if (awaitingConfirmation) {
     if (tokens.length <= 3 &&
         tokens.any(
-          (t) => const {'yes', 'yeah', 'yep', 'correct', 'right'}.contains(t),
+          (t) => const {
+            'yes',
+            'yeah',
+            'yep',
+            'yup',
+            'correct',
+            'right',
+            'affirmative',
+          }.contains(t),
         )) {
       return VoiceCommand(VoiceCommandKind.confirmYes, rawText: raw);
     }
     if (tokens.length <= 3 &&
         tokens.any(
-          (t) => const {'no', 'nope', 'wrong', 'cancel'}.contains(t),
+          (t) => const {
+            'no',
+            'nope',
+            'nah',
+            'wrong',
+            'cancel',
+            'negative',
+          }.contains(t),
         )) {
       return VoiceCommand(VoiceCommandKind.confirmNo, rawText: raw);
     }
