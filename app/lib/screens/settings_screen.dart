@@ -2366,7 +2366,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
-        Text('Current version: $_versionLabel'),
+        // The semantics label carries the compile-time build-tier
+        // marker (see SubscriptionService.buildTierMarker) so the
+        // tier baked into this APK can be verified from the binary.
+        Semantics(
+          label:
+              'Current version: $_versionLabel. Build tier marker: '
+              '${SubscriptionService.buildTierMarker}',
+          child: Text(
+            'Current version: $_versionLabel'
+            '${widget.subscription.isExclusive ? ' (exclusive build)' : ''}',
+          ),
+        ),
         const SizedBox(height: 8),
         ElevatedButton(
           onPressed: _checkingUpdate

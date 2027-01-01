@@ -110,10 +110,42 @@ jobs:
           MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: flutter build apk --release --build-number ${{ github.run_number }} --dart-define=MAPS_API_KEY=${{ secrets.GOOGLE_MAPS_API_KEY }} --dart-define=REDUNATOR_TEST_TIER=${{ inputs.test_tier || 'none' }} || flutter build apk --release --build-number ${{ github.run_number }} --dart-define=MAPS_API_KEY=${{ secrets.GOOGLE_MAPS_API_KEY }} --dart-define=REDUNATOR_TEST_TIER=${{ inputs.test_tier || 'none' }}
 
+      # Verify the tier baked into the APK matches the tier this run
+      # was asked for, and fail the run if not. The marker is a
+      # compile-time constant (SubscriptionService.buildTierMarker);
+      # only the matching branch exists in libapp.so. This guards
+      # against the apk-98 mistake: a push-triggered normal build
+      # (test_tier=none, publish step runs) being delivered as the
+      # exclusive build. Artifact name also carries the tier so a
+      # normal artifact can never be mistaken for an exclusive one.
+      - name: Verify build tier marker in APK
+        run: |
+          TIER="${{ inputs.test_tier || 'none' }}"
+          case "$TIER" in
+            exclusive) MARKER=REDUNATOR_BUILD_TIER_EXCLUSIVE ;;
+            pro) MARKER=REDUNATOR_BUILD_TIER_PRO ;;
+            *) MARKER=REDUNATOR_BUILD_TIER_NONE ;;
+          esac
+          echo "Requested tier: $TIER — expecting marker: $MARKER"
+          echo "Build tier: **$TIER** (marker \`$MARKER\`)" >> "$GITHUB_STEP_SUMMARY"
+          APK=app/build/app/outputs/flutter-apk/app-release.apk
+          if unzip -p "$APK" lib/arm64-v8a/libapp.so | strings | grep -qx "$MARKER"; then
+            echo "Marker verified in APK."
+          else
+            echo "::error::APK does not contain $MARKER — wrong tier build, refusing to upload."
+            exit 1
+          fi
+          for OTHER in REDUNATOR_BUILD_TIER_EXCLUSIVE REDUNATOR_BUILD_TIER_PRO REDUNATOR_BUILD_TIER_NONE; do
+            if [ "$OTHER" != "$MARKER" ] && unzip -p "$APK" lib/arm64-v8a/libapp.so | strings | grep -qx "$OTHER"; then
+              echo "::error::APK also contains $OTHER — ambiguous tier, refusing to upload."
+              exit 1
+            fi
+          done
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-apk
+          name: app-release-apk-${{ inputs.test_tier || 'none' }}
           path: app/build/app/outputs/flutter-apk/app-release.apk
 
       - name: Publish GitHub Release with the APK

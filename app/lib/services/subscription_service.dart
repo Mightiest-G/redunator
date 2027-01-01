@@ -171,6 +171,20 @@ class SubscriptionService extends ChangeNotifier {
   /// 'none' for every normal build.
   static String get testTierOverride => _testTier;
 
+  /// Compile-time build-tier marker, referenced from Settings so it
+  /// survives into the APK's libapp.so. Only the branch matching the
+  /// --dart-define value is compiled in, so CI (and anyone holding
+  /// the APK) can verify which tier a build really is by searching
+  /// the binary for this exact string — the plain words 'exclusive'
+  /// and 'none' appear in every build and prove nothing (apk-98 was
+  /// a normal build delivered as exclusive; its screenshot showed
+  /// the subscription card instead of the Exclusive tile).
+  static const String buildTierMarker = _testTier == 'exclusive'
+      ? 'REDUNATOR_BUILD_TIER_EXCLUSIVE'
+      : _testTier == 'pro'
+          ? 'REDUNATOR_BUILD_TIER_PRO'
+          : 'REDUNATOR_BUILD_TIER_NONE';
+
   SubscriptionTier _tier = SubscriptionTier.free;
 
   /// Current tier, with the test override applied.

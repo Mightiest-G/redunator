@@ -367,6 +367,20 @@ void main() {
       expect(tierForProduct('something-else'), SubscriptionTier.free);
     });
 
+    test('buildTierMarker matches the compiled test tier', () {
+      // CI greps the APK binary for this exact marker and fails the
+      // run on mismatch, so it must track REDUNATOR_TEST_TIER.
+      const expected = {
+        'exclusive': 'REDUNATOR_BUILD_TIER_EXCLUSIVE',
+        'pro': 'REDUNATOR_BUILD_TIER_PRO',
+      };
+      expect(
+        SubscriptionService.buildTierMarker,
+        expected[SubscriptionService.testTierOverride] ??
+            'REDUNATOR_BUILD_TIER_NONE',
+      );
+    });
+
     test('saveLimitForTier: Free 3, Pro 10, Exclusive unlimited', () {
       expect(saveLimitForTier(SubscriptionTier.free), 3);
       expect(saveLimitForTier(SubscriptionTier.pro), 10);
