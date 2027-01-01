@@ -2250,11 +2250,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           builder: (context, _) {
             final tier = widget.subscription.tier;
             if (tier == SubscriptionTier.exclusive) {
-              return const ListTile(
+              return ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.workspace_premium, color: Colors.amber),
-                title: Text('Exclusive is active'),
-                subtitle: Text(
+                leading: const Icon(Icons.workspace_premium, color: Colors.amber),
+                title: Text('Exclusive is active — build $_versionLabel'),
+                subtitle: const Text(
                   'Everything in Pro, plus unlimited saves, area '
                   'watch, route comparison, the weekly risk report '
                   'with Sunday digest, spoken alerts and the '
