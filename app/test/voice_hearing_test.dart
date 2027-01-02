@@ -241,6 +241,7 @@ void main() {
         'ambient',
         'outcome',
         'day',
+        'engine',
       });
       expect(json['bucket'], 'low');
       expect(json['ambient'], 'car');
@@ -263,7 +264,7 @@ void main() {
         );
       }
       expect(log.length, 3);
-      expect(log.summaryCounts(), {'nearestCamera|high|quiet|acted': 3});
+      expect(log.summaryCounts(), {'android|nearestCamera|high|quiet|acted': 3});
       final exported = jsonDecode(log.exportSummaryJson()) as Map;
       expect(exported['total'], 3);
     });
