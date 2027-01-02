@@ -339,6 +339,16 @@ class VoiceTranscriptCandidate {
 /// yes/no instead of acting on a guess (stop always acts).
 const double kVoiceLowConfidence = 0.45;
 
+/// A bare "yes" gets its own, lower bar. Android confidence
+/// for a single short word runs systematically low, and the
+/// noisy-car bar (0.65) meant Freda asked "did I hear that
+/// right?", Gabriel said yes, and she answered she had not
+/// heard yes clearly enough — then looped (2027-01-01).
+/// Below this a first yes re-prompts once; a second
+/// consecutive yes, or two recognizer alternatives agreeing
+/// on yes, is accepted (see voice_command_service).
+const double kVoiceYesConfidence = 0.30;
+
 /// Picks the alternative most likely to be a real command:
 /// a known command shape beats unknown speech even when the
 /// recognizer ranked it second (car noise often ranks a
@@ -399,36 +409,6 @@ VoiceCommand parseVoiceCommand(
   }
   final tokens = text.split(' ');
 
-  if (awaitingConfirmation) {
-    if (tokens.length <= 3 &&
-        tokens.any(
-          (t) => const {
-            'yes',
-            'yeah',
-            'yep',
-            'yup',
-            'correct',
-            'right',
-            'affirmative',
-          }.contains(t),
-        )) {
-      return VoiceCommand(VoiceCommandKind.confirmYes, rawText: raw);
-    }
-    if (tokens.length <= 3 &&
-        tokens.any(
-          (t) => const {
-            'no',
-            'nope',
-            'nah',
-            'wrong',
-            'cancel',
-            'negative',
-          }.contains(t),
-        )) {
-      return VoiceCommand(VoiceCommandKind.confirmNo, rawText: raw);
-    }
-  }
-
   bool has(String word) => tokens.contains(word);
   bool hasPhrase(List<String> phrase) {
     for (var s = 0; s + phrase.length <= tokens.length; s++) {
@@ -442,6 +422,51 @@ VoiceCommand parseVoiceCommand(
       if (ok) return true;
     }
     return false;
+  }
+
+  if (awaitingConfirmation) {
+    // No first: "do not" / "don't" carry no bare "no" token,
+    // and a mixed "yes no" must never execute.
+    if (tokens.length <= 4 &&
+        (hasPhrase(['do', 'not']) ||
+            hasPhrase(['don', 't']) ||
+            tokens.any(
+              (t) => const {
+                'no',
+                'nope',
+                'nah',
+                'wrong',
+                'cancel',
+                'negative',
+                'never',
+              }.contains(t),
+            ))) {
+      return VoiceCommand(VoiceCommandKind.confirmNo, rawText: raw);
+    }
+    if (tokens.length <= 4 &&
+        (hasPhrase(['do', 'it']) ||
+            hasPhrase(['go', 'ahead']) ||
+            hasPhrase(['uh', 'huh']) ||
+            hasPhrase(['that', 's', 'right']) ||
+            tokens.any(
+              (t) => const {
+                'yes',
+                'yeah',
+                'yea',
+                'yep',
+                'yup',
+                'yas',
+                'yess',
+                'sure',
+                'ok',
+                'okay',
+                'correct',
+                'right',
+                'affirmative',
+              }.contains(t),
+            ))) {
+      return VoiceCommand(VoiceCommandKind.confirmYes, rawText: raw);
+    }
   }
 
   // Undo is deterministic and instant — it must never wake the

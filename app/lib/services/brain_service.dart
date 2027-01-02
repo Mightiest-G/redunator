@@ -295,6 +295,15 @@ class BrainService {
         parseDirectNearestCameraReport(request) != null;
   }
 
+  /// True when [request] is a clear direct command that only
+  /// reads (conditions / route check / camera status) — the
+  /// voice service skips low-confidence repeat-back for these.
+  bool isReadOnlyDirectCommand(String request) =>
+      isReadOnlyDirectCommandText(
+        request,
+        savedRouteNames: host.savedRoutes().map((r) => r.name).toList(),
+      );
+
   /// Validated check_route proposal for one exact saved
   /// route — the pick from a [BrainProposal.routeChoices]
   /// list, by voice or tap.

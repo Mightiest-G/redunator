@@ -252,12 +252,20 @@ wake variants freida/fredda/freeda/frieda/free-da (hey/okay/
 ok still required); command mishear folds (cam era, week
 days, flash in, die jest, root); longer endpoint silence +
 command biasing strings on Android 13+; pre-speech noise
-level tracked. When confidence is low — or noise is high
-and confidence middling — she repeats back "I heard: … Is
-that right? Say yes or no" (tap buttons too) and does
-nothing on no/silence. A low-confidence "yes" never
-executes a pending plan or a repeat-back command (she asks
-again; tap Yes always works); "stop" always acts at once.
+level tracked. When a STATE-CHANGING command's confidence
+is low — or noise is high and confidence middling — she
+repeats back "I heard: … Is that right? Say yes or no"
+(tap buttons too) and does nothing on no/silence.
+Read-only asks (conditions, nearest camera, risk, digest,
+route check) act directly even when heard poorly: a mishear
+costs a wrong spoken answer, not a wrong action. A "yes"
+answer has its own lower bar (single-word confidence runs
+low): middling yes in noise accepts, two alternatives
+agreeing on yes accept, a very-low-confidence yes
+re-prompts once and a second consecutive yes accepts — no
+yes/no loop (Gabriel, 2027-01-01: "what are conditions"
+asked, he said yes, she said she had not heard yes clearly
+enough). Tap Yes always works; "stop" always acts at once.
 Confirming a repeat-back by voice or tap runs the original
 command — fixed after apk96, where the echo guard swallowed
 confirmed commands over two words. Ranking is by specificity

@@ -288,6 +288,29 @@ List<Map<String, Object?>>? parseDirectBrainCommand(
   return actions;
 }
 
+/// True when [request] is a clear direct command whose every
+/// action only READS (conditions, route check, camera status).
+/// Read-only asks skip the low-confidence repeat-back in the
+/// voice service: the worst case of a mishear is a spoken
+/// answer to the wrong question, which the driver re-asks —
+/// while repeat-back on every noisy "what are conditions"
+/// trained Gabriel to answer yes to a question Freda then
+/// could not hear clearly either (2027-01-01). Anything that
+/// changes state (watch, save, report, settings) returns
+/// false and keeps the repeat-back + confirmation guards.
+bool isReadOnlyDirectCommandText(
+  String request, {
+  List<String> savedRouteNames = const [],
+}) {
+  final actions = parseDirectBrainCommand(
+    request,
+    savedRouteNames: savedRouteNames,
+  );
+  if (actions == null || actions.isEmpty) return false;
+  const readOnly = {'check_conditions', 'check_route', 'camera_status'};
+  return actions.every((a) => readOnly.contains(a['action']));
+}
+
 String _normalize(String s) {
   var t = s
       .toLowerCase()

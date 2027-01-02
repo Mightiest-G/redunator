@@ -338,6 +338,15 @@ class VoiceCommandService extends ChangeNotifier {
   /// Low-confidence transcript awaiting repeat-back yes/no.
   String? _pendingHeardCommand;
 
+  /// Consecutive very-low-confidence "yes" answers to the
+  /// current confirmation. The first re-prompts once; the
+  /// second is accepted — two independent hearings of yes
+  /// after an explicit re-prompt is strong evidence, and
+  /// without this escape a driver whose yes always scores
+  /// low loops forever (Gabriel, 2027-01-01). Reset whenever
+  /// a confirmation begins or resolves.
+  int _unsureYesCount = 0;
+
   /// The pending yes/no decision, or null. Non-null is the
   /// single source of truth for "popup showing": main.dart
   /// renders it, and verbal yes/no, tap Yes/No, timeout, and
@@ -385,6 +394,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingRouteChoices = routeChoices;
     _pendingRouteChoiceAction = routeChoiceAction;
     _pendingHeardCommand = heardCommand;
+    _unsureYesCount = 0;
     _confirmationRequest = request;
     if (!_disposed) notifyListeners();
   }
@@ -427,6 +437,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
     _pendingHeardCommand = null;
+    _unsureYesCount = 0;
     _pendingBrainPlan = null;
     _pendingMatch = null;
     _speechGeneration++;
@@ -512,6 +523,7 @@ class VoiceCommandService extends ChangeNotifier {
         _pendingRouteChoiceAction?['action'] == 'watch_route';
     _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
+    _unsureYesCount = 0;
     // A tap can land during the readback: cut the speech so the
     // result summary is not talked over. Verbal answers arrive
     // while listening, when nothing is speaking.
@@ -575,6 +587,7 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
     _pendingHeardCommand = null;
+    _unsureYesCount = 0;
     _speechGeneration++;
     if (!_disposed) notifyListeners();
   }
@@ -756,7 +769,11 @@ class VoiceCommandService extends ChangeNotifier {
       await _listen();
     } else if (confidence != null &&
         confidence < kVoiceLowConfidence &&
-        parseVoiceCommand(trailingCommand).kind != VoiceCommandKind.stop) {
+        parseVoiceCommand(trailingCommand).kind != VoiceCommandKind.stop &&
+        !_isReadOnlyAsk(
+          trailingCommand,
+          parseVoiceCommand(trailingCommand).kind,
+        )) {
       await _askHeardCommand(trailingCommand);
     } else {
       await _handleTranscript(trailingCommand);
@@ -798,10 +815,41 @@ class VoiceCommandService extends ChangeNotifier {
     await _resumeWakeIfEnabled();
   }
 
+  /// True when acting on [transcript] only reads or informs:
+  /// deterministic queries (nearest / risk / safest / digest /
+  /// help / repeat) and direct read-only brain asks
+  /// (conditions, route check, camera status). These skip
+  /// low-confidence repeat-back — a mishear costs a wrong
+  /// spoken answer the driver re-asks, while repeat-back on
+  /// every noisy "what are conditions" created a yes/no loop
+  /// Freda herself could not hear through (Gabriel,
+  /// 2027-01-01). State-changing asks keep every guard.
+  bool _isReadOnlyAsk(String transcript, VoiceCommandKind kind) {
+    switch (kind) {
+      case VoiceCommandKind.nearestCamera:
+      case VoiceCommandKind.riskAt:
+      case VoiceCommandKind.safestLeave:
+      case VoiceCommandKind.readDigest:
+      case VoiceCommandKind.help:
+      case VoiceCommandKind.repeat:
+        return true;
+      case VoiceCommandKind.brainRequest:
+        return brain?.isReadOnlyDirectCommand(transcript) ??
+            isReadOnlyDirectCommandText(transcript);
+      default:
+        return false;
+    }
+  }
+
   /// Final recognizer result: rank alternatives, then act —
-  /// or, when confidence is low (or ambient noise is high and
-  /// confidence is middling), repeat back and ask yes/no.
-  /// A low-confidence "yes" never executes a pending plan.
+  /// or, for a state-changing command heard at low
+  /// confidence (or middling confidence in high ambient
+  /// noise), repeat back and ask yes/no. Read-only asks act
+  /// directly. A "yes" answer uses its own lower bar
+  /// ([kVoiceYesConfidence]): single-word confidence runs
+  /// low, two alternatives agreeing on yes accept at once,
+  /// and a second consecutive low-confidence yes accepts —
+  /// the loop escape. Tap Yes/No is always up meanwhile.
   Future<void> _handleFinal(VoiceFinal event) async {
     final confirming =
         _confirmationRequest != null || _phase == VoicePhase.confirming;
@@ -820,30 +868,51 @@ class VoiceCommandService extends ChangeNotifier {
       awaitingConfirmation: confirming,
     ).kind;
     final noisy = (event.ambientRmsDb ?? -100) > 7;
+    if (confirming && kind == VoiceCommandKind.confirmYes) {
+      // Alternatives agreeing on yes is independent evidence
+      // the recognizer's own confidence number understates.
+      final yesVotes = candidates
+          .where(
+            (c) =>
+                parseVoiceCommand(c.text, awaitingConfirmation: true).kind ==
+                VoiceCommandKind.confirmYes,
+          )
+          .length;
+      final unsureYes =
+          confidence != null &&
+          confidence < kVoiceYesConfidence &&
+          yesVotes < 2;
+      if (unsureYes && _unsureYesCount == 0) {
+        _unsureYesCount++;
+        final readback = _lastSpoken;
+        await _speak(
+          'I am not sure I heard yes. Say yes again, '
+          'or tap Yes on screen.',
+        );
+        _lastSpoken = readback;
+        if (_confirmationRequest != null) {
+          await _listen(confirming: true);
+        }
+        return;
+      }
+      // Sure yes, agreeing alternatives, or the second yes in
+      // a row: accept. (A low-confidence "no" below still
+      // cancels — that is the safe direction.)
+      await _handleTranscript(transcript);
+      return;
+    }
     final unsure =
         confidence != null &&
         (confidence < kVoiceLowConfidence || (noisy && confidence < 0.65));
     if (unsure && kind != VoiceCommandKind.stop) {
       if (confirming) {
-        if (kind == VoiceCommandKind.confirmYes) {
-          final readback = _lastSpoken;
-          await _speak(
-            'It is noisy and I am not sure I heard yes. '
-            'Say yes again, or tap Yes on screen.',
-          );
-          _lastSpoken = readback;
-          if (_confirmationRequest != null) {
-            await _listen(confirming: true);
-          }
-          return;
-        }
         if (kind == VoiceCommandKind.confirmNo) {
-          // Cancelling on a maybe-no is the safe direction.
           await _handleTranscript(transcript);
           return;
         }
-      }
-      if (!confirming && transcript.trim().isNotEmpty) {
+      } else if (transcript.trim().isNotEmpty &&
+          kind != VoiceCommandKind.unknown &&
+          !_isReadOnlyAsk(transcript, kind)) {
         await _askHeardCommand(transcript);
         return;
       }
