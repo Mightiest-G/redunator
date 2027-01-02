@@ -61,6 +61,20 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('app/android/gradle/wrapper/gradle-wrapper.properties', 'app/pubspec.lock') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # whisper_ggml's Android library pins ndkVersion 29.0.13113456
+      # and CMake 3.22.1 for its whisper.cpp native build. That NDK
+      # is not preinstalled/licensed on the runner, so AGP's CMake
+      # configure failed on the missing licence/source.properties.
+      # Accept licences and install the exact pinned NDK + CMake.
+      - name: Install pinned NDK and CMake for whisper_ggml
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "ndk;29.0.13113456" "cmake;3.22.1"
+          test -f "$ANDROID_HOME/ndk/29.0.13113456/source.properties"
+          echo "NDK 29.0.13113456 installed:"
+          grep Pkg.Revision "$ANDROID_HOME/ndk/29.0.13113456/source.properties"
+
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
