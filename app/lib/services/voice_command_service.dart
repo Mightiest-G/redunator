@@ -37,6 +37,7 @@ import 'route_risk.dart';
 import 'saved_service.dart';
 import 'spoken_alert_service.dart';
 import 'voice_command_parser.dart';
+import 'voice_hearing.dart';
 
 /// Events from the native recognizer.
 sealed class VoiceInputEvent {
@@ -81,6 +82,28 @@ class VoiceWake extends VoiceInputEvent {
   final double? confidence;
 }
 
+/// Early stop/yes/no heard in partial results (barge-in).
+class VoiceBarge extends VoiceInputEvent {
+  const VoiceBarge(
+    this.word, {
+    this.category,
+    this.isExact = false,
+    this.confidence,
+    this.elapsedMs,
+  });
+  final String word;
+  final String? category;
+  final bool isExact;
+  final double? confidence;
+  final int? elapsedMs;
+}
+
+/// Optional engine seam: pause wake loop while Freda speaks
+/// (recognizer owns mic, AEC cannot attach; this stops self-hear).
+abstract class VoiceSpeakingSink {
+  Future<void> setSpeaking(bool speaking);
+}
+
 class VoiceListeningChanged extends VoiceInputEvent {
   const VoiceListeningChanged(this.listening);
   final bool listening;
@@ -110,7 +133,12 @@ abstract class VoiceInputEngine {
 }
 
 /// Production engine: MethodChannel + EventChannel to VoiceInput.kt.
-class PlatformVoiceInputEngine implements VoiceInputEngine {
+/// Also the biasing-phrase sink: Dart builds screen-context
+/// phrases (voice_hearing.dart) and pushes them here for the
+/// native recognizer's biasing strings. A native side that
+/// does not handle the call yet just ignores it (caught).
+class PlatformVoiceInputEngine
+    implements VoiceInputEngine, VoiceBiasingPhraseSink, VoiceSpeakingSink {
   PlatformVoiceInputEngine({
     MethodChannel? methods,
     EventChannel? eventsChannel,
@@ -118,6 +146,8 @@ class PlatformVoiceInputEngine implements VoiceInputEngine {
        _eventsChannel =
            eventsChannel ?? const EventChannel('redunator/voice_events');
 
+  List<String> _biasing = const [];
+  String? _noiseProfile;
   final MethodChannel _methods;
   final EventChannel _eventsChannel;
   Stream<VoiceInputEvent>? _events;
@@ -161,6 +191,16 @@ class PlatformVoiceInputEngine implements VoiceInputEngine {
             (m['text'] ?? '').toString(),
             confidence: wconf is num && wconf >= 0 ? wconf.toDouble() : null,
           );
+        case 'barge':
+          final bconf = m['confidence'];
+          final elapsed = m['elapsedMs'];
+          return VoiceBarge(
+            (m['word'] ?? '').toString(),
+            category: m['category']?.toString(),
+            isExact: m['isExact'] == true,
+            confidence: bconf is num && bconf >= 0 ? bconf.toDouble() : null,
+            elapsedMs: elapsed is num ? elapsed.toInt() : null,
+          );
         case 'listening':
           return VoiceListeningChanged(m['listening'] == true);
         default:
@@ -186,8 +226,27 @@ class PlatformVoiceInputEngine implements VoiceInputEngine {
   @override
   Future<bool> requestPermission() => _callBool('requestPermission');
 
+  Map<String, Object?> get _startArgs => {
+    if (_biasing.isNotEmpty) 'biasingStrings': _biasing,
+    if (_noiseProfile != null) 'noiseProfile': _noiseProfile,
+  };
+
   @override
-  Future<bool> startCommand() => _callBool('startCommand');
+  Future<bool> startCommand() async {
+    try {
+      return await _methods.invokeMethod<bool>('startCommand', _startArgs) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setSpeaking(bool speaking) async {
+    try {
+      await _methods.invokeMethod<void>('setSpeaking', {'speaking': speaking});
+    } catch (_) {}
+  }
 
   @override
   Future<void> stopCommand() async {
@@ -197,7 +256,25 @@ class PlatformVoiceInputEngine implements VoiceInputEngine {
   }
 
   @override
-  Future<bool> startWake() => _callBool('startWake');
+  Future<void> setBiasingPhrases(
+    List<String> phrases, {
+    String? noiseProfile,
+  }) async {
+    // Stored and passed as startCommand/startWake args, which
+    // is the native contract (VoiceInput.kt).
+    _biasing = phrases;
+    if (noiseProfile != null) _noiseProfile = noiseProfile;
+  }
+
+  @override
+  Future<bool> startWake() async {
+    try {
+      return await _methods.invokeMethod<bool>('startWake', _startArgs) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<void> stopWake() async {
@@ -276,9 +353,24 @@ class VoiceCommandService extends ChangeNotifier {
     this.enabled = false,
     this.brain,
     this.confirmationTimeout = const Duration(seconds: 30),
-  }) {
+    VoiceHearingStore? hearing,
+    DateTime Function()? now,
+  }) : hearing = hearing ?? VoiceHearingStore(),
+       _now = now ?? DateTime.now {
     _sub = _engine.events.listen(_onEvent);
+    // Learned lexicon + calibration log, on-device only.
+    // Fire-and-forget: voice works before it lands, and the
+    // store merges instead of clobbering anything learned
+    // meanwhile.
+    unawaited(this.hearing.load());
   }
+
+  /// Hearing improvements (voice_hearing.dart): personal
+  /// lexicon, noise profiles, calibration log. Injectable
+  /// for tests; local-only persistence, nothing uploaded.
+  final VoiceHearingStore hearing;
+
+  final DateTime Function() _now;
 
   /// AI brain (Phase 1, Exclusive): planning/explaining/multi-
   /// step requests and the deterministic "undo that" log. Null
@@ -336,7 +428,105 @@ class VoiceCommandService extends ChangeNotifier {
   bool _pendingSaferChoice = false;
 
   /// Low-confidence transcript awaiting repeat-back yes/no.
+  /// This is the effective (post-lexicon) words Freda read
+  /// back; [_pendingHeardOriginal] is what the recognizer
+  /// actually returned, kept so a yes teaches the lexicon
+  /// original -> effective and a no un-teaches it.
   String? _pendingHeardCommand;
+  String? _pendingHeardOriginal;
+  double? _pendingHeardConfidence;
+
+  /// A repeat-back the driver just rejected with an explicit
+  /// no. If the next command (within a minute) parses as a
+  /// known command, it is the correction: the lexicon learns
+  /// rejected hearing -> corrected words. Silence/timeout
+  /// never sets this — only an explicit no is a correction
+  /// signal.
+  ({String rejected, DateTime at})? _correctionCandidate;
+
+  /// When Freda last started speaking, for the echo guard's
+  /// time window.
+  DateTime? _lastSpokenAt;
+
+  final VoiceEchoGuard _echoGuard = const VoiceEchoGuard();
+
+  /// Screen context for biasing phrases, supplied by the UI
+  /// layer via [setScreenContext]. Pending-decision state is
+  /// layered on top at build time from the live popup.
+  VoiceScreenContext _screenContext = const VoiceScreenContext();
+
+  /// Current ambient-noise profile from recent RMS history.
+  VoiceNoiseProfile get noiseProfile => hearing.noise.profile(at: _now());
+
+  /// Repeat-back bars for the current noise profile.
+  VoiceHearingThresholds get hearingThresholds =>
+      VoiceHearingThresholds.forProfile(noiseProfile);
+
+  /// Privacy-safe calibration summary counts (kind|bucket|
+  /// ambient|outcome). No transcripts, no locations.
+  Map<String, int> calibrationSummary() => hearing.calibration.summaryCounts();
+
+  /// Biasing phrases for the recognizer, built from screen
+  /// context + pending decision + learned intended phrases.
+  /// Exposed for the engine (pushed before each listen) and
+  /// for tests/settings display.
+  List<String> get biasingPhrases {
+    final pending = _confirmationRequest;
+    final decision = pending == null
+        ? VoicePendingDecision.none
+        : _pendingRouteChoices != null
+        ? VoicePendingDecision.routeChoice
+        : _pendingSaferChoice
+        ? VoicePendingDecision.saferChoice
+        : VoicePendingDecision.yesNo;
+    return buildVoiceBiasingPhrases(
+      _screenContext.copyWith(
+        pendingDecision: decision,
+        pendingOptions: _pendingRouteChoices ?? const [],
+      ),
+      lexiconPhrases: hearing.lexicon.entries.map((e) => e.intended),
+    );
+  }
+
+  /// UI layer reports where the driver is (tab, saved route
+  /// and camera names) so biasing follows the screen.
+  void setScreenContext({
+    String? currentTab,
+    List<String>? savedRouteNames,
+    List<String>? savedCameraNames,
+  }) {
+    _screenContext = _screenContext.copyWith(
+      currentTab: currentTab,
+      savedRouteNames: savedRouteNames,
+      savedCameraNames: savedCameraNames,
+    );
+    unawaited(_pushBiasingPhrases());
+  }
+
+  Future<void> _pushBiasingPhrases() async {
+    final engine = _engine;
+    if (engine is VoiceBiasingPhraseSink) {
+      await (engine as VoiceBiasingPhraseSink).setBiasingPhrases(
+        biasingPhrases,
+        noiseProfile: noiseProfile.name,
+      );
+    }
+  }
+
+  void _logHearing({
+    required String kind,
+    required double? confidence,
+    required VoiceHearingOutcome outcome,
+  }) {
+    hearing.calibration.record(
+      kind: kind,
+      confidence: confidence,
+      ambient: noiseProfile,
+      outcome: outcome,
+      at: _now(),
+    );
+    unawaited(hearing.save());
+  }
 
   /// Consecutive very-low-confidence "yes" answers to the
   /// current confirmation. The first re-prompts once; the
@@ -385,6 +575,8 @@ class VoiceCommandService extends ChangeNotifier {
     Map<String, Object?>? routeChoiceAction,
     bool saferChoice = false,
     String? heardCommand,
+    String? heardOriginal,
+    double? heardConfidence,
   }) {
     _confirmationTimer?.cancel();
     _confirmationTimer = null;
@@ -394,6 +586,8 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingRouteChoices = routeChoices;
     _pendingRouteChoiceAction = routeChoiceAction;
     _pendingHeardCommand = heardCommand;
+    _pendingHeardOriginal = heardOriginal;
+    _pendingHeardConfidence = heardConfidence;
     _unsureYesCount = 0;
     _confirmationRequest = request;
     if (!_disposed) notifyListeners();
@@ -437,6 +631,8 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
     _pendingHeardCommand = null;
+    _pendingHeardOriginal = null;
+    _pendingHeardConfidence = null;
     _unsureYesCount = 0;
     _pendingBrainPlan = null;
     _pendingMatch = null;
@@ -508,13 +704,66 @@ class VoiceCommandService extends ChangeNotifier {
     bool useSaferRoute = false,
   }) async {
     if (_confirmationRequest == null) return false;
+    final confirmationKind = _confirmationRequest!.kind;
     _confirmationRequest = null;
     _confirmationTimer?.cancel();
     _confirmationTimer = null;
     final plan = _pendingBrainPlan;
     final heardCommand = _pendingHeardCommand;
+    final heardOriginal = _pendingHeardOriginal;
+    final heardConfidence = _pendingHeardConfidence;
     _pendingHeardCommand = null;
+    _pendingHeardOriginal = null;
+    _pendingHeardConfidence = null;
     _pendingBrainPlan = null;
+    // Hearing learning + calibration, from the driver's own
+    // answer only. Yes teaches the lexicon (original hearing
+    // -> words read back; identity when no lexicon rewrite
+    // was involved). An explicit no to a repeat-back arms a
+    // correction: the next known command is what was meant.
+    // Timeout teaches nothing — silence is not a correction.
+    _logHearing(
+      kind: heardCommand != null
+          ? parseVoiceCommand(heardCommand).kind.name
+          : confirmationKind.name,
+      confidence: heardConfidence,
+      outcome: yes
+          ? VoiceHearingOutcome.confirmed
+          : timedOut
+          ? VoiceHearingOutcome.timedOut
+          : VoiceHearingOutcome.rejected,
+    );
+    if (heardCommand != null) {
+      if (yes) {
+        final correction = _correctionCandidate;
+        if (correction != null &&
+            PersonalVoiceLexicon.keyFor(correction.rejected) !=
+                PersonalVoiceLexicon.keyFor(heardCommand)) {
+          hearing.lexicon.learn(correction.rejected, heardCommand, at: _now());
+          _correctionCandidate = null;
+        } else {
+          hearing.lexicon.learn(
+            heardOriginal ?? heardCommand,
+            heardCommand,
+            at: _now(),
+          );
+        }
+        unawaited(hearing.save());
+      } else if (!timedOut) {
+        if (heardOriginal != null &&
+            PersonalVoiceLexicon.keyFor(heardOriginal) !=
+                PersonalVoiceLexicon.keyFor(heardCommand)) {
+          // The lexicon produced words the driver rejected:
+          // un-teach that mapping.
+          hearing.lexicon.recordRejection(heardOriginal, at: _now());
+          unawaited(hearing.save());
+        }
+        _correctionCandidate = (
+          rejected: heardOriginal ?? heardCommand,
+          at: _now(),
+        );
+      }
+    }
     final match = _pendingMatch;
     _pendingMatch = null;
     final choices = _pendingRouteChoices;
@@ -587,6 +836,8 @@ class VoiceCommandService extends ChangeNotifier {
     _pendingRouteChoiceAction = null;
     _pendingSaferChoice = false;
     _pendingHeardCommand = null;
+    _pendingHeardOriginal = null;
+    _pendingHeardConfidence = null;
     _unsureYesCount = 0;
     _speechGeneration++;
     if (!_disposed) notifyListeners();
@@ -668,6 +919,10 @@ class VoiceCommandService extends ChangeNotifier {
     // wake pauses while a command runs, resumes after.
     if (_wakeEnabled) await _engine.stopWake();
     if (confirmationGone()) return;
+    // Screen-context biasing for this session: pending
+    // decision answers first, then routes/lexicon/base.
+    await _pushBiasingPhrases();
+    if (confirmationGone()) return;
     _setPhase(confirming ? VoicePhase.confirming : VoicePhase.listening);
     final started = await _engine.startCommand();
     if (confirmationGone()) {
@@ -714,6 +969,7 @@ class VoiceCommandService extends ChangeNotifier {
     if (!enabled) return false;
     if (!await _engine.isAvailable()) return false;
     if (!await _engine.requestPermission()) return false;
+    await _pushBiasingPhrases();
     final started = await _engine.startWake();
     _wakeEnabled = started;
     notifyListeners();
@@ -737,8 +993,41 @@ class VoiceCommandService extends ChangeNotifier {
         unawaited(_handleWake(trailingCommand, confidence: confidence));
       case VoiceInputError(:final code, :final message):
         unawaited(_handleError(code, message));
+      case VoiceBarge(
+        :final word,
+        :final category,
+        :final isExact,
+        :final elapsedMs,
+      ):
+        unawaited(_handleBarge(word, category, isExact, elapsedMs));
       case VoiceListeningChanged():
         break;
+    }
+  }
+
+  Future<void> _handleBarge(
+    String word,
+    String? category,
+    bool isExact,
+    int? elapsedMs,
+  ) async {
+    // Freda's own prompt contains "say yes": demand exact match
+    // and not-instant timing before a partial can decide.
+    if (!isExact || (elapsedMs != null && elapsedMs < 800)) return;
+    if (category == 'stop' || word == 'stop' || word == 'cancel') {
+      _speechGeneration++;
+      await _tts.stop();
+      _cancelConfirmationSilently();
+      _setPhase(VoicePhase.idle);
+      return;
+    }
+    if (_confirmationRequest == null) return;
+    if (category == 'yes') {
+      await _engine.stopCommand();
+      await _resolveConfirmation(true);
+    } else if (category == 'no') {
+      await _engine.stopCommand();
+      await _resolveConfirmation(false);
     }
   }
 
@@ -767,16 +1056,28 @@ class VoiceCommandService extends ChangeNotifier {
     if (trailingCommand.trim().isEmpty) {
       await _speak('Yes?');
       await _listen();
-    } else if (confidence != null &&
-        confidence < kVoiceLowConfidence &&
-        parseVoiceCommand(trailingCommand).kind != VoiceCommandKind.stop &&
-        !_isReadOnlyAsk(
-          trailingCommand,
-          parseVoiceCommand(trailingCommand).kind,
-        )) {
-      await _askHeardCommand(trailingCommand);
+      return;
+    }
+    // Personal lexicon before parse, same as tap-to-talk;
+    // repeat-back bar from the current noise profile (the
+    // wake session reports no ambient level of its own, so
+    // recent command sessions set the profile).
+    final hit = hearing.lexicon.apply(trailingCommand, at: _now());
+    final effective = hit?.intended ?? trailingCommand;
+    final kind = parseVoiceCommand(effective).kind;
+    if (confidence != null &&
+        !(hit?.trusted ?? false) &&
+        confidence < hearingThresholds.repeatBackBelow &&
+        kind != VoiceCommandKind.stop &&
+        kind != VoiceCommandKind.unknown &&
+        !_isReadOnlyAsk(effective, kind)) {
+      await _askHeardCommand(
+        effective,
+        original: trailingCommand,
+        confidence: confidence,
+      );
     } else {
-      await _handleTranscript(trailingCommand);
+      await _handleTranscript(effective, confidence: confidence);
     }
   }
 
@@ -841,18 +1142,24 @@ class VoiceCommandService extends ChangeNotifier {
     }
   }
 
-  /// Final recognizer result: rank alternatives, then act —
-  /// or, for a state-changing command heard at low
-  /// confidence (or middling confidence in high ambient
-  /// noise), repeat back and ask yes/no. Read-only asks act
-  /// directly. A "yes" answer uses its own lower bar
-  /// ([kVoiceYesConfidence]): single-word confidence runs
-  /// low, two alternatives agreeing on yes accept at once,
-  /// and a second consecutive low-confidence yes accepts —
-  /// the loop escape. Tap Yes/No is always up meanwhile.
+  /// Final recognizer result: rank alternatives (personal
+  /// lexicon applied before judging each one), then act —
+  /// or, for a state-changing command heard below the
+  /// current noise profile's repeat-back bar, repeat back
+  /// and ask yes/no. A mapping the driver has confirmed
+  /// twice is trusted and skips repeat-back. Read-only asks
+  /// act directly. A "yes" answer uses its own lower,
+  /// profile-adjusted bar: single-word confidence runs low,
+  /// two alternatives agreeing on yes accept at once, and a
+  /// second consecutive low-confidence yes accepts — the
+  /// loop escape. Tap Yes/No is always up meanwhile. Every
+  /// decision lands in the privacy-safe calibration log
+  /// (kind/bucket/ambient/outcome only).
   Future<void> _handleFinal(VoiceFinal event) async {
     final confirming =
         _confirmationRequest != null || _phase == VoicePhase.confirming;
+    hearing.noise.addSample(event.ambientRmsDb, at: _now());
+    final thresholds = hearingThresholds;
     final candidates = event.alternatives.isNotEmpty
         ? event.alternatives
         : [VoiceTranscriptCandidate(event.text, confidence: event.confidence)];
@@ -860,14 +1167,20 @@ class VoiceCommandService extends ChangeNotifier {
       candidates,
       awaitingConfirmation: confirming,
       isDirect: (t) => brain?.hasDirectCommand(t) ?? false,
+      // Lexicon before parse: a learned mishear ranks as the
+      // command the driver meant. Peek only — ranking an
+      // alternative must not keep a stale mapping alive.
+      transform: (t) =>
+          hearing.lexicon.apply(t, at: _now(), touch: false)?.intended ?? t,
     );
-    final transcript = chosen.text.isEmpty ? event.text : chosen.text;
+    final original = chosen.text.isEmpty ? event.text : chosen.text;
+    final hit = confirming ? null : hearing.lexicon.apply(original, at: _now());
+    final transcript = hit?.intended ?? original;
     final confidence = chosen.confidence ?? event.confidence;
     final kind = parseVoiceCommand(
       transcript,
       awaitingConfirmation: confirming,
     ).kind;
-    final noisy = (event.ambientRmsDb ?? -100) > 7;
     if (confirming && kind == VoiceCommandKind.confirmYes) {
       // Alternatives agreeing on yes is independent evidence
       // the recognizer's own confidence number understates.
@@ -880,10 +1193,15 @@ class VoiceCommandService extends ChangeNotifier {
           .length;
       final unsureYes =
           confidence != null &&
-          confidence < kVoiceYesConfidence &&
+          confidence < thresholds.yesBelow &&
           yesVotes < 2;
       if (unsureYes && _unsureYesCount == 0) {
         _unsureYesCount++;
+        _logHearing(
+          kind: kind.name,
+          confidence: confidence,
+          outcome: VoiceHearingOutcome.yesReprompt,
+        );
         final readback = _lastSpoken;
         await _speak(
           'I am not sure I heard yes. Say yes again, '
@@ -903,7 +1221,8 @@ class VoiceCommandService extends ChangeNotifier {
     }
     final unsure =
         confidence != null &&
-        (confidence < kVoiceLowConfidence || (noisy && confidence < 0.65));
+        !(hit?.trusted ?? false) &&
+        confidence < thresholds.repeatBackBelow;
     if (unsure && kind != VoiceCommandKind.stop) {
       if (confirming) {
         if (kind == VoiceCommandKind.confirmNo) {
@@ -913,14 +1232,27 @@ class VoiceCommandService extends ChangeNotifier {
       } else if (transcript.trim().isNotEmpty &&
           kind != VoiceCommandKind.unknown &&
           !_isReadOnlyAsk(transcript, kind)) {
-        await _askHeardCommand(transcript);
+        _logHearing(
+          kind: kind.name,
+          confidence: confidence,
+          outcome: VoiceHearingOutcome.repeatBackAsked,
+        );
+        await _askHeardCommand(
+          transcript,
+          original: original,
+          confidence: confidence,
+        );
         return;
       }
     }
-    await _handleTranscript(transcript);
+    await _handleTranscript(transcript, confidence: confidence);
   }
 
-  Future<void> _askHeardCommand(String transcript) async {
+  Future<void> _askHeardCommand(
+    String transcript, {
+    String? original,
+    double? confidence,
+  }) async {
     final heard = normalizeVoiceText(transcript);
     final question =
         'It is noisy, so I want to be sure. I heard: $heard. '
@@ -935,6 +1267,8 @@ class VoiceCommandService extends ChangeNotifier {
         timeout: confirmationTimeout,
       ),
       heardCommand: transcript,
+      heardOriginal: original ?? transcript,
+      heardConfidence: confidence,
     );
     await _speak(question);
     if (_confirmationRequest != null && _pendingHeardCommand == transcript) {
@@ -945,29 +1279,9 @@ class VoiceCommandService extends ChangeNotifier {
   Future<void> _handleTranscript(
     String transcript, {
     bool confirmedHeard = false,
+    double? confidence,
   }) async {
     _lastHeard = transcript;
-    // Echo guard: never obey our own spoken reply picked up by the
-    // mic (e.g. "stop" inside a longer sentence we just said).
-    // A repeat-back command the driver just confirmed is the one
-    // exception: the question itself contains the command ("I
-    // heard: watch my route at 7 weekdays"), so without this the
-    // guard silently swallowed every confirmed command over two
-    // words and Freda never continued the task (apk96).
-    final heard = normalizeVoiceText(transcript);
-    if (!confirmedHeard &&
-        _lastSpoken.isNotEmpty &&
-        heard.isNotEmpty &&
-        normalizeVoiceText(_lastSpoken).contains(heard) &&
-        heard.split(' ').length > 2) {
-      // Echo of our own readback while confirming must not
-      // dismiss the popup; it stays for tap/verbal/timeout.
-      if (_confirmationRequest == null) {
-        _setPhase(VoicePhase.idle);
-        await _resumeWakeIfEnabled();
-      }
-      return;
-    }
     // A confirmed repeat-back is a fresh command, not an answer
     // to the popup that just resolved: parse it standalone even
     // though the phase still reads confirming.
@@ -978,6 +1292,84 @@ class VoiceCommandService extends ChangeNotifier {
       transcript,
       awaitingConfirmation: confirming,
     );
+    // Echo guard (fuzzy token overlap vs the last spoken
+    // sentence, inside a short window after speaking): never
+    // obey our own reply picked up by the mic. A repeat-back
+    // command the driver just confirmed always bypasses —
+    // the question itself contains the command ("I heard:
+    // watch my route at 7 weekdays"), so without the bypass
+    // the guard silently swallowed every confirmed command
+    // over two words and Freda never continued the task
+    // (apk96). Outside a confirmation, a clean deterministic
+    // command is the driver talking, not an echo, even when
+    // Freda just said those words ("read my digest" after
+    // help); garble and brain-request fragments of her own
+    // sentences are what get ignored. While confirming, any
+    // echo-shaped hearing is ignored and the popup stays.
+    const deterministic = {
+      VoiceCommandKind.nearestCamera,
+      VoiceCommandKind.riskAt,
+      VoiceCommandKind.safestLeave,
+      VoiceCommandKind.readDigest,
+      VoiceCommandKind.reportTicket,
+      VoiceCommandKind.repeat,
+      VoiceCommandKind.help,
+      VoiceCommandKind.undoThat,
+      VoiceCommandKind.stop,
+    };
+    if (!confirmedHeard &&
+        (confirming || !deterministic.contains(command.kind)) &&
+        _echoGuard.isEcho(
+          heardText: transcript,
+          lastSpoken: _lastSpoken,
+          spokenAt: _lastSpokenAt,
+          now: _now(),
+        )) {
+      _logHearing(
+        kind: command.kind.name,
+        confidence: null,
+        outcome: VoiceHearingOutcome.echoIgnored,
+      );
+      if (_confirmationRequest == null) {
+        _setPhase(VoicePhase.idle);
+        await _resumeWakeIfEnabled();
+      }
+      return;
+    }
+    if (!confirming && !confirmedHeard) {
+      _logHearing(
+        kind: command.kind.name,
+        confidence: confidence,
+        outcome: command.kind == VoiceCommandKind.unknown
+            ? VoiceHearingOutcome.unknown
+            : VoiceHearingOutcome.acted,
+      );
+    }
+    // Correction learning: the driver rejected a repeat-back
+    // with an explicit no and is now saying the command
+    // again. A fresh known command within a minute is the
+    // correction — teach rejected hearing -> these words.
+    // The candidate is spent either way, so an unrelated
+    // command minutes later teaches nothing.
+    final correction = _correctionCandidate;
+    if (correction != null && !confirming && !confirmedHeard) {
+      _correctionCandidate = null;
+      if (_now().difference(correction.at) <= const Duration(minutes: 1) &&
+          command.kind != VoiceCommandKind.unknown &&
+          command.kind != VoiceCommandKind.confirmYes &&
+          command.kind != VoiceCommandKind.confirmNo &&
+          command.kind != VoiceCommandKind.stop &&
+          PersonalVoiceLexicon.keyFor(correction.rejected) !=
+              PersonalVoiceLexicon.keyFor(transcript)) {
+        if (hearing.lexicon.learn(
+          correction.rejected,
+          transcript,
+          at: _now(),
+        )) {
+          unawaited(hearing.save());
+        }
+      }
+    }
     await execute(command);
   }
 
@@ -1305,9 +1697,20 @@ class VoiceCommandService extends ChangeNotifier {
 
   Future<void> _speak(String text) async {
     _lastSpoken = text;
+    _lastSpokenAt = _now();
     final generation = ++_speechGeneration;
     _setPhase(VoicePhase.speaking);
-    await _tts.speak(text);
+    final engine = _engine;
+    if (engine is VoiceSpeakingSink) {
+      await (engine as VoiceSpeakingSink).setSpeaking(true);
+    }
+    try {
+      await _tts.speak(text);
+    } finally {
+      if (engine is VoiceSpeakingSink) {
+        await (engine as VoiceSpeakingSink).setSpeaking(false);
+      }
+    }
     // If this utterance was cut (barge-in, tap during the
     // readback), its completion must not idle whatever
     // replaced it (e.g. the execution summary).

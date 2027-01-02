@@ -354,21 +354,29 @@ const double kVoiceYesConfidence = 0.30;
 /// recognizer ranked it second (car noise often ranks a
 /// garble first); confidence breaks ties. [isDirect] lets
 /// the service count direct brain commands as known.
+/// [transform] rewrites a hearing before it is judged (the
+/// personal voice lexicon, voice_hearing.dart): a learned
+/// mishear ranks as the command the driver meant. The
+/// returned candidate keeps the recognizer's original text
+/// and confidence; the caller applies the transform again
+/// to the winner.
 VoiceTranscriptCandidate chooseVoiceTranscript(
   List<VoiceTranscriptCandidate> candidates, {
   bool awaitingConfirmation = false,
   bool Function(String text)? isDirect,
+  String Function(String text)? transform,
 }) {
   VoiceTranscriptCandidate? best;
   var bestScore = -1.0;
   for (var i = 0; i < candidates.length; i++) {
     final c = candidates[i];
     if (c.text.trim().isEmpty) continue;
+    final judged = transform?.call(c.text) ?? c.text;
     final kind = parseVoiceCommand(
-      c.text,
+      judged,
       awaitingConfirmation: awaitingConfirmation,
     ).kind;
-    final direct = isDirect?.call(c.text) ?? false;
+    final direct = isDirect?.call(judged) ?? false;
     // Specificity tiers: a yes/no/stop answer while confirming
     // beats everything; a deterministic or direct command beats
     // a generic brain request, which beats unknown speech. Car
@@ -377,14 +385,12 @@ VoiceTranscriptCandidate chooseVoiceTranscript(
     final tier = switch (kind) {
       VoiceCommandKind.confirmYes ||
       VoiceCommandKind.confirmNo ||
-      VoiceCommandKind.stop =>
-        3.0,
+      VoiceCommandKind.stop => 3.0,
       VoiceCommandKind.unknown => direct ? 2.0 : 0.0,
       VoiceCommandKind.brainRequest => direct ? 2.0 : 1.0,
       _ => 2.0,
     };
-    final score =
-        tier * 2.0 + (c.confidence ?? 0.5).clamp(0.0, 1.0) - i * 0.01;
+    final score = tier * 2.0 + (c.confidence ?? 0.5).clamp(0.0, 1.0) - i * 0.01;
     if (score > bestScore) {
       bestScore = score;
       best = c;

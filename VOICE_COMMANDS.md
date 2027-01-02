@@ -280,6 +280,59 @@ phrases with car-like noise at +15..-5 dB SNR for phone
 A/B. Real-car proof is still Gabriel's phone test: radio/
 road noise, say each phrase, note wake / parse / repeat-back.
 
+## Hearing improvements (2027-01-01, Dart core)
+
+Freda now learns how Gabriel's voice comes through his car,
+on-device only (`app/lib/services/voice_hearing.dart`):
+
+- **Personal voice lexicon.** When Freda repeats back "I
+  heard: … Is that right?" — a **yes** teaches her that
+  hearing was right (after two yeses for the same phrase she
+  stops asking about it); a **no** followed by saying the
+  command again teaches her the mishear → what was meant
+  (e.g. "watch my root at 7 weekdays" → "watch my route at
+  7 weekdays"), and next time she reads back the intended
+  words. A no to words the lexicon produced un-teaches it.
+  Whole-phrase exact match only; yes/no/stop are never
+  remapped; capped at 100 mappings, pruned after 180 days
+  unused. Stored only on the phone (SharedPreferences),
+  never uploaded. Test: say a command in noise until she
+  repeats it back wrong, say no, say it again clearly; then
+  repeat the noisy version — she should read back the right
+  words, and after one more yes, act without asking.
+- **Noise profiles.** Recent ambient RMS history picks
+  quiet / road / car / radio (radio = loud and bursty, like
+  speech or music interference; RMS cannot prove a radio is
+  on). The repeat-back bar rises with noise (0.45 quiet →
+  0.70 radio) while the yes bar falls (0.30 → 0.25), so she
+  asks more about commands and less about your yes. One
+  spike does not flip the profile; samples expire after
+  3 minutes parked. Read-only asks and stop still act at
+  once in every profile.
+- **Calibration log.** Each hearing decision records only
+  command kind, confidence bucket, noise profile, outcome,
+  and day — no transcript, no place names, no GPS. Capped
+  at 500 on the phone; export is summary counts
+  (`kind|bucket|ambient|outcome`) for tuning the bars.
+- **Echo guard.** Fuzzy token-overlap against her last
+  spoken sentence inside 30 seconds, so a garbled pickup of
+  her own voice is ignored; the same words a minute later
+  are a command. A repeat-back you just confirmed always
+  runs (the apk96 fix), and clean deterministic commands
+  ("read my digest" right after help) still act.
+- **Screen-context biasing.** Dart builds recognizer
+  biasing phrases from the current tab, pending yes/no or
+  route choice (answers first), saved route/camera names,
+  and learned phrases, and pushes them to the engine before
+  each listen (`setBiasingPhrases` on the voice channel).
+  The UI layer reports tab/routes via
+  `VoiceCommandService.setScreenContext`; until it does,
+  biasing is pending-decision + learned + base vocabulary.
+
+Honest limit stays: recognition quality in real car noise
+is proven only on Gabriel's phone. The lexicon needs the
+repeat-back dance once or twice per phrase before it helps.
+
 ## What to listen for / report back
 
 - Recognition in real car noise: road noise, radio, passengers.
