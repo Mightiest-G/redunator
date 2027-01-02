@@ -357,3 +357,15 @@ repeat-back dance once or twice per phrase before it helps.
 - Recognition quality on your phone, in your car, is unproven
   until this test — headless tests cover the parser and state
   machine only.
+
+## Whisper listening (test, 2027-01-02)
+
+Optional Settings toggle (Exclusive): Whisper base.en
+transcribes the command stage on-device; Android keeps
+wake-word duty. One-time 148 MB model download (SHA-256
+verified), kept loaded between commands. Answers come
+after speech ends; phone latency unmeasured until the A/B.
+Whisper reports no confidence, so confidence repeat-back
+does not fire on its transcripts; plan confirmations still
+ask. Calibration log tags each hearing android|whisper for
+the A/B. Toggle off = Android listening exactly as before.

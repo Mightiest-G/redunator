@@ -31,6 +31,8 @@ dependencies:
   flutter_secure_storage: ^10.3.4
   fllama_cpp: ^1.5.1
   crypto: ^3.0.8
+  whisper_ggml: ^2.14.1
+  record: ^7.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

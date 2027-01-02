@@ -55,6 +55,7 @@ class VoiceFinal extends VoiceInputEvent {
     this.alternatives = const [],
     this.confidence,
     this.ambientRmsDb,
+    this.engine = 'android',
   });
   final String text;
 
@@ -65,6 +66,10 @@ class VoiceFinal extends VoiceInputEvent {
   /// Pre-speech RMS level from the recognizer, when reported:
   /// a rough ambient-noise gauge for repeat-back decisions.
   final double? ambientRmsDb;
+
+  /// Which recognizer produced this: 'android' | 'whisper'
+  /// (A/B calibration log; no transcript is logged).
+  final String engine;
 }
 
 class VoiceInputError extends VoiceInputEvent {
@@ -517,12 +522,14 @@ class VoiceCommandService extends ChangeNotifier {
     required String kind,
     required double? confidence,
     required VoiceHearingOutcome outcome,
+    String engine = 'android',
   }) {
     hearing.calibration.record(
       kind: kind,
       confidence: confidence,
       ambient: noiseProfile,
       outcome: outcome,
+      engine: engine,
       at: _now(),
     );
     unawaited(hearing.save());
@@ -1201,6 +1208,7 @@ class VoiceCommandService extends ChangeNotifier {
           kind: kind.name,
           confidence: confidence,
           outcome: VoiceHearingOutcome.yesReprompt,
+          engine: event.engine,
         );
         final readback = _lastSpoken;
         await _speak(
@@ -1236,6 +1244,7 @@ class VoiceCommandService extends ChangeNotifier {
           kind: kind.name,
           confidence: confidence,
           outcome: VoiceHearingOutcome.repeatBackAsked,
+          engine: event.engine,
         );
         await _askHeardCommand(
           transcript,

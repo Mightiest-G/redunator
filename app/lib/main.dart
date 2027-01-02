@@ -43,6 +43,7 @@ import 'services/route_risk.dart';
 import 'services/route_watch_service.dart';
 import 'services/update_service.dart';
 import 'services/voice_command_service.dart';
+import 'services/whisper_voice_engine.dart';
 import 'services/widget_service.dart';
 
 void main() async {
@@ -216,7 +217,10 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     // word, on-device only. Tier + toggles synced in build/_syncVoice.
     _voice = VoiceCommandService(
       brain: _brain,
-      engine: PlatformVoiceInputEngine(),
+      engine: HybridVoiceInputEngine(
+        platform: PlatformVoiceInputEngine(),
+        whisperEnabled: () => widget.settings.whisperListeningEnabled,
+      ),
       tts: FlutterTtsEngine(),
       data: _VoiceDataSource(
         client: () => _client!,

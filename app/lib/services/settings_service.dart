@@ -26,6 +26,7 @@ class AppSettings extends ChangeNotifier {
   static const String _kWeeklyDigestEnabled = 'weekly_digest_enabled';
   static const String _kVoiceCommandsEnabled = 'voice_commands_enabled';
   static const String _kWakeWordEnabled = 'wake_word_enabled';
+  static const String _kWhisperListening = 'whisper_listening_enabled';
   static const String _kBrainProvider = 'brain_provider';
   static const String _kBrainPreset = 'brain_preset';
   static const String _kBrainBaseUrl = 'brain_base_url';
@@ -106,6 +107,12 @@ class AppSettings extends ChangeNotifier {
   /// while on, so the driver turns it on knowingly in Settings.
   bool wakeWordEnabled = false;
 
+  /// Whisper base.en command listening (Exclusive A/B):
+  /// optional on-device transcriber for the command stage;
+  /// Android keeps wake duty. Default OFF; needs the 148 MB
+  /// model download in Settings before it can take over.
+  bool whisperListeningEnabled = false;
+
   /// AI brain (Exclusive, Phase 1): provider choice, preset,
   /// base URL, and model name. The API key is NOT here — it
   /// lives in platform secure storage (brain_client.dart
@@ -165,6 +172,7 @@ class AppSettings extends ChangeNotifier {
     s.weeklyDigestEnabled = prefs.getBool(_kWeeklyDigestEnabled) ?? true;
     s.voiceCommandsEnabled = prefs.getBool(_kVoiceCommandsEnabled) ?? true;
     s.wakeWordEnabled = prefs.getBool(_kWakeWordEnabled) ?? false;
+    s.whisperListeningEnabled = prefs.getBool(_kWhisperListening) ?? false;
     s.brainProvider = brainProviderFromName(prefs.getString(_kBrainProvider));
     s.brainPresetId = prefs.getString(_kBrainPreset) ?? 'gemini';
     s.brainBaseUrl = prefs.getString(_kBrainBaseUrl) ?? '';
@@ -208,6 +216,7 @@ class AppSettings extends ChangeNotifier {
     int digestMinute = 0,
     bool voiceCommandsEnabled = true,
     bool wakeWordEnabled = false,
+    bool whisperListeningEnabled = false,
     BrainProvider brainProvider = BrainProvider.none,
     String brainPresetId = 'gemini',
     String brainBaseUrl = '',
@@ -232,6 +241,7 @@ class AppSettings extends ChangeNotifier {
       ..digestMinute = digestMinute
       ..voiceCommandsEnabled = voiceCommandsEnabled
       ..wakeWordEnabled = wakeWordEnabled
+      ..whisperListeningEnabled = whisperListeningEnabled
       ..brainProvider = brainProvider
       ..brainPresetId = brainPresetId
       ..brainBaseUrl = brainBaseUrl
@@ -283,6 +293,7 @@ class AppSettings extends ChangeNotifier {
     await prefs.setInt(_kDigestMinute, digestMinute);
     await prefs.setBool(_kVoiceCommandsEnabled, voiceCommandsEnabled);
     await prefs.setBool(_kWakeWordEnabled, wakeWordEnabled);
+    await prefs.setBool(_kWhisperListening, whisperListeningEnabled);
     await prefs.setString(_kBrainProvider, brainProviderName(brainProvider));
     await prefs.setString(_kBrainPreset, brainPresetId);
     await prefs.setString(_kBrainBaseUrl, brainBaseUrl);
@@ -405,6 +416,12 @@ class AppSettings extends ChangeNotifier {
   /// the foreground service after this saves.
   Future<void> setWakeWordEnabled(bool v) async {
     wakeWordEnabled = v;
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> setWhisperListeningEnabled(bool v) async {
+    whisperListeningEnabled = v;
     await _save();
     notifyListeners();
   }

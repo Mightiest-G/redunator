@@ -27,6 +27,7 @@ import '../services/sound_service.dart';
 import '../services/spoken_alert_service.dart';
 import '../services/subscription_service.dart';
 import '../services/voice_command_service.dart';
+import '../services/whisper_voice_engine.dart';
 import '../services/update_service.dart';
 import '../services/widget_service.dart';
 import '../widgets/pro_upsell.dart';
@@ -1500,6 +1501,91 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           setState(() {});
                         }
                       : null,
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Whisper listening (test)'),
+                  subtitle: const Text(
+                    'Optional on-device Whisper base transcribes '
+                    'commands instead of Android. Wake word stays '
+                    'Android. Needs a one-time 148 MB model '
+                    'download below; answers come after you stop '
+                    'talking and may be slower. Turn off anytime '
+                    'to go back to Android listening.',
+                  ),
+                  value: s.whisperListeningEnabled,
+                  onChanged: s.voiceCommandsEnabled
+                      ? (v) async {
+                          unawaited(widget.sound.playTap());
+                          await s.setWhisperListeningEnabled(v);
+                          setState(() {});
+                        }
+                      : null,
+                ),
+                FutureBuilder<bool>(
+                  future: WhisperModelManager().isDownloaded(),
+                  builder: (context, snap) {
+                    final ready = snap.data == true;
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            ready
+                                ? 'Whisper model on this phone (148 MB).'
+                                : 'Whisper model not downloaded yet.',
+                          ),
+                        ),
+                        if (!ready)
+                          OutlinedButton(
+                            onPressed: () async {
+                              unawaited(widget.sound.playTap());
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Downloading Whisper model (148 MB)…',
+                                  ),
+                                ),
+                              );
+                              try {
+                                await WhisperModelManager().download();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Whisper model ready. Turn on '
+                                        'Whisper listening to try it.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } catch (_) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Whisper download failed. '
+                                        'Check connection and retry.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }
+                              setState(() {});
+                            },
+                            child: const Text('Download Whisper model'),
+                          ),
+                        if (ready)
+                          OutlinedButton(
+                            onPressed: () async {
+                              await WhisperModelManager().delete();
+                              await s.setWhisperListeningEnabled(false);
+                              setState(() {});
+                            },
+                            child: const Text('Delete model'),
+                          ),
+                      ],
+                    );
+                  },
                 ),
                 OutlinedButton.icon(
                   onPressed: s.voiceCommandsEnabled

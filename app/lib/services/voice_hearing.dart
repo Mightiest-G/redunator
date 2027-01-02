@@ -433,6 +433,7 @@ class VoiceCalibrationEntry {
     required this.ambient,
     required this.outcome,
     required this.epochDay,
+    this.engine = 'android',
   });
 
   /// VoiceCommandKind name, or a confirmation-kind name for
@@ -447,7 +448,11 @@ class VoiceCalibrationEntry {
   /// Days since epoch (UTC). Day grain only, on purpose.
   final int epochDay;
 
-  String get summaryKey => '$kind|${bucket.name}|$ambient|${outcome.name}';
+  /// Recognizer arm for the Whisper A/B: 'android' | 'whisper'.
+  final String engine;
+
+  String get summaryKey =>
+      '$engine|$kind|${bucket.name}|$ambient|${outcome.name}';
 
   Map<String, dynamic> toJson() => {
     'kind': kind,
@@ -455,6 +460,7 @@ class VoiceCalibrationEntry {
     'ambient': ambient,
     'outcome': outcome.name,
     'day': epochDay,
+    'engine': engine,
   };
 
   factory VoiceCalibrationEntry.fromJson(Map<String, dynamic> json) =>
@@ -470,6 +476,7 @@ class VoiceCalibrationEntry {
           orElse: () => VoiceHearingOutcome.unknown,
         ),
         epochDay: (json['day'] as num? ?? 0).toInt(),
+        engine: (json['engine'] ?? 'android').toString(),
       );
 }
 
@@ -488,6 +495,7 @@ class VoiceCalibrationLog {
     required double? confidence,
     required VoiceNoiseProfile? ambient,
     required VoiceHearingOutcome outcome,
+    String engine = 'android',
     DateTime? at,
   }) {
     final now = (at ?? DateTime.now()).toUtc();
@@ -500,6 +508,7 @@ class VoiceCalibrationLog {
         epochDay:
             DateTime.utc(now.year, now.month, now.day).millisecondsSinceEpoch ~/
             Duration.millisecondsPerDay,
+        engine: engine,
       ),
     );
     while (_entries.length > maxEntries) {
